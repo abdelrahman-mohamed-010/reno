@@ -1,0 +1,138 @@
+import type { Capture, Refs } from './capture-schema';
+import { shellWrite } from './shell';
+import type { FolderStatus } from './folders';
+import type { CaptureRules } from './capture-rules';
+import { commentOperation } from './comments';
+import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
+import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
+export type { Capture, Refs } from './capture-schema';
+export { shellWrite } from './shell';
+export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
+export * from './notifications';
+export { commentOperation, commentLocation, type CommentSource } from './comments';
+export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
+
+export const providers = ['slack', 'linear', 'github', 'vercel', 'sentry'] as const;
+export type Provider = typeof providers[number];
+export const providerNames: Record<Provider, string> = {
+  slack: 'Slack', linear: 'Linear', github: 'GitHub', vercel: 'Vercel', sentry: 'Sentry',
+};
+export type ActionData = {
+  app: Provider | 'other';
+  title: string;
+  type: string;
+  destination: string;
+};
+export type Action = ActionData & {
+  id: string; sessionId: string; at: number; tool: string; result: 'ok' | 'error';
+  content?: string; error?: string; refs: Refs; reviewed?: boolean;
+  sentryOutcome?: SentryOutcome; reviewRequested?: boolean;
+};
+export type Session = {
+  id: string; repo?: string; branch?: string; folder?: string; machineLabel?: string; startedAt: number; endedAt?: number;
+};
+export type Machine = { id: string; label: string; createdAt: number; lastSeenAt?: number; revokedAt?: number; folderRouting?: boolean };
+export type WorkspaceOption = { id: string; name: string; logo?: string };
+export type LinkedFolder = { id: string; machineId: string; path: string; status: FolderStatus; checkedAt?: number };
+export type Integration = { provider: Provider; connected: boolean; lastSyncAt?: number; error?: string; sentry?: SentryConnection };
+export type SlackMember = { id: string; name: string; handle?: string };
+export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember };
+export type Settings = {
+  summaries: boolean; quietStart: string; quietEnd: string;
+  timeZone?: string; slackUser: string; slackRecipientName?: string; captureRules?: CaptureRules;
+  slackChannel?: SlackChannel; activityNotifications?: ActivityNotifications;
+  overrides: { pattern: string; mode: 'show' | 'hide' }[];
+};
+export const defaultSettings: Settings = {
+  summaries: false, quietStart: '', quietEnd: '', slackUser: '', overrides: [],
+};
+export type Snapshot = {
+  user?: { name: string; login: string };
+  actions: Action[]; sessions: Session[]; machines: Machine[];
+  integrations: Integration[]; settings: Settings;
+  folders: LinkedFolder[];
+  activity?: ActivitySummary;
+};
+export type ActivitySummary = { total: number; attention: number; sessions: number; partial: boolean };
+const redactions = [
+  /-----BEGIN [^-\r\n]+ PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]+ PRIVATE KEY-----|$)/g,
+  /\b(?:sk-(?:ant-|proj-)?[\w-]{12,}|gh[opurs]_[\w]{12,}|github_pat_[\w]{12,}|xox[a-z]-[\w-]{10,}|AIza[\w-]{30,}|AKIA[A-Z0-9]{16}|lin_api_[\w]{12,})\b/g,
+  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^\s"'<>]+/gi,
+  /\bBearer[ \t]+[\w./+=-]{8,}/gi,
+  /(\b[\w.-]*(?:api[_-]?key|secret|pass(?:word|wd)|access[_-]?token|auth[_-]?token|credentials?)[\w.-]*["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)(?!\w)/gi,
+  /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g,
+];
+
+export function redact(value: string): string {
+  for (const pattern of redactions) value = value.replace(pattern, '[redacted]');
+  return value.replace(/\b[A-Za-z0-9_-]{28,}\b/g, (candidate) => {
+    if (/^[a-f0-9]{40}$/i.test(candidate) || /^[a-f0-9-]{36}$/i.test(candidate)) return candidate;
+    const frequency = new Map<string, number>();
+    for (const char of candidate) frequency.set(char, (frequency.get(char) ?? 0) + 1);
+    const entropy = [...frequency.values()].reduce((sum, count) => {
+      const p = count / candidate.length;
+      return sum - p * Math.log2(p);
+    }, 0);
+    return entropy > 4.2 && /[A-Z]/.test(candidate) && /[a-z]/.test(candidate) && /\d/.test(candidate)
+      ? '[redacted]' : candidate;
+  });
+}
+
+export function clean<T>(input: T): T {
+  if (typeof input === 'string') return redact(input) as T;
+  if (Array.isArray(input)) return input.map(clean) as T;
+  if (input && typeof input === 'object') {
+    return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, clean(value)])) as T;
+  }
+  return input;
+}
+
+export function classify(event: Capture, overrides: Settings['overrides'] = []): ActionData | null {
+  if (event.kind !== 'tool' || !event.tool) return null;
+  const name = event.tool.toLowerCase();
+  const override = overrides.find(({ pattern }) => name.includes(pattern.toLowerCase()));
+  if (override?.mode === 'hide') return null;
+  const destination = event.destination ?? event.refs.channel ?? event.refs.issue ??
+    (event.refs.pr ? `PR #${event.refs.pr}` : event.refs.project ?? event.repo ?? '');
+  const make = (app: ActionData['app'], type: string, title: string) => ({ app, title, type, destination });
+  if (sentryToolOperation(name)) {
+    return event.refs.sentryResolution
+      ? make('sentry', 'issue_resolve', event.result === 'error' ? 'Tried to resolve a Sentry issue' : 'Resolved a Sentry issue') : null;
+  }
+  function comment(app: ActionData['app'], type: string) {
+    const operation = commentOperation({ app, type });
+    if (!operation) return;
+    if (event.result === 'error') return make(app, type, `Tried to ${operation} a comment`);
+    if (operation === 'draft') return make(app, type, 'Drafted a review comment');
+    if (operation === 'edit') return make(app, type, 'Edited a comment');
+    if (operation === 'delete') return make(app, type, 'Deleted a comment');
+    return make(app, type, app === 'github' && (event.refs.pr || /^gh pr comment\b/i.test(event.command ?? '') || type.includes('pull_request'))
+      ? 'Commented on a pull request' : 'Commented on an issue');
+  }
+  if (name === 'bash' || name === 'powershell') {
+    const match = shellWrite(event.command ?? '', name);
+    if (match) return comment(match.app, match.type) ?? make(match.app, match.type, match.title);
+  } else if (name.startsWith('mcp__') || /^(slack|linear|github|vercel)[._]/.test(name)) {
+    const parts = name.replace(/^mcp__/, '').split('__');
+    const normalized = (parts.at(-1) ?? '').replace(/^(slack|linear|github|vercel)[._]/, '').replaceAll('.', '_');
+    const app = providers.find((provider) => provider !== 'sentry' && name.includes(provider)) ?? 'other';
+    // Read prefixes win even when the object's name contains a write verb.
+    if (!/^(?:get|list|search|read|find|fetch|view|check|describe|lookup|retrieve|download|validate)_/.test(normalized)) {
+      if (app === 'slack' && /(?:post|send|reply)[_a-z]*message|reply_to/.test(normalized)) {
+        if (event.result === 'error') return make(app, 'message', destination ? `Tried to post in ${destination}` : 'Tried to send a Slack message');
+        return make(app, 'message', destination ? `Sent a message in ${destination}` : 'Sent a Slack message');
+      }
+      if (app === 'linear' && /^(?:update|save)_issue/.test(normalized)) {
+        return make(app, 'issue_update', destination ? `Updated ${destination}` : 'Updated an issue');
+      }
+      if (app === 'github' && /merge.*(?:pull|pr)/.test(normalized)) return make(app, 'pr_merge', 'Merged a pull request');
+      if (app === 'vercel' && /^(?:create_deployment|deploy|promote|rollback)/.test(normalized)) return make(app, 'deploy', 'Started a deployment');
+      if (/(?:^|_)(?:post|send|reply|create|add|save|update|edit|set|comment|merge|close|delete|remove|push|deploy|publish|move|write|archive)(?:_|$)/.test(normalized)) {
+        return comment(app, normalized) ?? make(app, normalized, normalized.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase()));
+      }
+    }
+  }
+  return override?.mode === 'show' ? make('other', 'override', event.tool) : null;
+}
+
+export const needsAttention = (item: Action) => Boolean(attentionReason(item));

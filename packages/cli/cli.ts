@@ -1,0 +1,315 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { hostname, homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { z } from 'zod';
+import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser';
+import { redact } from '../core/index';
+import { captureSchema } from '../core/capture-schema';
+import { folderRoute } from '../core/folders';
+import { credential } from './credential';
+import { enrich, hookNames, normalize } from './hooks';
+import { configuredClaudeProfiles } from './editor-profiles';
+import { inspectFolders, resolveFolder } from './folder-routing';
+
+const hookHome = ['capture', 'flush'].includes(process.argv[2] ?? '') && process.argv[3] === '--collector-home'
+  ? process.argv[4] : undefined;
+const directory = resolve(hookHome ?? process.env.RENO_COLLECTOR_HOME ?? join(homedir(), '.reno-collector'));
+const queue = join(directory, 'queue');
+const configFile = join(directory, 'config.json');
+const installedCollector = join(directory, 'agent-review.mjs');
+const tokenStore = credential(directory);
+const executable = fileURLToPath(import.meta.url);
+const errors = z.object({ url: z.string().url(), hookCommand: z.string().optional(), hookProfiles: z.array(z.string()).default([]) });
+const queued = z.object({ record: captureSchema, cwd: z.string().optional() });
+const folderResponse = z.object({
+  folders: z.array(folderRoute).max(100), revision: z.number().int().nonnegative(), removedAt: z.number().int().optional(),
+});
+const config = () => errors.parse(JSON.parse(readFileSync(configFile, 'utf8')));
+const windows = process.platform === 'win32';
+const quote = (path: string) => `'${path.replaceAll("'", windows ? "''" : "'\\''")}'`;
+const command = `${windows ? '& ' : ''}${quote(process.execPath)} ${quote(installedCollector)} capture --collector-home ${quote(directory)}`;
+
+function readObject(value: unknown): Record<string, unknown> {
+  return z.record(z.string(), z.unknown()).parse(value);
+}
+function ownsHook(entry: Record<string, unknown>, previous?: string) {
+  const value = entry.command;
+  if (typeof value !== 'string' || entry.type !== 'command') return false;
+  if (value === command || value === previous) return true;
+  // Older builds referenced the downloaded file and used Claude's default shell.
+  if (entry.async !== true || entry.timeout !== 10 || entry.shell !== undefined) return false;
+  const legacy = windows
+    ? value.match(/^"[^"]+[\\/]node(?:\.exe)?" "([^"]+)" capture$/i)?.[1]
+    : value.match(/^'[^']+\/node' '([^']+)' capture$/)?.[1];
+  return Boolean(legacy && /[\\/](?:agent-review\.mjs|reno[\\/]packages[\\/]cli[\\/]dist[\\/]cli\.mjs)$/i.test(legacy));
+}
+
+function atomicWrite(path: string, contents: string | Buffer) {
+  const temp = `${path}.reno-${process.pid}`;
+  writeFileSync(temp, contents, { mode: 0o600, flag: 'wx' });
+  try { renameSync(temp, path); }
+  catch (error) { unlinkSync(temp); throw error; }
+}
+
+function installCollector() {
+  if (resolve(executable) !== installedCollector) atomicWrite(installedCollector, readFileSync(executable));
+}
+
+function installPlan(path: string, add: boolean, previous?: string) {
+  const original = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  if (!add && original === null) return;
+  const bom = original?.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const initial = original?.slice(bom.length) ?? '{}\n';
+  const issues: ParseError[] = [];
+  const parsed: unknown = parse(initial, issues, { allowTrailingComma: true });
+  if (issues.length) throw new Error(`Claude settings contain invalid JSON in ${path}.`);
+  const settings = readObject(parsed);
+  const hooks = settings.hooks ? readObject(settings.hooks) : {};
+  let document = initial;
+  for (const event of [...hookNames, 'Stop']) {
+    const install = add && event !== 'Stop';
+    const groups = z.array(z.unknown()).parse(hooks[event] ?? []);
+    const rest = groups.flatMap((value) => {
+      const group = readObject(value);
+      const entries = z.array(z.unknown()).parse(group.hooks ?? []);
+      const keep = entries.filter((entry) => {
+        const item = readObject(entry);
+        if (ownsHook(item, previous)) return false;
+        if (install && item.type === 'command' && typeof item.command === 'string' &&
+            /[\\/]agent-review\.mjs['"] capture(?:$| --collector-home )/i.test(item.command)) {
+          throw new Error(`A different Reno collector is already installed in ${path}.`);
+        }
+        return true;
+      });
+      return entries.length !== keep.length && keep.length === 0 ? [] : [{ ...group, hooks: keep }];
+    });
+    const next = install ? [...rest, {
+      hooks: [{ type: 'command', command, async: true, timeout: 10, ...(windows && { shell: 'powershell' }) }],
+    }] : rest;
+    if (JSON.stringify(groups) === JSON.stringify(next)) continue;
+    const edits = modify(document, ['hooks', event], next, {
+      formattingOptions: { insertSpaces: true, tabSize: 2, eol: initial.includes('\r\n') ? '\r\n' : '\n' },
+    });
+    document = applyEdits(document, edits);
+  }
+  if (document !== initial) return { path, original, next: bom + document };
+}
+
+function updateHooks(paths: string[], add: boolean, previous?: string) {
+  const plans = paths.flatMap((path) => {
+    const plan = installPlan(path, add, previous);
+    return plan ? [plan] : [];
+  });
+  const applied: typeof plans = [];
+  try {
+    for (const plan of plans) {
+      mkdirSync(resolve(plan.path, '..'), { recursive: true });
+      atomicWrite(plan.path, plan.next);
+      applied.push(plan);
+    }
+  } catch (error) {
+    for (const plan of applied.reverse()) {
+      if (readFileSync(plan.path, 'utf8') !== plan.next) continue;
+      if (plan.original === null) unlinkSync(plan.path);
+      else atomicWrite(plan.path, plan.original);
+    }
+    throw error;
+  }
+}
+
+function kick() {
+  const program = existsSync(installedCollector) ? installedCollector : executable;
+  const child = spawn(process.execPath, [program, 'flush', '--collector-home', directory], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+}
+async function post(url: string, endpoint: string, token?: string, body?: unknown) {
+  return fetch(new URL(endpoint, url), {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000),
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function init(args: string[]) {
+  const { values } = parseArgs({ args, options: { url: { type: 'string' }, code: { type: 'string' } } });
+  if (!values.url || !values.code) throw new Error('Open Reno → Link Claude Code to generate a link command.');
+  const url = new URL(values.url);
+  if (url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
+    throw new Error('Use HTTPS or a loopback Reno URL.');
+  }
+  const current = existsSync(configFile) ? config() : undefined;
+  if (current) {
+    if (current.url !== url.origin) throw new Error('This collector is already linked to another Reno site. Run logout before switching.');
+    const reply = await post(url.origin, '/pair', tokenStore.get(), { code: values.code, label: redact(hostname()).slice(0, 80) });
+    if (reply.status === 409) throw new Error('This Claude setup is linked to another Reno account. Run logout before switching.');
+    if (!reply.ok) throw new Error('Reno couldn’t confirm the link. Generate a fresh setup command.');
+    installForProfiles(current);
+    return;
+  }
+  const hookProfiles = configuredClaudeProfiles();
+  const reply = await post(url.origin, '/pair', undefined, { code: values.code, label: redact(hostname()).slice(0, 80) });
+  if (!reply.ok) throw new Error('Reno couldn’t link this machine. Generate a fresh code.');
+  const { token } = z.object({ token: z.string() }).parse(await reply.json());
+  mkdirSync(queue, { recursive: true, mode: 0o700 });
+  try {
+    tokenStore.put(token);
+    installCollector();
+    writeFileSync(configFile, JSON.stringify({ url: url.origin, hookCommand: command, hookProfiles }), { mode: 0o600, flag: 'wx' });
+    updateHooks(hookProfiles, true);
+  } catch {
+    await post(url.origin, '/machine/logout', token).catch(() => undefined);
+    try { tokenStore.remove(); } catch { /* Linking has failed before a token was stored. */ }
+    if (existsSync(configFile)) unlinkSync(configFile);
+    throw new Error('Could not install Reno hooks or store the credential in your OS keychain.');
+  }
+  kick();
+  console.log(`Reno is linked to Claude Code. Installed hooks in ${hookProfiles.length} settings file(s).`);
+}
+
+function installForProfiles(current: z.infer<typeof errors>) {
+  const paths = configuredClaudeProfiles();
+  installCollector();
+  updateHooks(paths, true, current.hookCommand);
+  const hookProfiles = [...new Set([...current.hookProfiles, ...paths])];
+  atomicWrite(configFile, JSON.stringify({ url: current.url, hookCommand: command, hookProfiles }));
+  kick();
+  console.log(`Reno repaired the Claude Code hooks in ${paths.length} settings file(s). The existing machine link is active.`);
+}
+
+async function repair() {
+  if (!existsSync(configFile)) throw new Error('This machine is not linked. Start with the link command in Reno.');
+  const current = config();
+  const response = await post(current.url, '/machine/status', tokenStore.get());
+  if (!response.ok) throw new Error('Reno couldn’t verify this machine link.');
+  installForProfiles(current);
+}
+
+async function capture() {
+  if (!existsSync(configFile)) return;
+  let input = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    if (input.length > 2_000_000) return;
+  }
+  const parsed = normalize(JSON.parse(input));
+  if (!parsed) return;
+  mkdirSync(queue, { recursive: true, mode: 0o700 });
+  const path = join(queue, `${parsed.record.at}-${parsed.record.id}-${process.pid}.json`);
+  writeFileSync(`${path}.tmp`, JSON.stringify(parsed), { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+  kick();
+}
+
+async function syncFolders(url: string, token: string) {
+  const response = await post(url, '/machine/folders', token, { checks: [] });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error('Folder links could not be refreshed.');
+  const { folders, revision, removedAt } = folderResponse.parse(await response.json());
+  const inspected = inspectFolders(folders);
+  const previous = new Map(folders.map(({ id, status }) => [id, status]));
+  const checks = inspected.checks.filter(({ id, status }) => previous.get(id) !== status);
+  if (checks.length) {
+    const updated = await post(url, '/machine/folders', token, { checks, revision });
+    if (updated.status === 401) return null;
+    if (!updated.ok) throw new Error('Folder checks could not be saved.');
+    const active = folderResponse.parse(await updated.json());
+    if (active.revision !== revision) throw new Error('Folder links changed while checking them.');
+    const confirmedIds = new Set(active.folders.filter(({ status }) => status === 'linked').map(({ id }) => id));
+    return { revision, removedAt, folders: inspected.folders.filter(({ route, blocked }) => blocked || confirmedIds.has(route.id)) };
+  }
+  return { revision, removedAt, folders: inspected.folders };
+}
+
+async function flush() {
+  const lock = join(directory, 'flush.lock');
+  let fd: number;
+  try { fd = openSync(lock, 'wx'); }
+  catch {
+    if (Date.now() - statSync(lock).mtimeMs > 180_000) unlinkSync(lock);
+    return;
+  }
+  try {
+    const { url } = config();
+    const token = tokenStore.get();
+    for (let attempt = 0; attempt < 7; attempt += 1) {
+      let routes: Awaited<ReturnType<typeof syncFolders>>;
+      try { routes = await syncFolders(url, token); }
+      catch {
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        continue;
+      }
+      if (routes === null) return;
+      const files = readdirSync(queue).filter((name) => /^\d+-[a-f0-9]{64}-\d+\.json$/.test(name)).sort();
+      if (files.length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (!readdirSync(queue).some((name) => name.endsWith('.json'))) return;
+        continue;
+      }
+      let retry = false;
+      for (const file of files.slice(0, 100)) {
+        const path = join(queue, file);
+        const parsed = queued.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+        if (!parsed.success) { unlinkSync(path); continue; }
+        const { record, cwd } = parsed.data;
+        if (record.kind === 'stop') { unlinkSync(path); continue; }
+        const folderLinkId = record.at >= (routes.removedAt ?? 0) && resolveFolder(routes.folders, cwd, record.at);
+        if (!folderLinkId) { unlinkSync(path); continue; }
+        try {
+          const res = await post(url, '/ingest', token, { folderLinkId, folderRevision: routes.revision, capture: enrich(record, cwd) });
+          if (res.ok || res.status === 400 || res.status === 409 || res.status === 413) { unlinkSync(path); continue; }
+          if (res.status === 401) return;
+        } catch { /* Keep the queue for a later attempt. */ }
+        retry = true;
+        break;
+      }
+      if (retry) await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
+  } finally {
+    closeSync(fd);
+    unlinkSync(lock);
+  }
+}
+
+async function main() {
+  const [task, ...args] = process.argv.slice(2);
+  if (task === 'capture') return capture();
+  if (task === 'flush') return flush();
+  if (task === 'init') return init(args);
+  if (task === 'repair') return repair();
+  if (task === 'status') {
+    if (!existsSync(configFile)) { console.log('Reno is not linked.'); return; }
+    const result = await post(config().url, '/machine/status', tokenStore.get());
+    console.log(result.ok ? 'Reno is linked. Queued events will retry.' : 'This machine link was revoked.');
+    if (result.ok) {
+      const { hookProfiles } = config();
+      for (const path of hookProfiles) console.log(`Claude settings: ${path}`);
+      kick();
+    }
+    return;
+  }
+  if (task === 'logout') {
+    if (!existsSync(configFile)) { console.log('Reno is not linked.'); return; }
+    const current = config();
+    await post(current.url, '/machine/logout', tokenStore.get());
+    const paths = [...new Set([...current.hookProfiles, ...configuredClaudeProfiles()])];
+    updateHooks(paths, false, current.hookCommand);
+    tokenStore.remove();
+    unlinkSync(configFile);
+    for (const file of readdirSync(queue).filter((name) => /^\d+-[a-f0-9]{64}-\d+\.json$/.test(name))) unlinkSync(join(queue, file));
+    console.log('Reno is unlinked.');
+    return;
+  }
+  console.log('Usage: agent-review init | repair | status | logout');
+}
+
+await main().catch((error: unknown) => {
+  if (['capture', 'flush'].includes(process.argv[2] ?? '')) return;
+  console.error(redact(error instanceof Error ? error.message : 'Reno command failed.'));
+  process.exitCode = 1;
+});

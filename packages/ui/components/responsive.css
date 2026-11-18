@@ -1,0 +1,112 @@
+@layer components {
+.snackbar {
+  @apply fixed;
+  @apply [bottom:var(--space-9)];
+  @apply [right:var(--space-9)];
+  @apply [z-index:70];
+  @apply [padding:var(--space-4)_var(--space-6)];
+  @apply bg-ink;
+  @apply text-panel;
+  @apply rounded-(--radius-card);
+  @apply [box-shadow:var(--shadow)];
+  @apply opacity-0;
+  @apply pointer-events-none;
+  @apply [transition:opacity_130ms_ease];
+}
+.snackbar.show {
+  @apply opacity-100;
+}
+.mobileOnly.uiButton, .mobileTop, .navShade.uiButton {
+  @apply hidden;
+}
+@media (max-width: 1130px) {
+.workspace {
+  @apply [grid-template-columns:196px_minmax(0,_1fr)];
+}
+.detailScroll {
+  @apply px-(--space-8);
+}
+.reviewTime {
+  @apply ml-[0];
+}
+}
+@media (max-width: 740px) {
+.workspace {
+  @apply flex;
+}
+.frame {
+  @apply flex-1;
+  @apply m-0;
+  @apply border-0;
+  @apply rounded-none;
+}
+.inboxFrame {
+  @apply flex;
+}
+.inbox, .detail {
+  @apply w-full;
+  @apply border-0;
+}
+.inboxFrame > .detail, .showDetail .inboxFrame > .inbox {
+  @apply hidden;
+}
+.showDetail .inboxFrame > .detail {
+  @apply flex;
+}
+.sidebar {
+  @apply fixed;
+  @apply left-0;
+  @apply top-0;
+  @apply bottom-0;
+  @apply [z-index:31];
+  @apply bg-canvas;
+  @apply [border-right:1px_solid_var(--line)];
+  @apply [box-shadow:var(--shadow)];
+  @apply [width:min(260px,_83vw)];
+  @apply invisible;
+  @apply [transform:translateX(-100%)];
+  @apply [transition:transform_200ms_ease,_visibility_200ms_ease];
+}
+.sidebar.open {
+  @apply visible;
+  @apply [transform:translateX(0)];
+}
+.mobileOnly.uiButton, .mobileTop {
+  @apply flex;
+}
+.navShade.uiButton {
+  @apply block;
+  @apply fixed;
+  @apply inset-0;
+  @apply bg-overlay;
+  @apply border-0;
+  @apply rounded-none;
+  @apply [z-index:30];
+}
+.inboxBar, .detailBar, .mobileTop {
+  @apply pl-(--space-3);
+}
+.pageScroll {
+  @apply px-(--space-6);
+}
+.detailScroll {
+  @apply [padding:var(--space-6)_var(--space-5)_var(--space-11)];
+}
+.reviewBody, .reviewMeta, .reviewFooter {
+  @apply px-(--space-5);
+}
+.pageHeader {
+  @apply flex-wrap;
+}
+.keyFooter {
+  @apply hidden;
+}
+.messageHead span {
+  @apply hidden;
+}
+.integrationRow, .uiButton.integrationRow {
+  @apply px-(--space-5);
+  @apply gap-(--space-4);
+}
+}
+}

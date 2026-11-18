@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { classify } from '../core/index';
+import { normalize } from './hooks';
+
+function captureShell(tool_name: string, command: string, tool_response?: unknown) {
+  const result = normalize({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'test-tool',
+    tool_input: { command }, tool_response,
+  });
+  if (!result) throw new Error('Expected a captured shell event');
+  return result.record;
+}
+
+describe('collector shell capture', () => {
+  it('captures a remote push after local commands in a PowerShell tool call', () => {
+    const record = captureShell('PowerShell', 'git add file.ts; git commit -m "Fix; review"; git push -q origin feature; git log --oneline -1');
+    expect(record.command).toBe('git push');
+    expect(classify(record)).toMatchObject({ app: 'github', type: 'push' });
+  });
+
+  it('keeps PR references after changing directories in Bash', () => {
+    const record = captureShell('Bash', 'cd "/some path" && gh pr merge 142');
+    expect(record.refs.pr).toBe(142);
+    expect(classify(record)).toMatchObject({ app: 'github', type: 'pr_merge' });
+  });
+
+  it('captures a literal PowerShell comment and its exact link', () => {
+    const record = captureShell('PowerShell', "gh pr comment 12 --body 'It''s ready; please review.'", {
+      stdout: 'https://github.com/example/fixture/pull/12?ignored=yes#issuecomment-4100\r\n',
+    });
+    expect(record).toMatchObject({ command: 'gh pr comment', content: "It's ready; please review.", destination: 'PR #12',
+      refs: { repo: 'example/fixture', pr: 12, commentId: '4100', url: 'https://github.com/example/fixture/pull/12#issuecomment-4100' } });
+  });
+
+  it('keeps the output link for body-file comments and leaves the file untouched', () => {
+    const record = captureShell('Bash', 'gh pr comment 12 --body-file "/private/example.md"', {
+      content: [{ text: 'https://github.com/example/fixture/pull/12#issuecomment-4200' }],
+    });
+    expect(record.refs.url).toBe('https://github.com/example/fixture/pull/12#issuecomment-4200');
+    expect(record.content).toBeUndefined();
+    expect(JSON.stringify(record)).not.toContain('/private/');
+  });
+
+  it('records an edited comment and leaves dynamic arguments or mismatched links out', () => {
+    const record = captureShell('Bash', 'gh pr comment 12 --edit-last --body "$COMMENT"', {
+      stdout: 'https://github.com/example/fixture/pull/13#issuecomment-4300',
+    });
+    expect(record.content).toBeUndefined();
+    expect(record.refs.url).toBeUndefined();
+    expect(classify(record)).toMatchObject({ type: 'comment_edit', title: 'Edited a comment' });
+  });
+
+  it.each([
+    ['Bash', 'echo "example; git push origin main"'],
+    ['PowerShell', "Write-Output 'example; git push origin main'"],
+    ['PowerShell', 'git status # example; git push origin main'],
+    ['Bash', 'npx vercel logs'],
+  ])('keeps read commands and quoted examples out of the action feed (%s)', (tool, command) => {
+    const record = captureShell(tool, command);
+    expect(record.command).toBeUndefined();
+    expect(classify(record)).toBeNull();
+  });
+});
+
+describe('collector comment details', () => {
+  function comment(tool_name: string, tool_input: unknown, tool_response: unknown) {
+    return normalize({ hook_event_name: 'PostToolUse', session_id: 'sample', tool_name, tool_input, tool_response })?.record;
+  }
+
+  it('records the body, parent issue, author, and permanent link from GitHub MCP', () => {
+    const record = comment('mcp__github__add_issue_comment', { owner: 'example', repo: 'fixture', issue_number: 42, body: 'Before' }, {
+      structuredContent: { body: 'Posted body', user: { login: 'sample-user' }, html_url: 'https://github.com/example/fixture/issues/42#issuecomment-4410' },
+    });
+    expect(record).toMatchObject({ content: 'Posted body', destination: 'Issue #42', refs: {
+      issue: '#42', author: 'sample-user', url: 'https://github.com/example/fixture/issues/42#issuecomment-4410',
+    } });
+    expect(record?.refs.pr).toBeUndefined();
+  });
+
+  it('captures Linear’s issue link and short comment hash from a structured result', () => {
+    const id = 'bab2bab2-0101-4101-8101-bab2bab2bab2';
+    const record = comment('mcp__linear__create_comment', { issueId: 'DEMO-42', body: 'Sent from Claude' }, {
+      content: [{ text: JSON.stringify({ comment: { id, body: 'Posted in Linear', user: { name: 'Fixture User' },
+        issue: { identifier: 'DEMO-42' }, url: 'https://linear.app/example/issue/DEMO-42/task#comment-bab2bab2' } }) }],
+    });
+    expect(record).toMatchObject({ content: 'Posted in Linear', destination: 'DEMO-42', refs: {
+      commentId: id, author: 'Fixture User', url: 'https://linear.app/example/issue/DEMO-42/task#comment-bab2bab2',
+    } });
+  });
+
+  it('keeps attempted text for rejected comments and ignores response bodies claiming success', () => {
+    const record = comment('mcp__linear__create_comment', { issueId: 'DEMO-42', body: 'Attempted text' }, {
+      data: { commentCreate: { success: false, comment: { body: 'Fixture response' } } },
+    });
+    expect(record).toMatchObject({ result: 'error', content: 'Attempted text' });
+  });
+});
+
+describe('collector Sentry resolutions', () => {
+  const input = { organizationSlug: 'fixture-sentry', issueId: 'WEB-42', status: 'resolved' };
+
+  it('captures a resolution from the Sentry tool gateway', () => {
+    const capture = normalize({ hook_event_name: 'PostToolUse', session_id: 'fixture', tool_name: 'mcp__plugin_sentry_sentry__execute_sentry_tool',
+      tool_input: { name: 'update_issue', arguments: input }, tool_response: { structuredContent: {
+        organizationSlug: 'fixture-sentry', issueId: 'WEB-42', updated: true, changes: { status: { to: 'resolved' } },
+        issueUrl: 'https://fixture-sentry.sentry.io/issues/247/?source=fixture',
+      } },
+    })?.record;
+    expect(capture).toMatchObject({ destination: 'WEB-42', result: 'ok', refs: {
+      sentryOrganization: 'fixture-sentry', sentryResolution: true, issue: 'WEB-42', url: 'https://fixture-sentry.sentry.io/issues/247/',
+    } });
+    expect(capture && classify(capture)).toMatchObject({ app: 'sentry', type: 'issue_resolve' });
+  });
+
+  it('uses issue URLs as structured input for the direct tool and records failed attempts', () => {
+    const capture = normalize({ hook_event_name: 'PostToolUseFailure', session_id: 'fixture', tool_name: 'mcp__sentry__update_issue',
+      tool_input: { status: 'resolved', issueUrl: 'https://sentry.io/organizations/fixture-sentry/issues/247/?token=fixture' },
+      error: 'Access denied',
+    })?.record;
+    expect(capture?.refs).toEqual({ issue: '247', sentryOrganization: 'fixture-sentry', sentryResolution: true,
+      url: 'https://fixture-sentry.sentry.io/issues/247/' });
+    expect(capture && classify(capture)?.title).toBe('Tried to resolve a Sentry issue');
+  });
+
+  it.each([
+    { args: input, response: { updated: false } },
+    { args: input, response: { updated: true, changes: { status: null } } },
+    { args: { ...input, status: 'resolvedInNextRelease' }, response: {} },
+    { args: { ...input, status: 'unresolved' }, response: {} },
+  ])('keeps other Sentry updates and no-op resolutions out of the resolve feed', ({ args, response }) => {
+    const capture = normalize({ hook_event_name: 'PostToolUse', session_id: 'fixture', tool_name: 'mcp__sentry__update_issue',
+      tool_input: args, tool_response: { structuredContent: response },
+    })?.record;
+    expect(capture && classify(capture)).toBeNull();
+  });
+});

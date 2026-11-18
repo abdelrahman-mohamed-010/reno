@@ -1,0 +1,78 @@
+import { usePaginatedQuery, useQuery } from 'convex/react';
+import { useLocation, useSearchParams } from 'react-router';
+import { needsAttention, type Action } from '@reno/core';
+import { useShell } from '@/features/app-shell';
+import { api } from '@/lib/convex';
+import { useWorkspace } from '@/lib/workspace';
+import { useSearchTerm } from '@/hooks/use-search-term';
+import { feedPageSize, isApp } from '../lib/filters';
+import { useReviewActions } from './use-review-actions';
+import { useInboxShortcuts } from './use-inbox-shortcuts';
+
+export function useInbox(attention: boolean) {
+  const { pathname } = useLocation();
+  const { showDetail, closeDetail } = useShell();
+  const { workspaceId } = useWorkspace();
+  const [query, setQuery] = useSearchParams();
+  const mark = useReviewActions();
+  const apps = [...new Set(query.getAll('app').filter(isApp))].sort();
+  const sessions = [...new Set(query.getAll('session').filter(Boolean))].sort();
+  const search = query.get('q')?.slice(0, 240) ?? '';
+  const term = useSearchTerm(search);
+  const feed = usePaginatedQuery(api.workspace.inbox, { workspaceId, attention, apps, sessions, search: term }, { initialNumItems: feedPageSize });
+  const filterKey = JSON.stringify([pathname, apps, sessions, term]);
+  const selectedKey = query.get('item');
+  const selectedIndex = feed.results.findIndex(({ item }) => item.id === selectedKey);
+  const pinnedId = selectedIndex < 0 ? selectedKey : null;
+  const pinned = useQuery(api.workspace.itemDetail, pinnedId ? { id: pinnedId, workspaceId } : 'skip');
+  const loadingSelection = Boolean(pinnedId) && pinned === undefined;
+  const matchesFilters = pinned && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
+    (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||
+      [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch]
+        .some((value) => value?.toLowerCase().includes(term.toLowerCase())));
+  const selected = selectedIndex >= 0 ? feed.results[selectedIndex] : loadingSelection ? undefined : matchesFilters ? pinned : feed.results[0];
+  const pageIndex = selectedIndex >= 0 ? selectedIndex : matchesFilters ? -1 : 0;
+  const filtered = Boolean(apps.length || sessions.length || search);
+
+  function changeFilters(name?: 'app' | 'session', values: string[] = []) {
+    const next = new URLSearchParams(query);
+    next.delete('item');
+    for (const key of name ? [name] : ['q', 'app', 'session']) next.delete(key);
+    if (name) for (const value of values) if (value) next.append(name, value);
+    setQuery(next, { replace: true });
+    closeDetail();
+  }
+
+  function selectItem(item: Action, openOnMobile = true) {
+    if (openOnMobile) showDetail();
+    const next = new URLSearchParams(query);
+    next.set('item', item.id);
+    setQuery(next, { replace: true });
+    document.getElementById(`feed-${item.id}`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function move(amount: number) {
+    const next = feed.results[pageIndex + amount];
+    if (next) selectItem(next.item, false);
+  }
+
+  function markSelected() {
+    if (!selected) return;
+    void mark([selected.item.id], !selected.item.reviewed);
+    if (attention && feed.results.length <= 1) closeDetail();
+  }
+
+  function openSelected() {
+    if (!selected) return;
+    selectItem(selected.item);
+    document.querySelector<HTMLElement>('.reviewFooter button')?.focus();
+  }
+
+  useInboxShortcuts({ move, review: markSelected, open: openSelected });
+
+  const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
+  return {
+    feed, filterKey, apps, sessions, filtered, changeFilters, selected, pageIndex, loadingSelection, selectItem, move, markSelected,
+    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed: () => void mark(unreviewed, true),
+  };
+}

@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@/*": ["./apps/web/src/*"],
+      "@reno/core": ["./packages/core/index.ts"],
+      "@reno/ui": ["./packages/ui/index.tsx"]
+    }
+  },
+  "include": ["apps", "packages", "scripts", "e2e", ".storybook", "*.ts"]
+}

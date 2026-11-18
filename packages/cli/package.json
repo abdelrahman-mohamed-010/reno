@@ -1,0 +1,10 @@
+{
+  "name": "agent-review",
+  "version": "0.6.0",
+  "description": "Claude Code collector for Reno",
+  "type": "module",
+  "bin": { "agent-review": "./dist/cli.mjs" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=22.18" },
+  "license": "MIT"
+}

@@ -1,0 +1,73 @@
+/* eslint-disable */
+/**
+ * Generated `api` utility.
+ *
+ * THIS CODE IS AUTOMATICALLY GENERATED.
+ *
+ * To regenerate, run `npx convex dev`.
+ * @module
+ */
+
+import type * as auth from "../auth.js";
+import type * as capture from "../capture.js";
+import type * as crons from "../crons.js";
+import type * as folders from "../folders.js";
+import type * as http from "../http.js";
+import type * as lib from "../lib.js";
+import type * as pipeline from "../pipeline.js";
+import type * as sentry from "../sentry.js";
+import type * as sources from "../sources.js";
+import type * as validators from "../validators.js";
+import type * as workspace from "../workspace.js";
+
+import type {
+  ApiFromModules,
+  FilterApi,
+  FunctionReference,
+} from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  auth: typeof auth;
+  capture: typeof capture;
+  crons: typeof crons;
+  folders: typeof folders;
+  http: typeof http;
+  lib: typeof lib;
+  pipeline: typeof pipeline;
+  sentry: typeof sentry;
+  sources: typeof sources;
+  validators: typeof validators;
+  workspace: typeof workspace;
+}>;
+
+/**
+ * A utility for referencing Convex functions in your app's public API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = api.myModule.myFunction;
+ * ```
+ */
+export declare const api: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "public">
+>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
+
+export declare const components: {
+  actionRetrier: import("@convex-dev/action-retrier/_generated/component.js").ComponentApi<"actionRetrier">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+  claimChecks: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"claimChecks">;
+};

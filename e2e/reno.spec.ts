@@ -1,0 +1,467 @@
+import { test, expect, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+
+async function register(page: Page) {
+  const email = `reno-e2e-${randomUUID()}@example.com`;
+  const password = `test-pass-${randomUUID()}`;
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.locator('#auth-password').fill(password);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  return { email, password };
+}
+
+async function openSettingsSection(page: Page, name: string) {
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  if (await settings.getAttribute('aria-expanded') !== 'true') await settings.click();
+  await page.getByRole('group', { name: 'Settings pages' }).getByRole('link', { name, exact: true }).click();
+}
+
+async function selectOption(page: Page, label: string, option: string) {
+  const control = page.getByRole('combobox', { name: label, exact: true });
+  await control.click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+  await expect(control).toHaveText(option);
+}
+
+test('protects web routes and persists an account across browsers', async ({ page, browser }) => {
+  await page.goto('/settings/notifications');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByRole('heading', { name: 'Sign in to Reno' })).toBeVisible();
+  const account = await register(page);
+  await expect(page).toHaveURL(/\/settings\/notifications$/);
+  await expect(page.getByRole('combobox', { name: 'Activity alerts' })).toHaveText('Off');
+  await selectOption(page, 'Activity alerts', 'All recorded actions');
+  await page.getByRole('combobox', { name: 'Start hour' }).click();
+  await page.getByRole('option', { name: '21', exact: true }).click();
+  await page.getByRole('button', { name: 'Save quiet hours' }).click();
+  await expect(page.getByRole('status')).toContainText('Quiet hours saved');
+  await openSettingsSection(page, 'Capture rules');
+  await expect(page.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Record');
+  await selectOption(page, 'GitHub comment', 'Skip');
+  await expect(page.getByRole('combobox', { name: 'Branch pushed', exact: true })).toHaveText('Record');
+  await selectOption(page, 'Branch force-pushed', 'Record + needs attention');
+  await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+  const accountMenu = page.getByRole('button', { name: 'Account menu' });
+  await accountMenu.click();
+  await expect(page.getByText(account.email, { exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Dark mode' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Account settings', exact: true }).click();
+  const accountDialog = page.getByRole('dialog', { name: 'Account settings' });
+  await expect(accountDialog.getByText(account.email, { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\/notifications$/);
+  await accountDialog.getByRole('button', { name: 'Delete my data' }).click();
+  await page.getByRole('alertdialog', { name: 'Delete my data' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(accountDialog).toBeVisible();
+  await accountDialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(accountDialog).toHaveCount(0);
+  await expect(accountMenu).toBeFocused();
+  const themeToggle = page.locator('.sidebarActions').getByRole('button', { name: 'Dark mode' });
+  await themeToggle.click();
+  await expect(themeToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+
+  const context = await browser.newContext();
+  try {
+    const returning = await context.newPage();
+    await returning.goto(new URL('/settings/notifications', page.url()).href);
+    await returning.getByLabel('Email', { exact: true }).fill(account.email);
+    await returning.locator('#auth-password').fill('wrong-password-on-purpose');
+    await returning.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(returning.getByRole('alert')).toContainText('Couldn’t sign in');
+    await expect(returning).toHaveURL(/\/sign-in$/);
+    await returning.locator('#auth-password').fill(account.password);
+    await returning.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(returning).toHaveURL(/\/settings\/notifications$/);
+    await expect(returning.getByRole('combobox', { name: 'Activity alerts' })).toHaveText('All recorded actions');
+    await expect(returning.getByRole('combobox', { name: 'Start hour' })).toHaveText('21');
+    await openSettingsSection(returning, 'Capture rules');
+    await expect(returning.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Skip');
+    await expect(returning.getByRole('combobox', { name: 'Branch force-pushed' })).toHaveText('Record + needs attention');
+    await returning.getByRole('link', { name: 'Notifications', exact: true }).click();
+    await returning.getByRole('button', { name: 'Account menu' }).click();
+    await returning.getByRole('menuitem', { name: 'Sign out' }).click();
+    await register(returning);
+    await expect(returning.getByText(account.email, { exact: true })).toHaveCount(0);
+    await openSettingsSection(returning, 'Capture rules');
+    await expect(returning.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Record');
+  } finally {
+    await context.close();
+  }
+});
+
+test('mobile live workspace and integration setup fit at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await register(page);
+  await page.getByRole('link', { name: 'Open inbox' }).click();
+  await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You’re caught up' })).toBeVisible();
+  expect(await page.locator('body').evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dark mode' })).toBeVisible();
+  const navigation = page.getByRole('navigation', { name: 'Workspace' });
+  await expect(navigation).toHaveCSS('scrollbar-width', 'none');
+  await expect(navigation).toHaveCSS('overflow-y', 'auto');
+  const switcher = page.getByRole('button', { name: 'Switch workspace, Personal' });
+  await switcher.press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: 'Personal' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('menuitem', { name: 'New workspace' }).press('Enter');
+  await expect(page.getByLabel('Workspace name')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(switcher).toBeFocused();
+  await openSettingsSection(page, 'Integrations');
+  await expect(page.getByRole('heading', { name: 'Integrations' })).toBeVisible();
+  const githubRow = page.getByRole('button', { name: /^GitHub / });
+  await expect(githubRow.locator('img')).toHaveJSProperty('complete', true);
+  await expect(githubRow.locator('.integrationLogo')).toHaveCSS('border-width', '0px');
+  await githubRow.click();
+  await expect(page.getByRole('dialog', { name: 'GitHub' })).toBeVisible();
+  await expect(page.getByLabel('Personal access token')).toBeEditable();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Sentry / }).click();
+  const sentryDialog = page.getByRole('dialog', { name: 'Sentry' });
+  await expect(sentryDialog.getByLabel('Sentry access token')).toBeEditable();
+  await expect(sentryDialog.getByLabel('Organization slug')).toBeEditable();
+  const region = sentryDialog.getByRole('combobox', { name: 'Sentry data region' });
+  await sentryDialog.getByText('Data region', { exact: true }).click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.getByRole('option', { name: 'European Union' }).click();
+  await expect(region).toHaveText('European Union');
+  expect(await page.locator('body').evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('updates a workspace profile from the expandable Settings menu', async ({ page }) => {
+  await page.goto('/settings');
+  await register(page);
+  const sidebar = page.getByRole('complementary', { name: 'Main navigation' });
+  const settings = sidebar.getByRole('button', { name: 'Settings', exact: true });
+  const settingsPages = sidebar.getByRole('group', { name: 'Settings pages' });
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: 'Needs attention' })).toBeVisible();
+  await expect(settingsPages.getByRole('link', { name: 'Workspace profile' })).toHaveAttribute('aria-current', 'page');
+  await expect(settingsPages.getByRole('link', { name: 'Account', exact: true })).toHaveCount(0);
+  await settings.press('Space');
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  await expect(settingsPages).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Workspace profile' })).toBeVisible();
+  await settings.press('Space');
+  await expect(settingsPages).toBeVisible();
+  await expect(settingsPages).toHaveCSS('animation-name', 'expand-settings');
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 10;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Test image could not be prepared');
+    ctx.fillStyle = '#4555ce';
+    ctx.fillRect(0, 0, 10, 10);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.getByText('Workspace name', { exact: true }).click();
+  await expect(page.getByLabel('Workspace name')).toBeFocused();
+  await page.getByLabel('Workspace name').fill('Sample Profile');
+  await page.getByTestId('workspace-logo-file').setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  const trigger = page.getByRole('button', { name: 'Switch workspace, Sample Profile' });
+  await expect(trigger.locator('img')).toHaveJSProperty('complete', true);
+  await page.reload();
+  await expect(page.getByLabel('Workspace name')).toHaveValue('Sample Profile');
+  await expect(trigger.locator('img')).toHaveAttribute('src', /^data:image\/png/);
+  await page.getByRole('button', { name: 'Remove logo' }).click();
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(trigger.locator('img')).toHaveCount(0);
+  await expect(trigger.getByText('S', { exact: true })).toBeVisible();
+  await page.goto('/rules');
+  await expect(page).toHaveURL(/\/settings\/rules$/);
+  await page.getByRole('link', { name: 'Needs attention' }).click();
+  await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
+  await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'Sessions', exact: true })).toHaveCount(0);
+  const inbox = page.getByRole('region', { name: 'Needs attention' });
+  const divider = page.getByRole('separator', { name: 'Resize action list and detail' });
+  const initialInboxWidth = (await inbox.boundingBox())!.width;
+  const dividerBounds = (await divider.boundingBox())!;
+  const x = dividerBounds.x + dividerBounds.width / 2;
+  const y = dividerBounds.y + dividerBounds.height / 2;
+  await page.mouse.move(x, y);
+  await expect(divider).toHaveCSS('background-color', 'rgb(47, 69, 232)');
+  await page.mouse.down();
+  await page.mouse.move(x + 65, y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await inbox.boundingBox())!.width).toBeGreaterThan(initialInboxWidth + 30);
+
+  await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
+  await expect(sidebar).toBeVisible();
+});
+
+test('installs with npx across Claude profiles and routes activity to the right workspace', async ({ page }) => {
+  test.skip(process.platform !== 'win32', 'This exercises Windows DPAPI and the real collector.');
+  test.setTimeout(90_000);
+  const sandbox = mkdtempSync(join(tmpdir(), 'reno-e2e-'));
+  const settings = join(sandbox, '.claude');
+  const cursorProfile = join(sandbox, 'Cursor Claude');
+  const roaming = join(sandbox, 'AppData', 'Roaming');
+  const editorSettings = join(roaming, 'Cursor', 'User', 'settings.json');
+  const collector = join(sandbox, 'collector');
+  const settingsFile = join(settings, 'settings.json');
+  const cursorSettings = join(cursorProfile, 'settings.json');
+  const firstRoot = join(sandbox, 'Alpha workspace');
+  const firstFolder = join(firstRoot, 'Project Alpha');
+  const secondFolder = join(sandbox, 'Project Beta');
+  const unmatched = join(sandbox, 'Unlinked project');
+  const transferFolder = join(sandbox, 'Transfer folder');
+  mkdirSync(settings);
+  mkdirSync(cursorProfile);
+  mkdirSync(firstFolder, { recursive: true });
+  mkdirSync(secondFolder);
+  mkdirSync(unmatched);
+  mkdirSync(transferFolder);
+  mkdirSync(dirname(editorSettings), { recursive: true });
+  writeFileSync(editorSettings, `// Cursor's user settings\n${JSON.stringify({ 'claudeCode.environmentVariables': [
+    { name: 'CLAUDE_CONFIG_DIR', value: cursorProfile },
+  ]}, null, 2)}`);
+  writeFileSync(cursorSettings, '// Keep this Cursor setting\n{"theme":"light"}\n');
+  writeFileSync(settingsFile, JSON.stringify({ theme: 'dark', hooks: { PostToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'existing hook' }] }] } }));
+  const installed = join(collector, 'agent-review.mjs');
+  const env = {
+    ...process.env, USERPROFILE: sandbox, HOME: sandbox, APPDATA: roaming, CLAUDE_CONFIG_DIR: '',
+    RENO_COLLECTOR_HOME: collector, npm_config_cache: join(sandbox, 'npm-cache'), npm_config_audit: 'false',
+  };
+  function run(program: string, args: string[], input?: unknown, overrides?: NodeJS.ProcessEnv): Promise<string> {
+    return new Promise((done, reject) => {
+      const child = spawn(program, args, { env: { ...env, ...overrides }, cwd: sandbox, windowsHide: true });
+      let result = '';
+      child.stdout.on('data', (chunk) => { result += chunk; });
+      child.stderr.on('data', (chunk) => { result += chunk; });
+      child.stdin.end(input ? JSON.stringify(input) : undefined);
+      child.once('error', reject);
+      child.once('exit', (code) => code === 0 ? done(result) : reject(new Error(result)));
+    });
+  }
+  const cli = (args: string[], input?: unknown) => run(process.execPath, [installed, ...args], input);
+  async function setupCommand() {
+    await page.getByRole('button', { name: 'Copy setup command' }).click();
+    await expect(page.locator('.command')).toContainText('npx --yes --package=');
+    const value = await page.locator('.command').textContent();
+    if (!value) throw new Error('Reno did not generate a setup command');
+    return value;
+  }
+  async function linkWorkspace(name: string, path: string) {
+    await page.getByRole('button', { name: /Switch workspace,/ }).click();
+    await page.getByRole('menuitem', { name: 'New workspace' }).click();
+    await page.getByLabel('Workspace name').fill(name);
+    await page.getByRole('button', { name: 'Create workspace' }).click();
+    await expect(page).toHaveURL(/\/settings\?workspace=/);
+    await expect(page.getByRole('button', { name: `Switch workspace, ${name}` })).toBeVisible();
+    await page.getByRole('link', { name: 'Link Claude Code' }).click();
+    await expect(page.getByRole('heading', { name: '1 device linked to your account' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Linked devices' }).getByRole('listitem')).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: `Link a folder in ${name}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy setup command' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Link a folder' }).click();
+    await expect(page).toHaveURL(/\/settings\/devices\?workspace=/);
+    await page.getByRole('button', { name: 'Link folder', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Link folder' });
+    await expect(dialog.getByRole('combobox', { name: 'Device' })).toBeVisible();
+    await dialog.getByLabel('Folder path').fill(`"${path}"`);
+    await dialog.getByRole('button', { name: 'Link folder' }).click();
+    await expect(page.getByText(path, { exact: true })).toBeVisible();
+    await expect(page.getByText('Waiting for device', { exact: true })).toBeVisible();
+  }
+  async function switchWorkspace(name: string) {
+    await page.getByRole('button', { name: /Switch workspace,/ }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+    await expect(page.getByRole('button', { name: `Switch workspace, ${name}` })).toBeVisible();
+  }
+  try {
+    const profile = await run(process.execPath, ['-p', 'require("node:os").homedir()']);
+    expect(resolve(profile.trim())).toBe(resolve(sandbox));
+    await page.goto('/');
+    await register(page);
+    const setup = await setupCommand();
+    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup])).resolves.toContain('Installed hooks in 2 settings file(s)');
+    await expect(page.getByRole('heading', { name: '1 device linked to your account' })).toBeVisible();
+    await expect(page.locator('.collectorCard')).toHaveCount(0);
+    expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');
+    expect(readFileSync(cursorSettings, 'utf8')).toContain('Keep this Cursor setting');
+    expect(readFileSync(cursorSettings, 'utf8')).toContain(installed.replaceAll('\\', '\\\\'));
+    expect(existsSync(installed)).toBe(true);
+    const broken = JSON.parse(readFileSync(settingsFile, 'utf8'));
+    broken.hooks.Stop = [{ hooks: [broken.hooks.SessionStart[0].hooks[0], { type: 'command', command: 'unrelated stop hook' }] }];
+    const legacyCommand = `"${process.execPath}" "${join(sandbox, 'Old Download', 'agent-review.mjs')}" capture`;
+    broken.hooks.SessionStart = [{ hooks: [{ type: 'command', command: legacyCommand, async: true, timeout: 10 }] }];
+    writeFileSync(settingsFile, JSON.stringify(broken));
+    await page.getByRole('button', { name: 'Add another device or update a collector' }).click();
+    const relink = await setupCommand();
+    expect(relink).not.toBe(setup);
+    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', relink])).resolves.toContain('existing machine link is active');
+    const repaired = JSON.parse(readFileSync(settingsFile, 'utf8')).hooks;
+    expect(repaired.Stop).toEqual([{ hooks: [{ type: 'command', command: 'unrelated stop hook' }] }]);
+    const hook = repaired.SessionStart[0].hooks[0];
+    expect(hook.shell).toBe('powershell');
+    expect(hook.command).toContain(installed);
+    await linkWorkspace('Sample Alpha', firstRoot);
+    await linkWorkspace('Sample Beta', secondFolder);
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command], {
+      hook_event_name: 'SessionStart', session_id: 'e2e-session', cwd: firstFolder,
+    }, { CLAUDE_CONFIG_DIR: cursorProfile, RENO_COLLECTOR_HOME: '' });
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command], {
+      hook_event_name: 'SessionStart', session_id: 'e2e-session', cwd: secondFolder,
+    });
+    await cli(['capture'], { hook_event_name: 'SessionStart', session_id: 'e2e-unlinked', cwd: unmatched });
+    await cli(['capture'], { hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'Read', tool_use_id: 'file', tool_input: { file_path: '/private/example.txt' } });
+    const payload = {
+      hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'mcp__slack__post_message', tool_use_id: 'message',
+      tool_input: { channel: '#reno-test', text: 'The weekly note is ready.' }, tool_response: { ok: true, channel: 'C012345', ts: '12345678.000001' },
+    };
+    await expect(page.getByText('Linked', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('link', { name: 'Link Claude Code' }).click();
+    await expect(page.getByRole('heading', { name: 'Folders linked in Sample Beta' })).toBeVisible();
+    await page.getByRole('link', { name: 'All actions' }).click();
+    await page.getByRole('button', { name: 'Session filter' }).click();
+    await expect(page.getByRole('checkbox', { name: /Project Beta/ })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: /Project Alpha|Unlinked project/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await switchWorkspace('Personal');
+    await page.getByRole('button', { name: 'Session filter' }).click();
+    await expect(page.getByText('No sessions yet', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await switchWorkspace('Sample Alpha');
+    await page.getByRole('link', { name: 'All actions' }).click();
+    await expect(page.getByRole('heading', { name: 'No actions yet' })).toBeVisible();
+    await cli(['capture'], payload);
+    await cli(['capture'], payload);
+    await expect(page.getByRole('heading', { name: 'Post to Slack · #reno-test' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(1);
+    await expect(page.getByText('/private/example.txt')).toHaveCount(0);
+    await page.getByRole('button', { name: /Mark reviewed/ }).click();
+    await expect(page.getByRole('button', { name: /Unmark reviewed/ })).toBeVisible();
+    const githubCommentUrl = 'https://github.com/example/fixture/pull/12#issuecomment-4100';
+    const linearCommentUrl = 'https://linear.app/example/issue/DEMO-42/fixture#comment-bab2bab2';
+    const comment = { hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'PowerShell',
+      tool_use_id: 'first-comment', tool_input: { command: "gh pr comment 12 --body 'Fixture GitHub comment'" },
+      tool_response: { stdout: githubCommentUrl } };
+    await cli(['capture'], comment);
+    const githubRow = page.getByRole('button', { name: /Commented on a pull request/ });
+    await expect(githubRow).toHaveCount(1);
+    await githubRow.click();
+    await expect(page.getByRole('heading', { name: 'Captured comment' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Fixture GitHub comment', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open comment in GitHub' }).first()).toHaveAttribute('href', githubCommentUrl);
+    await cli(['capture'], {
+      ...comment, tool_use_id: 'linear-comment', tool_name: 'mcp__linear__create_comment',
+      tool_input: { issueId: 'DEMO-42', body: 'Fixture Linear comment' },
+      tool_response: { comment: { body: 'Fixture Linear comment', url: linearCommentUrl, user: { name: 'Fixture User' } } },
+    });
+    await page.getByRole('button', { name: /Commented on an issue/ }).click();
+    await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Fixture User', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open comment in Linear' }).first()).toHaveAttribute('href', linearCommentUrl);
+    const sentryIssueUrl = 'https://fixture-sentry.sentry.io/issues/247/';
+    await cli(['capture'], { ...comment, tool_use_id: 'sentry-resolve', tool_name: 'mcp__sentry__execute_sentry_tool',
+      tool_input: { name: 'update_issue', arguments: { issueUrl: sentryIssueUrl, status: 'resolved' } },
+      tool_response: { structuredContent: { updated: true, changes: { status: { to: 'resolved' } } } },
+    });
+    const sentryRow = page.getByRole('button', { name: /Resolved a Sentry issue/ });
+    await expect(sentryRow).toHaveCount(1);
+    await sentryRow.click();
+    await expect(page.getByRole('heading', { name: 'Sentry check' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Connect Sentry' })).toHaveAttribute('href', /\/settings\/integrations\?workspace=/);
+    await expect(page.getByRole('link', { name: 'Open issue in Sentry' }).first()).toHaveAttribute('href', sentryIssueUrl);
+    await page.getByRole('button', { name: 'App filter' }).click();
+    await page.getByRole('checkbox', { name: 'GitHub', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Linear', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'App filter, 2 selected' })).toBeVisible();
+    await page.getByRole('button', { name: 'Done' }).click();
+    const actionList = page.getByRole('region', { name: 'All actions' });
+    await expect(actionList.getByRole('button', { name: /Commented on a pull request/ })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Commented on an issue/ })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Resolved a Sentry issue/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await cli(['capture'], { ...payload, session_id: 'another-session', cwd: firstRoot, tool_use_id: 'second-message',
+      tool_input: { channel: '#second-session', text: 'A second fixture session.' } });
+    await page.getByRole('button', { name: 'Session filter' }).click();
+    await page.getByRole('textbox', { name: 'Search sessions' }).fill('Project Alpha');
+    const alphaSession = page.getByRole('checkbox', { name: /Project Alpha/ });
+    await alphaSession.click();
+    await expect(alphaSession).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('textbox', { name: 'Search sessions' }).fill('Alpha workspace');
+    await page.getByRole('checkbox', { name: /Alpha workspace/ }).click();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Session filter, 2 selected' })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Sent a message in #second-session/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await openSettingsSection(page, 'Capture rules');
+    await selectOption(page, 'GitHub comment', 'Skip');
+    await cli(['capture'], { ...comment, tool_use_id: 'second-comment', tool_input: { command: 'gh pr comment 13' }, tool_response: undefined });
+    await cli(['capture'], { ...comment, tool_use_id: 'branch-push', tool_input: { command: 'git push' }, tool_response: undefined });
+    await page.getByRole('link', { name: 'All actions' }).click();
+    await expect(page.getByRole('button', { name: /Pushed to GitHub/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Commented on a pull request/ })).toHaveCount(1);
+    await cli(['capture'], {
+      hook_event_name: 'PostToolUseFailure', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'mcp__slack__post_message',
+      tool_use_id: 'failed-message', tool_input: { channel: '#weekly-notes', text: 'Weekly notes.' }, error: 'not_in_channel',
+    });
+    await cli(['capture'], { hook_event_name: 'Stop', session_id: 'e2e-session', cwd: firstFolder, last_assistant_message: 'Posted the weekly notes in #weekly-notes.' });
+    await cli(['capture'], { hook_event_name: 'SessionEnd', session_id: 'e2e-session', cwd: firstFolder });
+    await page.getByRole('button', { name: /Tried to post in #weekly-notes/ }).click();
+    const sessionLink = page.getByRole('region', { name: 'Review detail' }).locator('.sessionTag');
+    const href = await sessionLink.getAttribute('href');
+    const sessionId = new URL(href!, page.url()).searchParams.get('session');
+    await sessionLink.click();
+    await expect(page.getByRole('button', { name: 'Session filter, 1 selected' })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Sent a message in #second-session/ })).toHaveCount(0);
+    const workspace = new URL(page.url()).searchParams.get('workspace');
+    await page.goto('/sessions/' + encodeURIComponent(sessionId!) + '?workspace=' + workspace);
+    await expect(page).toHaveURL(/\/all\?session=/);
+    await actionList.getByRole('button', { name: /Tried to post in #weekly-notes/ }).click();
+    await expect(page.getByRole('heading', { name: 'Attempted Slack post · #weekly-notes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Claims checked' })).toHaveCount(0);
+    await expect(page.getByText('not_in_channel', { exact: true }).first()).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Captured action' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Switch workspace, Sample Alpha' })).toBeVisible();
+    await openSettingsSection(page, 'Devices');
+    await expect(page.getByRole('heading', { name: 'Devices', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Unlink', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Unlink folder' }).getByRole('button', { name: 'Unlink folder' }).click();
+    await expect(page.getByText(firstRoot, { exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: 'All actions' }).click();
+    await expect(page.getByRole('button', { name: /Tried to post in #weekly-notes/ })).toBeVisible();
+    await switchWorkspace('Personal');
+    await openSettingsSection(page, 'Devices');
+    await page.getByRole('button', { name: 'Link folder', exact: true }).click();
+    let folderDialog = page.getByRole('dialog', { name: 'Link folder' });
+    await folderDialog.getByLabel('Folder path').fill(transferFolder);
+    await folderDialog.getByRole('button', { name: 'Link folder' }).click();
+    await expect(page.getByText(transferFolder, { exact: true })).toBeVisible();
+    await switchWorkspace('Sample Beta');
+    await page.getByRole('button', { name: 'Link folder', exact: true }).click();
+    folderDialog = page.getByRole('dialog', { name: 'Link folder' });
+    await folderDialog.getByLabel('Folder path').fill(`"${transferFolder}"`);
+    await folderDialog.getByRole('button', { name: 'Link folder' }).click();
+    await expect(folderDialog.getByText('Linked to Personal', { exact: true })).toBeVisible();
+    await expect(folderDialog.getByRole('link', { name: 'Open linked workspace' })).toHaveAttribute('href', '/settings/devices');
+    await folderDialog.getByRole('button', { name: 'Move to this workspace' }).click();
+    await expect(page.getByText(transferFolder, { exact: true })).toBeVisible();
+    await switchWorkspace('Personal');
+    await expect(page.getByText(transferFolder, { exact: true })).toHaveCount(0);
+    await expect(cli(['logout'])).resolves.toContain('Reno is unlinked');
+    await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
+    expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');
+    expect(readFileSync(settingsFile, 'utf8')).not.toContain('agent-review.mjs');
+    expect(readFileSync(cursorSettings, 'utf8')).not.toContain('agent-review.mjs');
+  } finally {
+    const relativeSandbox = relative(resolve(tmpdir()), resolve(sandbox));
+    if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true });
+  }
+});

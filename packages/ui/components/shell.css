@@ -1,0 +1,162 @@
+@layer components {
+.workspace {
+  @apply grid;
+  @apply [grid-template-columns:236px_minmax(0,_1fr)];
+  @apply h-dvh;
+}
+.sidebar {
+  @apply flex;
+  @apply flex-col;
+  @apply min-h-0;
+  @apply [padding:var(--space-5)_var(--space-4)_var(--space-5)_var(--space-5)];
+}
+.splitHandle {
+  @apply z-10 w-px bg-line outline-none transition-colors duration-100;
+}
+.splitHandle:is(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"]) {
+  @apply bg-brand;
+}
+.sidebarActions {
+  @apply flex;
+  @apply shrink-0;
+  @apply gap-(--space-2);
+  @apply [margin:var(--space-4)_0_var(--space-3)];
+}
+.searchBox {
+  @apply flex;
+  @apply flex-1;
+  @apply min-w-0;
+  @apply items-center;
+  @apply gap-(--space-4);
+  @apply h-[30px];
+  @apply [padding:0_var(--space-4)];
+  @apply bg-panel;
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply text-ink-3;
+}
+.searchBox:focus-within {
+  @apply [outline:2px_solid_var(--brand)];
+  @apply [outline-offset:1px];
+}
+.searchBox .uiInput {
+  @apply h-full;
+  @apply p-0;
+  @apply border-0;
+  @apply bg-transparent;
+  @apply text-[12.5px];
+  @apply [outline:0];
+  @apply [box-shadow:none];
+}
+.nav {
+  @apply flex-1;
+  @apply min-h-0;
+  @apply overflow-x-hidden;
+  @apply overflow-y-auto;
+  @apply overscroll-contain;
+  @apply [scrollbar-width:none];
+}
+.nav::-webkit-scrollbar {
+  @apply hidden;
+}
+.navItem {
+  @apply flex;
+  @apply items-center;
+  @apply gap-[9px];
+  @apply [padding:0_var(--space-3)];
+  @apply min-h-[29px];
+  @apply text-ink-2;
+  @apply rounded-(--radius-card);
+}
+.navItem:hover {
+  @apply bg-hover;
+  @apply text-ink;
+}
+.navItem[aria-current="page"], .navItem[data-route-active="true"]:not([data-state="open"]) {
+  @apply bg-panel;
+  @apply [box-shadow:0_0_0_1px_var(--line)_inset];
+  @apply text-ink;
+  @apply font-medium;
+}
+.navItem:focus-visible {
+  @apply [outline-offset:-2px];
+}
+.settingsContent {
+  @apply overflow-hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settingsContent[data-state="open"] {
+    @apply [animation:expand-settings_180ms_cubic-bezier(.2,.8,.2,1)_both];
+  }
+  .settingsContent[data-state="closed"] {
+    @apply [animation:collapse-settings_150ms_ease-in-out_both];
+  }
+}
+@keyframes expand-settings {
+  from { height: 0; opacity: 0; }
+  to { height: var(--radix-collapsible-content-height); opacity: 1; }
+}
+@keyframes collapse-settings {
+  from { height: var(--radix-collapsible-content-height); opacity: 1; }
+  to { height: 0; opacity: 0; }
+}
+.navCount {
+  @apply ml-auto;
+  @apply shrink-0;
+  @apply text-ink-3;
+  @apply text-[length:var(--text-xs)];
+  @apply tabular-nums;
+}
+.hot .navCount {
+  @apply text-bad;
+  @apply font-semibold;
+}
+.navLabel {
+  @apply text-ink-3;
+  @apply text-[length:var(--text-xs)];
+  @apply font-medium;
+  @apply [padding:var(--space-7)_var(--space-3)_var(--space-2)];
+}
+.sessionGlyph {
+  @apply w-[16px];
+  @apply h-[16px];
+  @apply inline-grid;
+  @apply place-items-center;
+  @apply flex-none;
+  @apply bg-brand;
+  @apply text-brand-ink;
+  @apply rounded-(--radius-input);
+  @apply [font:600_var(--text-xs)/1_var(--mono)];
+}
+.navItem:nth-of-type(2n) .sessionGlyph {
+  @apply bg-merge;
+  @apply text-panel;
+}
+.collectorCard {
+  @apply shrink-0;
+  @apply [border:1px_solid_var(--line)];
+  @apply bg-panel;
+  @apply rounded-(--radius-card);
+  @apply p-(--space-5);
+  @apply mt-(--space-4);
+}
+.collectorCard > div:first-child {
+  @apply flex;
+  @apply items-center;
+  @apply gap-(--space-4);
+  @apply text-[length:var(--text-sm)];
+}
+.collectorCard p {
+  @apply mt-(--space-2);
+  @apply text-[length:var(--text-xs)];
+  @apply text-ink-3;
+}
+.liveDot {
+  @apply w-[6px];
+  @apply h-[6px];
+  @apply flex-none;
+  @apply rounded-[50%];
+  @apply bg-ink-4;
+  @apply [box-shadow:0_0_0_3px_var(--mute-bg)];
+}
+}

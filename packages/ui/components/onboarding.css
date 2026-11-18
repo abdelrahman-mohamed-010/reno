@@ -1,0 +1,79 @@
+@layer components {
+.launch {
+  @apply grid;
+  @apply h-dvh;
+  @apply place-items-center;
+  @apply p-(--space-6);
+}
+.launchCard {
+  @apply [width:min(100%,_420px)];
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-frame);
+  @apply bg-panel;
+  @apply p-(--space-11);
+}
+.launchIcon {
+  @apply grid;
+  @apply place-items-center;
+  @apply w-[42px];
+  @apply h-[42px];
+  @apply bg-brand-soft;
+  @apply text-brand;
+  @apply rounded-(--radius-frame);
+  @apply mb-(--space-8);
+}
+.launchCard p {
+  @apply mt-(--space-4);
+}
+.launchActions {
+  @apply flex;
+  @apply flex-wrap;
+  @apply gap-(--space-4);
+  @apply mt-(--space-9);
+}
+.step {
+  @apply grid;
+  @apply [grid-template-columns:auto_minmax(0,_1fr)];
+  @apply gap-(--space-6);
+  @apply p-(--space-8);
+}
+.step h2 {
+  @apply text-[length:var(--text-lg)];
+  @apply mb-(--space-2);
+}
+.step p {
+  @apply text-ink-3;
+}
+.stepNumber {
+  @apply grid;
+  @apply place-items-center;
+  @apply w-[23px];
+  @apply h-[23px];
+  @apply bg-brand-soft;
+  @apply rounded-(--radius-input);
+  @apply text-brand;
+  @apply [font:600_var(--text-sm)/1_var(--mono)];
+}
+.stepActions {
+  @apply flex;
+  @apply flex-wrap;
+  @apply gap-(--space-3);
+  @apply mt-(--space-5);
+}
+.step > div > .uiButton {
+  @apply mt-(--space-5);
+}
+.command {
+  @apply [margin:var(--space-6)_0_0];
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply p-(--space-5);
+  @apply bg-panel-2;
+  @apply [font:var(--text-xs)/1.6_var(--mono)];
+  @apply overflow-auto;
+}
+.stepHint {
+  @apply mt-(--space-4);
+  @apply text-[length:var(--text-xs)];
+}
+}

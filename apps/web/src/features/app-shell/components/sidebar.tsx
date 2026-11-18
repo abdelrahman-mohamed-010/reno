@@ -1,0 +1,88 @@
+import type { ChangeEventHandler, Ref } from 'react';
+import { NavLink } from 'react-router';
+import {
+  Button, Disclosure, DisclosureContent, DisclosureTrigger, Icon, IconButton, Logo, SearchInput, StatusDot,
+  type IconName,
+} from '@reno/ui';
+import type { WorkspaceOption } from '@reno/core';
+import { WorkspacePicker } from '@/features/workspaces';
+import { readableError } from '@/lib/feedback';
+import { routes, settingsRoutes, workspaceHref } from '@/lib/routing';
+import { useWorkspace } from '@/lib/workspace';
+import { AccountMenu } from './account-menu';
+
+const settingsSections = [
+  { value: settingsRoutes.profile, label: 'Workspace profile', icon: 'workspace' },
+  { value: settingsRoutes.devices, label: 'Devices', icon: 'laptop' },
+  { value: settingsRoutes.notifications, label: 'Notifications', icon: 'bell' },
+  { value: settingsRoutes.rules, label: 'Capture rules', icon: 'captureRules' },
+  { value: settingsRoutes.integrations, label: 'Integrations', icon: 'plug' },
+] satisfies { value: string; label: string; icon: IconName }[];
+
+function NavItem({ href, icon, logo, children, count, hot }: {
+  href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean;
+}) {
+  return <NavLink end className={`navItem ${hot ? 'hot' : ''}`} to={href}>
+    {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
+    <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
+  </NavLink>;
+}
+
+function SettingsMenu({ active }: { active: boolean }) {
+  const { workspaceId } = useWorkspace();
+  return <Disclosure defaultOpen>
+    <DisclosureTrigger asChild>
+      <Button variant="ghost" data-route-active={active || undefined} className="navItem group w-full justify-start font-normal">
+        <Icon name="settings" size={15}/><span>Settings</span>
+        <span className="ml-auto text-ink-3 transition-transform duration-150 group-data-[state=open]:rotate-90"><Icon name="right" size={14}/></span>
+      </Button>
+    </DisclosureTrigger>
+    <DisclosureContent role="group" aria-label="Settings pages" className="settingsContent">
+      <div className="my-1 ml-[13px] border-l border-line pl-2">
+        {settingsSections.map(({ value, label, icon }) => <NavItem key={value} href={workspaceHref(value, workspaceId)} icon={icon}>{label}</NavItem>)}
+      </div>
+    </DisclosureContent>
+  </Disclosure>;
+}
+
+export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, workspaces, search, onSearch, searchRef,
+  inSettings, dark, toggleTheme }: {
+  open: boolean; onClose: () => void; onNavigate: () => void; onPickWorkspace: (id: string) => void; onCreate: (id: string) => void;
+  workspaces: WorkspaceOption[]; search: string; onSearch: ChangeEventHandler<HTMLInputElement>; searchRef: Ref<HTMLInputElement>;
+  inSettings: boolean; dark: boolean; toggleTheme: () => void;
+}) {
+  const { snapshot, workspace, workspaceId, toast } = useWorkspace();
+  const overview = snapshot.activity;
+  const total = overview?.total ?? 0;
+  const attention = overview?.attention ?? 0;
+  const collectorLinked = snapshot.machines.some((machine) => !machine.revokedAt);
+  const pageUrl = (href: string) => workspaceHref(href, workspaceId);
+  return <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation">
+    <div className="flex items-center gap-(--space-2)">
+      <WorkspacePicker workspaces={workspaces} active={workspace} onSelect={onPickWorkspace} onCreate={onCreate}
+        onError={(error) => toast(readableError(error))}/>
+      <IconButton className="mobileOnly" icon="x" label="Close navigation" onClick={onClose}/>
+    </div>
+    <div className="sidebarActions">
+      <SearchInput ref={searchRef} label="Search activity" value={search} placeholder="Search activity" shortcut="/" maxLength={240} onChange={onSearch}/>
+      <IconButton boxed icon={dark ? 'sun' : 'moon'} label="Dark mode" aria-pressed={dark} onClick={toggleTheme}/>
+    </div>
+    <nav className="nav" aria-label="Workspace" onClick={(event) => {
+      if (event.target instanceof Element && event.target.closest('a')) onNavigate();
+    }}>
+      <NavItem href={pageUrl(routes.inbox)} icon="attention" count={overview?.partial ? attention ? `${attention}+` : undefined : attention}
+        hot={attention > 0}>Needs attention</NavItem>
+      <NavItem href={pageUrl(routes.all)} icon="layers" count={overview?.partial ? `${total}+` : total}>All actions</NavItem>
+      <div className="navLabel">Setup</div>
+      <SettingsMenu active={inSettings}/>
+      <NavItem href={pageUrl(routes.onboarding)} logo="claude">Link Claude Code</NavItem>
+    </nav>
+    {!collectorLinked && <div className="collectorCard">
+      <div><StatusDot/><strong>Collector disconnected</strong></div>
+      <p>Link Claude Code to capture activity.</p>
+    </div>}
+    <div className="mt-(--space-4) shrink-0 border-t border-line pt-(--space-2)">
+      <AccountMenu user={snapshot.user} toast={toast}/>
+    </div>
+  </aside>;
+}

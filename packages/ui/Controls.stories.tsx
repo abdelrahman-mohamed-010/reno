@@ -1,0 +1,96 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
+import {
+  ActivityCard, ActivitySection, Avatar, Button, CheckboxOption, Chip, Code, Confirm, DataList, Empty, Field, Form,
+  FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MessageBody, MessageSurface, Modal, Select,
+  SettingRow, SettingsGroup, Skeleton, Switch,
+} from './index';
+
+const meta = { title: 'Reno/Controls', component: Button } satisfies Meta<typeof Button>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Buttons: Story = {
+  render: () => <div className="flex flex-wrap items-center gap-3">
+    <Button>Default</Button><Button variant="primary">Primary</Button><Button variant="brand">Brand</Button>
+    <Button variant="ghost">Ghost</Button><Button variant="danger">Danger</Button><Button disabled>Disabled</Button>
+    <Button size="sm"><Icon name="check" size={14}/>Small <Kbd>E</Kbd></Button><IconButton boxed icon="moon" label="Switch theme"/>
+  </div>,
+};
+
+export const Status: Story = {
+  render: () => <div className="flex flex-wrap items-center gap-3">
+    <Chip tone="ok" icon="good">Verified</Chip><Chip tone="warn" icon="alert">Not verified</Chip>
+    <Chip tone="bad" icon="search">Never happened</Chip><Chip tone="bad" icon="bad">Failed</Chip>
+    <Chip tone="bad" icon="bad">Contradicted</Chip><Chip tone="mute" icon="help">Can’t tell</Chip>
+    <Chip tone="outline">Captured</Chip><Chip tone="merge" icon="pr">Merged</Chip>
+    <Chip tone="brand">Demo</Chip>
+  </div>,
+};
+
+function FormControls() {
+  const [app, setApp] = useState('all');
+  const [checked, setChecked] = useState(true);
+  return <Form className="max-w-sm" onSubmit={(event) => event.preventDefault()}>
+    <Field label="App">
+      <Select value={app} onChange={setApp} options={[
+        { value: 'all', label: 'All apps' }, { value: 'slack', label: 'Slack', app: 'slack' },
+        { value: 'github', label: 'GitHub', app: 'github' },
+      ]}/>
+    </Field>
+    <Switch label="Problem alerts" checked={checked} onChange={setChecked}/>
+    <Switch label="Unavailable" checked={false} disabled onChange={() => {}}/>
+    <Field label="Repository" required description="Use the owner/repository format."><Input placeholder="owner/repo"/></Field>
+    <Field label="Project" optional error="Use the project ID from settings."><Input defaultValue="Example Project"/></Field>
+    <CheckboxOption label="GitHub" checked={checked} onChange={setChecked} icon={<Logo name="github" size={14}/>}/>
+  </Form>;
+}
+export const Forms: Story = { render: () => <FormControls/> };
+
+function DialogControls() {
+  const [open, setOpen] = useState(false);
+  return <div className="flex gap-3">
+    <Button onClick={() => setOpen(true)}>Connect GitHub</Button>
+    <Modal open={open} onOpenChange={setOpen} title="Connect GitHub" description="Enter a read-only token.">
+      <Field label="Access token"><Input type="password"/></Field>
+      <FormActions><Button variant="primary" onClick={() => setOpen(false)}>Done</Button></FormActions>
+    </Modal>
+    <Confirm label="Revoke machine" description="The machine will stop sending activity." onConfirm={() => {}}/>
+  </div>;
+}
+export const Dialogs: Story = { render: () => <DialogControls/> };
+export const Content: Story = { render: () => <div className="grid gap-4">
+  <div className="flex items-center gap-4">{['claude', 'slack', 'github', 'linear', 'vercel'].map((name) => <Logo key={name} name={name} size={22}/>)}</div>
+  <p>Inspect <Code>git push</Code> and press <Kbd>E</Kbd> to review.</p>
+  <Empty icon="inbox" title="You’re caught up">Items that need a closer look will appear here.</Empty>
+</div> };
+
+export const SettingsAndActivity: Story = { render: () => <div className="grid max-w-md gap-3">
+  <SettingsGroup title="Workspace"><SettingRow label="Devices" description="Manage linked devices."><Button>Manage</Button></SettingRow></SettingsGroup>
+  <DataList items={[{ label: 'Tool', value: <Code>git push</Code> }, { label: 'Result', value: 'Succeeded' }]}/>
+  <Skeleton className="h-3 w-2/5"/>
+</div> };
+
+export const Avatars: Story = { render: () => <div className="flex items-center gap-4">
+  <Avatar name="Personal" size="sm"/>
+  <Avatar name="Product workspace"/>
+  <Avatar name="Engineering" src="data:image/png;base64,broken" size="lg"/>
+  <Avatar name="Account" appearance="account" fallback={<Icon name="user" size={14}/>}/>
+  <Avatar name="Claude Code" appearance="message" fallback={<Logo name="claude" size={18}/>}/>
+</div> };
+
+const capturedTime = { text: '14:05', dateTime: '2026-01-10T14:05:00Z' };
+export const ReviewCard: Story = { render: () => <ActivityCard service="slack" title="Post to Slack" destination="#design" date="Jan 10"
+  time={capturedTime} author={{ name: 'Claude Code', service: 'claude' }}
+  identity={<IdentityTag label="feat/design" initial="D"/>} status={<Chip icon="clock">Pending review</Chip>}
+  facts={[{ icon: 'check', label: 'Tool call succeeded' }]}
+  actions={<Button variant="primary">Mark reviewed</Button>}>
+  <ActivitySection title="Message as sent" detail="Post message">
+    <MessageSurface service="slack" destination="#design">
+      <MessageBody service="claude" author="Claude Code" time={capturedTime}>The component preview is ready for review.</MessageBody>
+    </MessageSurface>
+  </ActivitySection>
+  <ActivitySection title="Captured action">
+    <DataList items={[{ label: 'Tool', value: <Code>Post message</Code> }, { label: 'Destination', value: '#design' }, { label: 'Result', value: 'Succeeded' }]}/>
+  </ActivitySection>
+</ActivityCard> };

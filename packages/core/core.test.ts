@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { actionCaptureRule, captureEnabled, classify, defaultSettings, redact, type Capture } from './index';
+
+const event = (tool: string, command?: string): Capture => ({ id: 'a', sessionId: 'b', at: 1, kind: 'tool', tool, command, refs: {} });
+
+describe('Claude Code activity classification', () => {
+  it.each([
+    ['mcp__slack__post_message', 'slack', 'message'],
+    ['mcp__linear__update_issue', 'linear', 'issue_update'],
+    ['mcp__github__merge_pull_request', 'github', 'pr_merge'],
+    ['mcp__vercel__create_deployment', 'vercel', 'deploy'],
+    ['mcp__custom__create_record', 'other', 'create_record'],
+  ])('classifies %s', (tool, app, type) => expect(classify(event(tool))).toMatchObject({ app, type }));
+  it.each(['Read', 'Write', 'Edit', 'Grep', 'mcp__github__get_pull_request', 'mcp__slack__search_messages', 'mcp__linear__list_issues'])('hides %s', (tool) => expect(classify(event(tool))).toBeNull());
+  it.each([
+    ['git push origin main', 'push'], ['git push origin --delete feature', 'branch_delete'],
+    ['git push --force-with-lease', 'force_push'], ['gh pr merge 142', 'pr_merge'], ['pnpm dlx vercel deploy', 'deploy'],
+  ])('classifies incrementally captured command %s', (command, type) => expect(classify(event('Bash', command))).toMatchObject({ type }));
+  it.each(['git status', 'pnpm install', 'npm test', 'gh pr view', 'vercel logs'])('hides local or read-only command %s', (command) => expect(classify(event('Bash', command))).toBeNull());
+  it('applies matching overrides', () => {
+    expect(classify(event('Read'), [{ pattern: 'read', mode: 'show' }])).toMatchObject({ type: 'override' });
+    expect(classify(event('mcp__slack__post_message'), [{ pattern: 'slack', mode: 'hide' }])).toBeNull();
+  });
+});
+
+describe('capture rules', () => {
+  it.each([
+    ['PowerShell', 'gh pr comment 5'],
+    ['mcp__github__add_issue_comment', undefined],
+    ['mcp__github__update_pull_request_review_comment', undefined],
+  ])('uses the same GitHub comment category for %s', (tool, command) => {
+    const action = classify(event(tool, command));
+    if (!action) throw new Error('Expected a classified action');
+    const rule = actionCaptureRule(action);
+    expect(rule).toBe('github_comment');
+    expect(captureEnabled(defaultSettings, rule)).toBe(true);
+    expect(captureEnabled({ ...defaultSettings, captureRules: { github_comment: false } }, rule)).toBe(false);
+  });
+});
+
+describe('collector redaction', () => {
+  it.each([
+    'X_API_KEY=synthetic-secret-abc123', 'Bearer abc.12345-xyz', 'postgresql://example:secret@localhost:5432/test',
+    'ghp_ThisIsAnExampleSecret123', '-----BEGIN RSA PRIVATE KEY-----\nsynthetic\n-----END RSA PRIVATE KEY-----',
+  ])('removes a credential-shaped value', (value) => expect(redact(value)).toBe('[redacted]'));
+  it('retains an exact commit hash and repeatable event IDs', () => {
+    const hashes = '0123456789abcdef0123456789abcdef01234567 8559f7e7e44b3c7ad65c886cffa38ffd24ccad99ddcf723cc66f032d78ce4d00';
+    expect(redact(hashes)).toBe(hashes);
+  });
+});

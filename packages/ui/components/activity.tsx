@@ -1,0 +1,123 @@
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import { Slot } from 'radix-ui';
+import { Avatar } from '../primitives/avatar';
+import { Button, IconButton } from '../primitives/button';
+import { Icon, Logo, type IconName } from '../primitives/icon';
+
+type ActivityTime = { text: string; dateTime: string };
+type ActivitySource = { href: string; label: string };
+
+export function ActivitySourceLink({ href, label, compact }: ActivitySource & { compact?: boolean }) {
+  return <Button asChild size={compact ? 'md' : 'sm'} variant="ghost" className={compact ? 'openIcon' : undefined}>
+    <a href={href} target="_blank" rel="noreferrer" aria-label={compact ? label : undefined}>
+      <Icon name="external" size={compact ? 14 : 13}/>{!compact && label}
+    </a>
+  </Button>;
+}
+
+export function IdentityTag({ label, initial, asChild, children }: {
+  label: string; initial: string; asChild?: boolean; children?: ReactNode;
+}) {
+  const Tag = asChild ? Slot.Root : 'span';
+  return <Tag className="sessionTag">
+    <Avatar name={label} appearance="session" decorative fallback={initial}/>
+    <Slot.Slottable>{asChild ? children : label}</Slot.Slottable>
+  </Tag>;
+}
+
+export function ActivityDetail({ title, current, pagination, onBack, children }: {
+  title: string;
+  current?: { service: string; title: string };
+  pagination?: { index: number; total: number; onMove: (amount: number) => void };
+  onBack: () => void;
+  children: ReactNode;
+}) {
+  return <section className="detail" aria-label="Review detail">
+    <header className="detailBar">
+      <IconButton className="mobileOnly" icon="arrowLeft" label="Back to inbox" onClick={onBack}/>
+      <div className="breadcrumbs">
+        <span>{title}</span>
+        {current && <><span className="crumbDivider">/</span><Logo name={current.service} size={13}/><strong>{current.title}</strong></>}
+      </div>
+      {pagination && pagination.total > 1 && <div className="pager">
+        <span>{pagination.index + 1} / {pagination.total}</span>
+        <IconButton icon="up" label="Previous item" disabled={pagination.index === 0} onClick={() => pagination.onMove(-1)}/>
+        <IconButton icon="down" label="Next item" disabled={pagination.index >= pagination.total - 1} onClick={() => pagination.onMove(1)}/>
+      </div>}
+    </header>
+    {children}
+  </section>;
+}
+
+export function ActivityCard({ service, title, destination, failed, author, identity, status, date, time, source, facts, actions, children }: {
+  service: string; title: string; destination?: string; failed?: boolean;
+  author: { name: string; service: string }; identity?: ReactNode; status: ReactNode;
+  date: string; time: ActivityTime; source?: ActivitySource;
+  facts: { icon: IconName; label: string }[];
+  actions: ReactNode; children: ReactNode;
+}) {
+  return <div className="detailScroll">
+    <article className={`reviewCard ${failed ? 'bad' : 'mute'}`}>
+      <header className="reviewMeta">
+        <span className="agent"><Logo name={author.service} size={14}/>{author.name}</span>
+        {identity}{status}
+        <span className="reviewTime">{date}, <time dateTime={time.dateTime}>{time.text}</time></span>
+        {source && <ActivitySourceLink {...source} compact/>}
+      </header>
+      <div className="reviewBody">
+        <h1 className="reviewTitle">
+          <Logo name={service} size={18}/>{title}
+          {destination && <><span className="titleDivider">·</span><span className="destination">{destination}</span></>}
+        </h1>
+        <div className="reviewSub">
+          {facts.map(({ icon, label }) => <span key={icon}><Icon name={icon} size={13}/>{label}</span>)}
+        </div>
+        {children}
+      </div>
+      <footer className="reviewFooter">
+        {actions}
+        {source && <ActivitySourceLink {...source}/>}
+      </footer>
+    </article>
+  </div>;
+}
+
+export function ActivitySection({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
+  return <section className="reviewSection">
+    <div className="sectionLabel"><h2>{title}</h2>{detail && <span>{detail}</span>}</div>
+    {children}
+  </section>;
+}
+
+export function ActivityRow({ title, service, preview, initial, time, unread, status, active, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
+  title: string; service: string; preview?: string; initial: string; time: ActivityTime;
+  unread: boolean; status: ReactNode; active: boolean;
+}) {
+  return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active}>
+    <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={15}/>}/>
+    <span className="rowTitle">{unread && <i className="unreadDot" aria-hidden="true"/>}<span>{title}</span></span>
+    <time dateTime={time.dateTime}>{time.text}</time>
+    <span className="rowPreview"><b>{initial}</b><span>{preview}</span></span>
+    <span className="rowStatus">{status}</span>
+  </Button>;
+}
+
+export function ActivityGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return <div className="feedGroup"><h2>{title} <span>{count}</span></h2>{children}</div>;
+}
+
+export function ActivitySummary({ total, attention, sessions, partial }: {
+  total: number; attention: number; sessions: number; partial: boolean;
+}) {
+  return <div className="digest">
+    <strong>{attention} of {total} {partial ? 'recent ' : ''}{total === 1 ? 'action needs' : 'actions need'} attention</strong>
+    <div className="stack" aria-hidden="true">
+      {Array.from({ length: total }, (_, index) => <i key={index} className={index < attention ? 'bad' : 'ok'}/>)}
+    </div>
+    <div className="legend">
+      <span><i className="swatch bad"/>{attention} need attention</span>
+      <span><i className="swatch ok"/>{total - attention} other</span>
+      <span className="legendSessions">from {sessions} {sessions === 1 ? 'session' : 'sessions'}</span>
+    </div>
+  </div>;
+}

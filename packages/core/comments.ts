@@ -1,0 +1,57 @@
+import type { ActionData } from './index';
+import type { Refs } from './capture-schema';
+
+export type CommentSource = { body: string; url?: string; author?: string; destination?: string };
+
+export function commentOperation({ app, type }: Pick<ActionData, 'app' | 'type'>) {
+  if (app !== 'github' && app !== 'linear' || !/(?:^|_)comments?(?:_|$)/.test(type)) return;
+  if (/^(?:add|remove)_reaction_/.test(type)) return;
+  if (/(?:^|_)(?:delete|remove)(?:_|$)/.test(type)) return 'delete';
+  if (/(?:^|_)pending_review(?:_|$)/.test(type)) return 'draft';
+  if (/(?:^|_)(?:edit|update)(?:_|$)/.test(type)) return 'edit';
+  return 'post';
+}
+
+function webUrl(value?: string) {
+  if (!value || value.length > 1000) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port) {
+      url.search = '';
+      return url;
+    }
+  } catch { /* The tool may return text without a link. */ }
+}
+
+export function githubCommentLocation(value?: string) {
+  const url = webUrl(value);
+  if (!url || url.hostname !== 'github.com') return;
+  const path = /^\/([\w.-]+)\/([\w.-]+)\/(pull|issues)\/([1-9]\d*)\/?$/.exec(url.pathname);
+  if (!path || !Number.isSafeInteger(Number(path[4]))) return;
+  const fragment = /^#(issuecomment-|discussion_r)([1-9]\d{0,19})$/.exec(url.hash);
+  if (!fragment || fragment[1] === 'discussion_r' && path[3] !== 'pull') url.hash = '';
+  return {
+    url: url.href, parentUrl: `${url.origin}${url.pathname}`, repo: `${path[1]}/${path[2]}`,
+    parent: path[3] as 'pull' | 'issues', number: Number(path[4]),
+    id: url.hash ? fragment?.[2] : undefined,
+    kind: fragment?.[1] === 'discussion_r' ? 'review' as const : 'issue' as const,
+  };
+}
+
+export const linearCommentId = (value?: string) => value && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value) ? value : undefined;
+
+export function linearCommentLocation(value?: string) {
+  const url = webUrl(value);
+  if (!url || url.hostname !== 'linear.app') return;
+  const path = /^\/(?:[a-z\d_-]+\/)?issue\/([a-z\d][a-z\d_-]*-\d+)(?:\/[^/]+)?\/?$/i.exec(url.pathname);
+  if (!path) return;
+  const id = /^#comment-([a-z\d][a-z\d_-]{3,39})$/i.exec(url.hash)?.[1];
+  if (!id) url.hash = '';
+  return { url: url.href, parentUrl: `${url.origin}${url.pathname}`, issue: path[1].toUpperCase(), id };
+}
+
+export function commentLocation({ app, refs }: { app: ActionData['app']; refs: Refs }) {
+  const location = app === 'github' ? githubCommentLocation(refs.url) : app === 'linear' ? linearCommentLocation(refs.url) : undefined;
+  const id = location?.id ?? (app === 'linear' ? linearCommentId(refs.commentId) : undefined);
+  return { url: location?.url, parentUrl: location?.parentUrl, direct: Boolean(location?.id), id };
+}

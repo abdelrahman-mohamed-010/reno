@@ -1,0 +1,223 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { basename } from 'node:path';
+import { z } from 'zod';
+import { classify, clean, commentOperation, redact, shellWrite, type Capture } from '../core/index';
+import { captureSchema, refsSchema } from '../core/capture-schema';
+import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../core/comments';
+import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
+
+export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SessionEnd'] as const;
+const hook = z.object({
+  hook_event_name: z.enum(hookNames), session_id: z.string().min(1).max(180),
+  cwd: z.string().optional(), tool_name: z.string().max(180).optional(), tool_use_id: z.string().optional(),
+  tool_input: z.record(z.string(), z.unknown()).optional(), tool_response: z.unknown().optional(),
+  error: z.string().optional(),
+});
+
+const string = (value: unknown) => typeof value === 'string' ? value : undefined;
+const object = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const text = (value: unknown, max: number) => {
+  if (typeof value === 'string') return redact(value).slice(0, max);
+};
+function resultPayload(value: unknown): Record<string, unknown> {
+  const row = object(value);
+  if (row.structuredContent) return { ...object(row.structuredContent), ...(row.isError === true && { isError: true }) };
+  const content = Array.isArray(row.content) ? row.content : Array.isArray(value) ? value : [];
+  for (const candidate of [value, row.stdout, row.output, object(content[0]).text]) {
+    if (typeof candidate !== 'string' || candidate.length > 50_000 || !candidate.trimStart().startsWith('{')) continue;
+    try { return { ...object(JSON.parse(candidate)), ...(row.isError === true && { isError: true }) }; } catch { /* Output can be plain text. */ }
+  }
+  return row;
+}
+
+function outputUrls(value: unknown) {
+  const row = object(value);
+  const blocks = Array.isArray(row.content) ? row.content : Array.isArray(value) ? value : [];
+  return [value, row.stdout, row.output, row.content, ...blocks.slice(0, 5).map((block) => object(block).text)]
+    .flatMap((entry) => typeof entry === 'string' ? entry.slice(0, 16_000).split(/\r?\n/) : [])
+    .map((line) => line.trim()).filter((line) => /^https:\/\/\S+$/.test(line));
+}
+
+function literalCommentBody(source?: string, powershell = false) {
+  const match = /^gh\s+(?:pr|issue)\s+comment((?:\s+[\w@./:#-]+)*?)\s+(?:--body(?:=|\s+)|-b\s+)([\s\S]+)$/i.exec(source ?? '');
+  if (!match || /(?:^|\s)(?:--body-file|-F)(?:$|\s)/i.test(match[1])) return;
+  const value = match[2].trim();
+  const single = (powershell ? /^'((?:[^']|'')*)'$/s : /^'([^']*)'$/s).exec(value);
+  if (single) return powershell ? single[1].replaceAll("''", "'") : single[1];
+  const quoted = /^"([^"\\$`!]*)"$/s.exec(value);
+  if (quoted) return quoted[1];
+  if (/^[\w.,!?-]+$/.test(value)) return value;
+}
+
+function commentObject(response: Record<string, unknown>) {
+  const data = object(response.data);
+  const mutation = object(data.commentCreate ?? data.commentUpdate);
+  const nested = object(response.comment ?? mutation.comment);
+  return Object.keys(nested).length ? nested : response;
+}
+
+function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<string, unknown>, response: Record<string, unknown>, raw: unknown, shell?: string) {
+  const comment = commentObject(response);
+  const user = object(comment.user ?? comment.author);
+  const author = base.result === 'ok' ? text(user.login ?? user.displayName ?? user.name ?? comment.userName, 100) : undefined;
+  const returnedLinks = [comment.html_url, comment.permalink, comment.url, response.html_url, response.permalink, response.url]
+    .flatMap((value) => string(value) ?? []);
+  const reportedBody = base.result === 'ok' ? string(comment.body ?? comment.text) : undefined;
+  const issuedBody = string(input.body ?? input.text ?? input.content ?? input.comment ?? input.message);
+  const content = text(reportedBody ?? issuedBody ?? literalCommentBody(shell, base.tool?.toLowerCase() === 'powershell'), 5000);
+
+  if (app === 'github') {
+    const issueNumber = input.issueNumber ?? input.issue_number;
+    const expectedIssue = typeof issueNumber === 'number' || typeof issueNumber === 'string' && /^\d+$/.test(issueNumber)
+      ? String(issueNumber) : shell?.match(/^gh\s+issue\s+comment\s+(\d+)/i)?.[1];
+    const matches = (candidate: string) => {
+      const location = githubCommentLocation(candidate);
+      if (location && (!base.refs.repo || base.refs.repo.toLowerCase() === location.repo.toLowerCase()) &&
+        (!base.refs.pr || base.refs.pr === location.number && location.parent === 'pull') &&
+        (!expectedIssue || Number(expectedIssue) === location.number)) return location;
+    };
+    const returned = returnedLinks.flatMap((candidate) => matches(candidate) ?? []);
+    const printed = new Map(outputUrls(raw).flatMap((candidate) => {
+      const location = matches(candidate);
+      return location?.id ? [[location.url, location] as const] : [];
+    }));
+    const location = returned.find(({ id }) => id) ?? (printed.size === 1 ? [...printed.values()][0] : undefined) ?? returned[0];
+    const destination = location ? `${location.parent === 'pull' ? 'PR' : 'Issue'} #${location.number}` :
+      base.refs.pr ? `PR #${base.refs.pr}` : expectedIssue ? `Issue #${expectedIssue}` : base.destination;
+    return { content, destination, refs: { ...base.refs, author,
+      repo: location?.repo ?? base.refs.repo,
+      pr: location?.parent === 'pull' ? location.number : base.refs.pr,
+      issue: location?.parent === 'issues' ? `#${location.number}` : !location && expectedIssue ? `#${expectedIssue}` : undefined,
+      url: location?.url, commentId: location?.id,
+    } };
+  }
+
+  const issue = object(comment.issue ?? response.issue);
+  const id = linearCommentId(string(comment.id ?? input.commentId ?? input.comment_id));
+  const locations = [...returnedLinks, ...outputUrls(raw), string(issue.url) ?? '']
+    .flatMap((candidate) => linearCommentLocation(candidate) ?? []);
+  const exact = locations.find((location) => location.id && (!id || !linearCommentId(location.id) || location.id.toLowerCase() === id.toLowerCase()));
+  const location = exact ?? locations.find((candidate) => !candidate.id);
+  const issueId = text(location?.issue ?? issue.identifier ?? input.issueId ?? input.issue_id, 80);
+  return { content, destination: issueId, refs: { ...base.refs, author,
+    issue: issueId, url: location?.url, commentId: id ?? linearCommentId(exact?.id),
+  } };
+}
+
+function sentryResolutionRefs(tool: string, input: Record<string, unknown>, response: Record<string, unknown>, failed: boolean) {
+  if (sentryToolOperation(tool) === 'execute_sentry_tool') {
+    if ((input.name ?? input.toolName ?? input.tool ?? input.tool_name) !== 'update_issue') return;
+    input = object(input.arguments ?? input.params ?? input.args);
+  }
+  if (input.status !== 'resolved' || input.inCommit || input.inRelease) return;
+  const changes = response.changes;
+  if (!failed && (response.updated === false || changes && object(object(changes).status).to !== 'resolved')) return;
+
+  const requestedUrl = sentryIssueLocation(string(input.issueUrl));
+  const returnedUrl = sentryIssueLocation(string(response.issueUrl ?? response.url));
+  const organization = requestedUrl?.organization ?? string(input.organizationSlug ?? response.organizationSlug)?.toLowerCase();
+  const trustedOrganization = organization ?? returnedUrl?.organization;
+  const reportedIssue = sentryIssueId(string(response.issueId));
+  const issue = requestedUrl?.id ?? sentryIssueId(string(input.issueId)) ?? reportedIssue;
+  const location = returnedUrl && (!organization || organization === returnedUrl.organization) &&
+    (!issue || issue === returnedUrl.id || issue === reportedIssue && sentryGroupId.test(returnedUrl.id)) ? returnedUrl : requestedUrl;
+  const id = issue ?? location?.id;
+  return {
+    issue: id, sentryResolution: true,
+    sentryOrganization: trustedOrganization && sentryOrganization.test(trustedOrganization) ? trustedOrganization : undefined,
+    url: location?.url ?? (id && sentryGroupId.test(id) && trustedOrganization && sentryOrganization.test(trustedOrganization)
+      ? `https://${trustedOrganization}.sentry.io/issues/${id}/` : undefined),
+  };
+}
+
+export function normalize(payload: unknown, at = Date.now()): { record: Capture; cwd?: string } | null {
+  const parsed = hook.safeParse(payload);
+  if (!parsed.success) return null;
+  const { hook_event_name: event, session_id, cwd } = parsed.data;
+  const tool = parsed.data.tool_name;
+  const input = parsed.data.tool_input ?? {};
+  const response = resultPayload(parsed.data.tool_response);
+  const kind = event === 'SessionStart' ? 'start' : event === 'SessionEnd' ? 'end' : 'tool';
+  const id = createHash('sha256').update(JSON.stringify([
+    session_id, event, parsed.data.tool_use_id ?? (kind === 'tool' ? input : event),
+  ])).digest('hex');
+  const remote = tool && /^(bash|powershell)$/i.test(tool) && typeof input.command === 'string'
+    ? shellWrite(input.command, tool)
+    : undefined;
+  const issue = object(response.issue);
+  const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
+    remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment)\s+#?(\d+)/i)?.[1] ??
+    (/^gh pr /i.test(remote?.command ?? '') || /pull_request|pullrequest/i.test(tool ?? '') ? input.number ?? response.number : undefined);
+  const number = Number(prNumber);
+  const stringifiedResponse = typeof parsed.data.tool_response === 'string' ? parsed.data.tool_response.slice(0, 1000) : '';
+  const refs = refsSchema.parse({
+    pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
+    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : undefined,
+    issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
+      remote?.source.match(/^gh\s+issue\s+comment\s+(\d+)/i)?.[1], 80),
+    channel: text(response.channel ?? input.channel ?? input.channel_id, 100),
+    messageId: text(response.ts ?? object(response.message).ts, 40),
+    threadId: text(input.thread_ts ?? input.threadTs, 40),
+    project: text(input.project ?? input.projectId ?? response.project, 100),
+    url: safeUrl(string(response.html_url ?? response.permalink ?? response.url) ?? stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]),
+  });
+  const destination = text(input.channel_name ?? input.channel ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
+  const mutation = object(object(response.data).commentCreate ?? object(response.data).commentUpdate);
+  const failed = event === 'PostToolUseFailure' || response.isError === true || response.ok === false || response.success === false ||
+    Array.isArray(response.errors) && response.errors.length > 0 ||
+    mutation.success === false || (typeof response.exitCode === 'number' && response.exitCode !== 0);
+  const sentryRefs = tool && sentryToolOperation(tool) ? sentryResolutionRefs(tool, input, response, failed) : undefined;
+  const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command,
+    destination: sentryRefs ? sentryRefs.issue : destination,
+    result: kind === 'tool' ? failed ? 'error' : 'ok' : undefined,
+  } satisfies Capture;
+  const real = classify(base);
+  const comment = real && (real.app === 'github' || real.app === 'linear') && commentOperation(real)
+    ? commentDetails(base, real.app, input, response, parsed.data.tool_response, remote?.source) : undefined;
+  const outbound = real?.app === 'slack' || real?.app === 'linear';
+  const record = clean({ ...base,
+    content: outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment, 5000) : undefined,
+    ...comment,
+    error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
+  });
+  return { record: captureSchema.parse(record), cwd };
+}
+
+function safeUrl(value?: string) {
+  try {
+    const url = new URL(value ?? '');
+    if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+    url.search = '';
+    url.hash = '';
+    const cleaned = redact(url.href);
+    return cleaned === url.href ? url.href.slice(0, 1000) : undefined;
+  } catch { return undefined; }
+}
+
+export function enrich(capture: Capture, cwd?: string): Capture {
+  if (!cwd || capture.kind === 'end') return capture;
+  function git(...args: string[]) {
+    try {
+      return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 1000 }).trim();
+    } catch { return ''; }
+  }
+  const remote = git('config', '--get', 'remote.origin.url');
+  const repo = remote.match(/(?:^git@github\.com:|^(?:https|ssh):\/\/(?:[^/]+@)?github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
+  const name = repo && `${repo[1]}/${repo[2]}`;
+  const trace = classify(capture);
+  const isComment = trace && commentOperation(trace);
+  const commit = trace?.app === 'vercel' ? git('rev-parse', 'HEAD') : undefined;
+  const reference = capture.refs;
+  const repoName = reference.repo ?? (name || undefined);
+  const issueNumber = reference.issue?.match(/^#(\d+)$/)?.[1];
+  const parent = reference.pr ? `pull/${reference.pr}` : issueNumber ? `issues/${issueNumber}` : undefined;
+  const fallback = trace?.app === 'github' && isComment && parent && reference.repo && /^[\w.-]+\/[\w.-]+$/.test(reference.repo)
+    ? githubCommentLocation(`https://github.com/${reference.repo}/${parent}`)?.url : undefined;
+  return clean({
+    ...capture, repo: name || capture.repo || (isComment ? undefined : reference.repo), branch: text(git('branch', '--show-current'), 160),
+    folder: text(basename(cwd), 120),
+    refs: { ...reference, repo: repoName, url: reference.url ?? fallback, commit: reference.commit ?? (/^[a-f0-9]{40}$/i.test(commit ?? '') ? commit : undefined) },
+  });
+}

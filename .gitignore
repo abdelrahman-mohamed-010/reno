@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.convex/
+.reno/
+.env
+.env.*
+!.env.example
+coverage/
+test-results/
+playwright-report/
+storybook-static/

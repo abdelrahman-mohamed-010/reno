@@ -1,0 +1,62 @@
+{
+  "name": "reno-workspace",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@10.34.7",
+  "scripts": {
+    "dev": "tsx scripts/dev.ts",
+    "collect": "pnpm --silent build:cli && node packages/cli/dist/cli.mjs",
+    "build:cli": "esbuild packages/cli/cli.ts --bundle --platform=node --main-fields=module,main --target=node22 --format=esm --outfile=packages/cli/dist/cli.mjs",
+    "build": "vite build --config apps/web/vite.config.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "storybook": "storybook dev -p 6006",
+    "storybook:build": "storybook build"
+  },
+  "dependencies": {
+    "@auth/core": "~0.41.1",
+    "@convex-dev/action-retrier": "^0.3.1",
+    "@convex-dev/auth": "^0.0.98",
+    "@convex-dev/rate-limiter": "^0.4.3",
+    "@convex-dev/workpool": "^0.4.16",
+    "@tanstack/react-query": "^5.108.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "convex": "^1.50.0",
+    "lucide-react": "^0.511.0",
+    "radix-ui": "^1.4.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-resizable-panels": "^4.24.0",
+    "react-router": "^7.0.0",
+    "tsx": "^4.20.0",
+    "vite": "^7.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@playwright/test": "^1.58.0",
+    "@storybook/addon-a11y": "^10.0.0",
+    "@storybook/react-vite": "^10.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "convex-test": "^0.0.71",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.0.0",
+    "eslint-plugin-react-hooks": "^5.0.0",
+    "jsonc-parser": "^3.3.1",
+    "prettier": "^3.0.0",
+    "storybook": "^10.0.0",
+    "tailwindcss": "^4.3.5",
+    "tar": "^7.5.23",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.0.0"
+  }
+}

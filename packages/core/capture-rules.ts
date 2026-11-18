@@ -1,0 +1,66 @@
+import type { ActionData, Settings } from './index';
+
+export const captureGroups = [
+  { name: 'GitHub', rules: [
+    ['github_comment', 'GitHub comment'],
+    ['github_pr_open', 'Pull request opened'],
+    ['github_pr_merge', 'Pull request merged'],
+    ['github_pr_close', 'Pull request closed'],
+    ['github_push', 'Branch pushed'],
+    ['github_force_push', 'Branch force-pushed'],
+    ['github_branch_delete', 'Remote branch deleted'],
+    ['github_other', 'Other GitHub writes'],
+  ] },
+  { name: 'Slack', rules: [
+    ['slack_message', 'Slack message sent'],
+    ['slack_other', 'Other Slack writes'],
+  ] },
+  { name: 'Linear', rules: [
+    ['linear_issue_update', 'Linear issue updated'],
+    ['linear_other', 'Other Linear writes'],
+  ] },
+  { name: 'Vercel', rules: [
+    ['vercel_deploy', 'Vercel deployment changed'],
+    ['vercel_other', 'Other Vercel writes'],
+  ] },
+  { name: 'Sentry', rules: [['sentry_issue_resolve', 'Sentry issue resolved']] },
+  { name: 'Other tools', rules: [
+    ['other_action', 'Other captured writes'],
+  ] },
+] as const;
+
+export type CaptureRule = typeof captureGroups[number]['rules'][number][0];
+export type CaptureMode = 'skip' | 'record' | 'attention';
+export type CaptureRules = Partial<Record<CaptureRule, boolean | CaptureMode>>;
+
+export function isCaptureRule(key: string): key is CaptureRule {
+  return captureGroups.some(({ rules }) => rules.some(([rule]) => rule === key));
+}
+
+export function captureEnabled(settings: Settings, rule: CaptureRule) {
+  return captureMode(settings, rule) !== 'skip';
+}
+
+export function captureMode(settings: Settings, rule: CaptureRule): CaptureMode {
+  const value = settings.captureRules?.[rule];
+  if (value === false || value === 'skip') return 'skip';
+  return value === 'attention' ? 'attention' : 'record';
+}
+export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
+  switch (app) {
+    case 'github':
+      if (/(?:^|_)comments?(?:_|$)/.test(type)) return 'github_comment';
+      if (type === 'pr_open' || /^(?:create|open)_(?:pull_request|pr)$/.test(type)) return 'github_pr_open';
+      if (type === 'pr_merge') return 'github_pr_merge';
+      if (type === 'pr_close' || /^(?:close)_(?:pull_request|pr)$/.test(type)) return 'github_pr_close';
+      if (type === 'push' || type === 'push_files') return 'github_push';
+      if (type === 'force_push') return 'github_force_push';
+      if (type === 'branch_delete' || type === 'delete_branch') return 'github_branch_delete';
+      return 'github_other';
+    case 'slack': return type === 'message' ? 'slack_message' : 'slack_other';
+    case 'linear': return type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
+    case 'vercel': return type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
+    case 'sentry': return 'sentry_issue_resolve';
+    case 'other': return 'other_action';
+  }
+}

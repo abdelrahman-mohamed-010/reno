@@ -1,0 +1,156 @@
+@layer components {
+.pageFrame {
+  @apply flex;
+  @apply flex-col;
+}
+.pageScroll {
+  @apply [padding:var(--space-10)_var(--space-11)_60px];
+}
+.pageContent {
+  @apply [width:min(100%,_880px)];
+  @apply my-0 mx-auto;
+}
+.pageHeader {
+  @apply flex;
+  @apply justify-between;
+  @apply items-start;
+  @apply gap-(--space-8);
+  @apply [padding:var(--space-4)_0_var(--space-9)];
+}
+.pageHeader h1, .launchCard h1 {
+  @apply text-[length:var(--text-title)];
+  @apply [font-weight:650];
+  @apply [letter-spacing:-.015em];
+}
+.pageHeader p, .launchCard p, .muted {
+  @apply text-ink-3;
+}
+.pageHeader p {
+  @apply mt-(--space-3);
+}
+.integrationList, .settingsBlock, .steps {
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply overflow-hidden;
+}
+.integrationRow, .uiButton.integrationRow {
+  @apply grid;
+  @apply [grid-template-columns:auto_minmax(0,_1fr)_auto_auto];
+  @apply w-full;
+  @apply justify-stretch;
+  @apply items-center;
+  @apply gap-(--space-6);
+  @apply [padding:var(--space-6)_var(--space-8)];
+  @apply border-0;
+  @apply rounded-none;
+  @apply min-h-[60px];
+  @apply text-left;
+  @apply whitespace-normal;
+}
+.integrationRow + .integrationRow, .step+.step {
+  @apply [border-top:1px_solid_var(--line-2)];
+}
+.integrationRow:hover {
+  @apply bg-hover;
+}
+.integrationLogo {
+  @apply grid;
+  @apply place-items-center;
+  @apply w-[36px];
+  @apply h-[36px];
+  @apply [border:1px_solid_var(--line)];
+  @apply bg-panel;
+  @apply rounded-(--radius-card);
+}
+.integrationText {
+  @apply grid;
+  @apply gap-(--space-1);
+}
+.integrationText > span {
+  @apply text-ink-3;
+  @apply font-normal;
+  @apply text-[length:var(--text-sm)];
+}
+.permissionBox {
+  @apply [border:1px_solid_var(--line)];
+  @apply p-(--space-6);
+  @apply bg-panel-2;
+  @apply rounded-(--radius-card);
+  @apply mb-(--space-6);
+}
+.permissionBox p {
+  @apply [margin:var(--space-2)_0_var(--space-4)];
+}
+.permissionBox a, .textLink {
+  @apply inline-flex;
+  @apply items-center;
+  @apply gap-(--space-2);
+  @apply text-brand;
+  @apply font-medium;
+}
+.permissionBox a:hover, .textLink:hover {
+  @apply underline;
+}
+.form, .uiField {
+  @apply grid;
+  @apply gap-(--space-3);
+}
+.uiFieldCompact {
+  @apply gap-1;
+}
+.uiFieldCompact > label {
+  @apply text-sm font-medium text-ink-2;
+}
+.form {
+  @apply gap-(--space-6);
+}
+.dialogNotice {
+  @apply [padding:var(--space-5)_var(--space-6)];
+  @apply bg-panel-2;
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply mb-(--space-8);
+}
+.problemText {
+  @apply text-bad;
+}
+.settingsBlocks {
+  @apply grid;
+  @apply gap-(--space-8);
+}
+.settingsBlock > h2 {
+  @apply [padding:var(--space-5)_var(--space-8)];
+  @apply bg-panel-2;
+  @apply [border-bottom:1px_solid_var(--line-2)];
+  @apply text-[length:var(--text-md)];
+}
+.settingRow {
+  @apply flex;
+  @apply items-center;
+  @apply justify-between;
+  @apply gap-(--space-8);
+  @apply [padding:var(--space-6)_var(--space-8)];
+  @apply [border-bottom:1px_solid_var(--line-2)];
+}
+.settingRow:last-child {
+  @apply [border-bottom:0];
+}
+.settingRow p,.settingsDescription {
+  @apply text-ink-3;
+  @apply text-[length:var(--text-sm)];
+}
+.settingsDescription {
+  @apply [padding:var(--space-5)_var(--space-8)];
+}
+.settingsForm {
+  @apply [padding:var(--space-6)_var(--space-8)];
+  @apply flex;
+  @apply items-end;
+  @apply flex-wrap;
+  @apply gap-(--space-4);
+}
+.settingsForm .uiField {
+  @apply text-[length:var(--text-sm)];
+  @apply min-w-[115px];
+}
+}

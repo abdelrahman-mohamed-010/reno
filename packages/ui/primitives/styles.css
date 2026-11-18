@@ -1,0 +1,329 @@
+@layer components {
+*, *::before, *::after {
+  @apply box-border;
+}
+body {
+  @apply m-0;
+  @apply [font:400_var(--text-md)/1.45_var(--font)];
+  @apply bg-canvas;
+  @apply text-ink;
+}
+h1,h2,h3,p {
+  @apply m-0;
+}
+button,input,select,textarea {
+  @apply [font:inherit];
+  @apply [color:inherit];
+}
+button {
+  @apply cursor-pointer;
+}
+button:disabled {
+  @apply cursor-default;
+  @apply [opacity:.52];
+}
+a {
+  @apply [color:inherit];
+  @apply no-underline;
+}
+svg {
+  @apply block;
+  @apply flex-none;
+}
+:focus-visible {
+  @apply [outline:2px_solid_var(--brand)];
+  @apply [outline-offset:2px];
+}
+::selection {
+  @apply bg-brand-soft;
+}
+.renoMark {
+  @apply grid;
+  @apply place-items-center;
+  @apply w-[22px];
+  @apply h-[22px];
+  @apply text-panel;
+  @apply bg-ink;
+  @apply rounded-(--radius-card);
+  @apply flex-none;
+}
+.markDot {
+  @apply fill-(--warn-mark);
+}
+.uiButton, .uiSelect {
+  @apply min-h-[30px];
+  @apply inline-flex;
+  @apply items-center;
+  @apply justify-center;
+  @apply gap-(--space-3);
+  @apply [padding:0_var(--space-5)];
+  @apply bg-panel;
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply text-ink;
+  @apply font-medium;
+  @apply whitespace-nowrap;
+}
+.uiButton:hover:not(:disabled), .uiSelect:hover {
+  @apply [border-color:var(--ink-4)];
+}
+.uiButton.sm {
+  @apply min-h-[26px];
+  @apply [padding:0_var(--space-4)];
+  @apply text-[length:var(--text-sm)];
+}
+.uiButton.primary {
+  @apply text-panel;
+  @apply bg-ink;
+  @apply [border-color:var(--ink)];
+}
+.uiButton.brand {
+  @apply text-brand-ink;
+  @apply bg-brand;
+  @apply [border-color:var(--brand)];
+}
+.uiButton.danger {
+  @apply text-bad;
+}
+.uiButton.ghost {
+  @apply text-ink-2;
+  @apply bg-transparent;
+  @apply [border-color:transparent];
+}
+.uiButton.ghost:hover:not(:disabled) {
+  @apply bg-hover;
+  @apply [border-color:transparent];
+  @apply text-ink;
+}
+.uiIconButton {
+  @apply p-0;
+  @apply w-[30px];
+  @apply flex-none;
+}
+.uiKbd {
+  @apply [font:500_var(--text-xs)/1_var(--mono)];
+  @apply [border:1px_solid_var(--line)];
+  @apply [border-bottom-width:2px];
+  @apply text-ink-3;
+  @apply rounded-(--radius-input);
+  @apply [padding:var(--space-1)_var(--space-2)];
+  @apply bg-panel;
+}
+.uiInput {
+  @apply min-w-0;
+  @apply w-full;
+  @apply h-[32px];
+  @apply [padding:0_var(--space-4)];
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-input);
+  @apply bg-panel;
+}
+.uiInput::placeholder {
+  @apply text-ink-3;
+  @apply opacity-100;
+}
+.uiInput:focus {
+  @apply [border-color:var(--brand)];
+  @apply [outline:none];
+  @apply [box-shadow:0_0_0_2px_var(--brand-soft)];
+}
+.uiChip {
+  @apply min-h-[20px];
+  @apply inline-flex;
+  @apply items-center;
+  @apply gap-(--space-2);
+  @apply [padding:var(--space-1)_var(--space-3)];
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-input);
+  @apply text-ink-2;
+  @apply text-[length:var(--text-xs)];
+  @apply [line-height:1.2];
+  @apply whitespace-nowrap;
+  @apply font-medium;
+}
+.uiChip.warn {
+  @apply text-warn;
+  @apply bg-warn-bg;
+  @apply [border-color:var(--warn-line)];
+}
+.uiChip.bad {
+  @apply text-bad;
+  @apply bg-bad-bg;
+  @apply [border-color:var(--bad-line)];
+}
+.uiChip.ok {
+  @apply text-ok;
+  @apply bg-ok-bg;
+  @apply [border-color:var(--ok-line)];
+}
+.uiChip.mute {
+  @apply bg-mute-bg;
+}
+.uiChip.brand {
+  @apply text-brand;
+  @apply bg-brand-soft;
+  @apply [border-color:transparent];
+}
+.uiChip.merge {
+  @apply text-merge;
+  @apply bg-merge-bg;
+  @apply [border-color:var(--merge-line)];
+}
+.uiSelect {
+  @apply gap-(--space-4);
+  @apply justify-between;
+  @apply cursor-pointer;
+}
+.uiSelect.compact {
+  @apply min-h-[26px];
+  @apply text-[length:var(--text-sm)];
+  @apply rounded-(--radius-input);
+  @apply text-ink-2;
+}
+.uiSelect.compact:has([data-placeholder]) {
+  @apply [border-style:dashed];
+}
+.uiSelectContent,.uiTooltip {
+  @apply [z-index:50];
+  @apply bg-panel;
+  @apply text-ink;
+  @apply [box-shadow:var(--shadow)];
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-frame);
+}
+.uiTooltip {
+  @apply [padding:var(--space-2)_var(--space-4)];
+  @apply text-[length:var(--text-xs)];
+}
+.uiSelectContent {
+  @apply [min-width:max(140px,var(--radix-select-trigger-width))];
+  @apply max-h-(--radix-select-content-available-height);
+  @apply p-(--space-2);
+}
+.uiSelectItem {
+  @apply relative;
+  @apply flex;
+  @apply items-center;
+  @apply gap-(--space-4);
+  @apply [padding:var(--space-3)_var(--space-8)_var(--space-3)_var(--space-4)];
+  @apply [outline:none];
+  @apply rounded-(--radius-card);
+  @apply cursor-pointer;
+}
+.uiSelectItem[data-highlighted] {
+  @apply bg-selected;
+}
+.selectIndicator {
+  @apply ml-auto;
+  @apply text-brand;
+}
+.uiSwitch {
+  @apply w-[32px];
+  @apply h-[19px];
+  @apply p-[2px];
+  @apply flex;
+  @apply [border:1px_solid_var(--ink-4)];
+  @apply bg-mute-bg;
+  @apply rounded-(--radius-input);
+}
+.uiSwitch[data-state="checked"] {
+  @apply bg-brand;
+  @apply [border-color:var(--brand)];
+}
+.uiSwitch span {
+  @apply w-[13px];
+  @apply h-[13px];
+  @apply block;
+  @apply [border:1px_solid_var(--ink-4)];
+  @apply bg-panel;
+  @apply rounded-(--radius-chip);
+  @apply [transition:transform_130ms_ease];
+}
+.uiSwitch[data-state="checked"] span {
+  @apply [transform:translateX(13px)];
+  @apply [border-color:transparent];
+}
+.uiOverlay {
+  @apply fixed;
+  @apply inset-0;
+  @apply bg-overlay;
+  @apply [z-index:40];
+}
+.uiDialog {
+  @apply [width:min(440px,_calc(100%_-_32px))];
+  @apply fixed;
+  @apply [z-index:41];
+  @apply [top:50%];
+  @apply [left:50%];
+  @apply [transform:translate(-50%,-50%)];
+  @apply [border:1px_solid_var(--line)];
+  @apply [box-shadow:var(--shadow)];
+  @apply rounded-(--radius-frame);
+  @apply p-(--space-9);
+  @apply bg-panel;
+}
+.uiDialog h2 {
+  @apply text-[length:var(--text-xl)];
+  @apply pr-(--space-9);
+  @apply mb-(--space-4);
+}
+.uiDialog p {
+  @apply text-ink-2;
+  @apply mb-(--space-8);
+}
+.dialogClose {
+  @apply absolute;
+  @apply [top:var(--space-4)];
+  @apply [right:var(--space-4)];
+}
+.uiDialogActions {
+  @apply flex;
+  @apply justify-end;
+  @apply gap-(--space-3);
+  @apply mt-(--space-8);
+}
+.uiEmpty {
+  @apply grid;
+  @apply justify-items-center;
+  @apply gap-(--space-4);
+  @apply m-auto;
+  @apply text-center;
+  @apply p-(--space-11);
+  @apply text-ink-3;
+}
+.uiEmpty h2 {
+  @apply text-ink;
+  @apply text-[length:var(--text-xl)];
+}
+.uiEmpty p {
+  @apply [max-width:34ch];
+}
+.emptyIcon {
+  @apply w-[40px];
+  @apply h-[40px];
+  @apply grid;
+  @apply place-items-center;
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-frame);
+  @apply bg-panel-2;
+}
+.uiCode {
+  @apply [font:500_var(--text-xs)/1.4_var(--mono)];
+  @apply bg-mute-bg;
+  @apply text-ink-2;
+  @apply rounded-(--radius-input);
+  @apply [padding:var(--space-1)_var(--space-2)];
+  @apply [overflow-wrap:anywhere];
+}
+@media (prefers-reduced-motion: reduce) {
+*, *::before, *::after {
+  @apply [scroll-behavior:auto]!;
+  @apply [transition:none]!;
+} }
+html, body, #root {
+  @apply h-full;
+}
+body {
+  @apply overflow-hidden;
+}
+}
