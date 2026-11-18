@@ -22,6 +22,20 @@ export const capture = v.object({
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
   error: text, result: v.optional(result), refs,
 });
+// Retired claims feature. Its rows stay valid until the 7-day retention removes them; nothing writes them now.
+const legacyVerdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
+const legacyClaimType = v.union(v.literal('pr_merged'), v.literal('ci_passed'), v.literal('deployed'), v.literal('slack_posted'), v.literal('issue_status'), v.literal('fixed'), v.literal('outcome'));
+const legacyEvidence = v.object({
+  provider, label: v.string(), value: v.string(), url: text, checkedAt: v.number(),
+  signal: v.union(v.literal('confirms'), v.literal('opposes'), v.literal('pending'), v.literal('absent'), v.literal('unavailable')),
+});
+export const legacyClaim = v.object({
+  id: v.string(), sessionId: v.string(), at: v.number(), actionId: text, type: legacyClaimType,
+  text: v.string(), target: v.string(), expected: text, refs, verdict: legacyVerdict, reason: v.string(),
+  evidence: v.array(legacyEvidence), history: v.array(v.object({ at: v.number(), verdict: legacyVerdict, reason: v.string() })),
+  closedAt: v.optional(v.number()), reviewed: v.optional(v.boolean()),
+});
+
 export const claimState = v.union(v.literal('checking'), v.literal('true'), v.literal('partly'), v.literal('false'), v.literal('broke_later'), v.literal('cant_tell'));
 export const action = v.object({
   id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('other')),

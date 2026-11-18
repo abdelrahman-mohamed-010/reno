@@ -7,6 +7,7 @@ import type { Action, Session } from '@reno/core';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
 import { SentryCheck } from './sentry-check';
+import { ClaimsSection } from './claims-section';
 
 const claude = { name: 'Claude Code', service: 'claude' };
 
@@ -48,6 +49,7 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
             <MessageBody service={claude.service} author={claude.name} time={review.time}>{item.content}</MessageBody>
           </MessageSurface>
         </ActivitySection>}
+      <ClaimsSection item={item} workspaceId={review.workspaceId}/>
       <ActivitySection title="Captured action">
         <DataList items={[
           { label: 'Tool', value: <Code>{item.tool}</Code> },

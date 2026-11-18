@@ -2,6 +2,7 @@ import { Button, Field, Form, Input, PageHeader, Select, SettingRow, SettingsGro
 import { captureMode, captureGroups } from '@reno/core';
 import type { WorkspacePageProps } from '@/lib/workspace';
 import { useCaptureRules } from '../hooks/use-capture-rules';
+import { ClaimRules } from './claim-rules';
 
 const overrideModes = [{ value: 'show', label: 'Include' }, { value: 'hide', label: 'Exclude' }];
 const captureModes = [
@@ -15,6 +16,7 @@ export function RulesPage(scope: WorkspacePageProps) {
   return <>
     <PageHeader title="Capture rules" description={`Choose what Reno records in ${scope.workspaceName} and what should appear in Needs attention. Changes apply to new activity.`}/>
     <div className="settingsBlocks">
+      <ClaimRules {...scope}/>
       {captureGroups.map((group) => <SettingsGroup key={group.name} title={group.name}>
         {group.rules.map(([id, label]) => <SettingRow key={id} label={label} className="flex-wrap">
           <Select label={label} value={captureMode(settings, id)} options={captureModes} onChange={(mode) => changeRule(id, mode)}/>
