@@ -1,0 +1,111 @@
+/* Markdown written by agents, in Reno's design. Sizes follow the surrounding text. */
+.markdown {
+  @apply [line-height:1.55];
+  @apply [overflow-wrap:anywhere];
+  @apply text-ink;
+}
+.markdown > * + * {
+  @apply mt-(--space-3);
+}
+.markdown p {
+  @apply m-0;
+}
+.markdown .mdHeading {
+  @apply font-semibold;
+}
+.markdown a {
+  @apply text-brand;
+  @apply underline;
+  @apply [text-underline-offset:2px];
+}
+.markdown strong {
+  @apply font-semibold;
+}
+.markdown del {
+  @apply text-ink-3;
+}
+.markdown ul, .markdown ol {
+  @apply pl-[1.3em];
+  @apply m-0;
+}
+.markdown ul {
+  @apply list-disc;
+}
+.markdown ol {
+  @apply list-decimal;
+}
+.markdown li + li, .markdown li > ul, .markdown li > ol {
+  @apply mt-(--space-1);
+}
+.markdown li::marker {
+  @apply text-ink-3;
+}
+.markdown li:has(> input[type="checkbox"]) {
+  @apply list-none;
+  @apply -ml-[1.3em];
+}
+.markdown input[type="checkbox"] {
+  @apply mr-(--space-2);
+  @apply align-[-1px];
+  @apply accent-(--brand);
+}
+.markdown :not(pre) > code {
+  @apply [font:500_0.88em/1.4_var(--mono)];
+  @apply bg-mute-bg;
+  @apply text-ink-2;
+  @apply rounded-(--radius-input);
+  @apply [padding:1px_var(--space-2)];
+}
+.markdown pre {
+  @apply m-0;
+  @apply overflow-x-auto;
+  @apply bg-panel-2;
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-frame);
+  @apply p-(--space-4);
+  @apply [font:var(--text-sm)/1.5_var(--mono)];
+  @apply [overflow-wrap:normal];
+}
+.markdown pre code {
+  @apply [font:inherit];
+}
+.markdown blockquote {
+  @apply m-0;
+  @apply [border-left:3px_solid_var(--line)];
+  @apply pl-(--space-4);
+  @apply text-ink-2;
+}
+.markdown hr {
+  @apply border-0;
+  @apply [border-top:1px_solid_var(--line)];
+}
+.markdown .mdTable {
+  @apply overflow-x-auto;
+}
+.markdown table {
+  @apply border-collapse;
+  @apply text-[length:var(--text-sm)];
+}
+.markdown th, .markdown td {
+  @apply [border:1px_solid_var(--line)];
+  @apply [padding:var(--space-2)_var(--space-3)];
+  @apply text-left;
+  @apply align-top;
+}
+.markdown th {
+  @apply bg-panel-2;
+  @apply font-semibold;
+}
+/* Inside a message, Markdown takes the message's size, and line breaks come from the Markdown itself. */
+.messageText {
+  @apply text-[length:var(--text-xl)];
+  @apply mt-(--space-1);
+}
+.messageText p {
+  @apply whitespace-normal;
+  @apply mt-0;
+  @apply text-[length:inherit];
+}
+.messageText .markdown > * + * {
+  @apply mt-(--space-3);
+}

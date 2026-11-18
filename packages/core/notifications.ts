@@ -58,3 +58,19 @@ export function displayTitle({ app, title }: Pick<Action, 'app' | 'title'>) {
 
 /** The agent that took the action, as shown to people. */
 export const agentName = ({ agent }: Pick<Action, 'agent'>) => agent === 'cursor' ? 'Cursor' : 'Claude Code';
+
+/**
+ * Slack's mrkdwn as standard Markdown, for display: *bold* → **bold**, ~strike~ → ~~strike~~, <url|label> → [label](url),
+ * and mentions as names. Text inside code stays as written.
+ */
+export function slackToMarkdown(text: string, people: { id: string; name: string }[] = []) {
+  const names = new Map(people.map(({ id, name }) => [id, name]));
+  return text.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, index) => index % 2 ? part : part
+    .replace(slackPerson, (_, id: string, label?: string) => `@${names.get(id) ?? label ?? id}`)
+    .replace(/<#([CG][A-Z0-9]{7,})(?:\|([^>]{0,80}))?>/g, (_, id: string, label?: string) => `#${label || id}`)
+    .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/g, '@$1')
+    .replace(/<(https?:\/\/[^|>\s]+)\|([^>]{1,200})>/g, (_, url: string, label: string) => `[${label.replace(/[[\]]/g, '')}](${url})`)
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')
+    .replace(/(^|[\s(])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s).,!?:;])/gm, '$1**$2**')
+    .replace(/(^|[\s(])~(?=\S)([^~\n]*?\S)~(?=$|[\s).,!?:;])/gm, '$1~~$2~~')).join('');
+}

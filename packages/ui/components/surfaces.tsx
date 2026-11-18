@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Avatar } from '../primitives/avatar';
+import { RichText } from './markdown';
 import { Icon, Logo, type IconName } from '../primitives/icon';
 
 export function DataList({ items, ...props }: ComponentPropsWithoutRef<'dl'> & { items: { label: string; value: ReactNode }[] }) {
@@ -39,7 +40,8 @@ export function MessageBody({ author, service, time, children }: {
     <Avatar name={author} appearance="message" decorative fallback={<Logo name={service} size={18}/>}/>
     <div className="min-w-0">
       <div className="messageAuthor"><strong>{author}</strong>{time && <time dateTime={time.dateTime}>{time.text}</time>}</div>
-      <p>{children}</p>
+      {/* Text the agent wrote is Markdown (GitHub, Linear and Slack all use it); anything else renders as given. */}
+      {typeof children === 'string' ? <div className="messageText"><RichText>{children}</RichText></div> : <p>{children}</p>}
     </div>
   </div>;
 }
