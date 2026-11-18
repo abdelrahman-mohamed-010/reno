@@ -368,6 +368,10 @@ async function removeAccountData(ctx: MutationCtx, userId: string) {
   for (const row of await ctx.db.query('events').withIndex('by_user_id', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
   for (const row of await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
   for (const row of await ctx.db.query('claims').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) {
+    for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
+    await ctx.db.delete(row._id);
+  }
+  for (const row of await ctx.db.query('statements').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) {
     if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
     await ctx.db.delete(row._id);
   }
@@ -381,9 +385,10 @@ export const retention = internalMutation({
   args: {},
   handler: async (ctx) => {
     const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    for (const table of ['actions', 'claims', 'notifications', 'deliveries'] as const) {
+    for (const table of ['actions', 'claims', 'statements', 'notifications', 'deliveries'] as const) {
       const rows = await ctx.db.query(table).withIndex('by_at', (q) => q.lt('at', cutoff)).take(200);
       for (const row of rows) {
+        if ('rechecks' in row) for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
         if ('job' in row && row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
         await ctx.db.delete(row._id);
       }

@@ -1,7 +1,7 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
-import { action, capture, claimFields, folderStatus, provider, sentryConnection, settings, workspaceId } from './validators';
+import { action, capture, claimFields, folderStatus, legacyClaim, provider, sentryConnection, settings, workspaceId } from './validators';
 
 export default defineSchema({
   ...authTables,
@@ -36,8 +36,12 @@ export default defineSchema({
     .index('by_user_workspace_app_at', ['userId', 'workspaceId', 'app', 'at'])
     .index('by_user_workspace_session_at', ['userId', 'workspaceId', 'sessionId', 'at'])
     .index('by_user_id', ['userId', 'id']).index('by_at', ['at']),
-  // The table name is reused from the retired claims feature; its rows expired with the 7-day retention.
-  claims: defineTable({ userId: v.string(), workspaceId, ...claimFields })
+  // Retired claims feature, unchanged so existing rows stay valid until retention removes them. New claims use `statements`.
+  claims: defineTable({ userId: v.string(), workspaceId, ...legacyClaim.fields, rechecks: v.optional(v.array(v.id('_scheduled_functions'))) })
+    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_session', ['userId', 'sessionId'])
+    .index('by_user_id', ['userId', 'id']).index('by_user_type', ['userId', 'type']).index('by_at', ['at']),
+  // Claim checks: one row per statement the agent made. See docs/claims.md.
+  statements: defineTable({ userId: v.string(), workspaceId, ...claimFields })
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_action', ['userId', 'actionId'])
     .index('by_user_id', ['userId', 'id']).index('by_user_share', ['userId', 'shareKey']).index('by_at', ['at']),
   aiUsage: defineTable({ userId: v.string(), month: v.string(), calls: v.number(), inputTokens: v.number(), outputTokens: v.number() })

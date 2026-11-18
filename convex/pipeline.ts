@@ -19,7 +19,7 @@ const notification = v.union(
 );
 type Notification = Infer<typeof notification>;
 
-const priorRecheck = { id: v.id('claims'), manual: v.optional(v.boolean()) };
+const priorRecheck = { id: v.id('statements'), manual: v.optional(v.boolean()) };
 export const processEvent = internalAction({ args: { eventId: v.id('events') }, handler: () => null });
 export const queueRecheck = internalMutation({ args: priorRecheck, handler: () => null });
 export const recheck = internalAction({ args: priorRecheck, handler: () => null });
@@ -52,7 +52,7 @@ export const saveDelivery = internalMutation({
 export const claimContext = internalQuery({
   args: { ...scope, id: v.string() },
   handler: async (ctx, { userId, workspaceId, id }) => {
-    const claim = await ctx.db.query('claims').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
     if (!claim || claim.workspaceId !== workspaceId) return null;
     const [item, config, workspace, thread] = await Promise.all([
       ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique(),
@@ -104,7 +104,7 @@ function summaryText(actions: Action[]) {
   return total ? `${total} actions reached shared tools (${appCounts}).` : 'No actions reached shared tools in this session.';
 }
 
-function claimText(name: string, claim: Doc<'claims'>, item: Doc<'actions'>) {
+function claimText(name: string, claim: Doc<'statements'>, item: Doc<'actions'>) {
   const heading = claim.state === 'broke_later' ? 'A claim stopped holding' : 'A claim isn’t true';
   const where = claim.audience === 'you' ? 'In the final report to you' : `In ${item.destination ? `${item.title} · ${item.destination}` : item.title}`;
   const failed = claim.checks.filter((check) => check.state === 'fails').map((check) => `• ${check.note ?? checkLabel(check as ClaimCheck)}`);
@@ -191,7 +191,7 @@ export const deliverNotification = internalAction({
 });
 
 export const notify = internalAction({
-  args: { ...scope, sessionId: v.string(), claimId: v.optional(v.id('claims')), actionId: v.optional(v.id('actions')) },
+  args: { ...scope, sessionId: v.string(), claimId: v.optional(v.id('statements')), actionId: v.optional(v.id('actions')) },
   handler: async (ctx, { claimId, actionId, ...job }): Promise<void> => {
     if (claimId || actionId) return;
     await deliver(ctx, { ...job, kind: 'summary' });

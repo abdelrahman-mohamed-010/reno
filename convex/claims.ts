@@ -52,7 +52,7 @@ export const extractionInput = internalQuery({
     ]);
     const source = item ? claimSource(item) : { audience: 'you' as const, source: 'Final report to the user' };
     if (!source || claimMode(settings, source.audience) === 'skip') return null;
-    const existing = item ? await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first() : null;
+    const existing = item ? await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first() : null;
     if (existing) return null;
     const repo = session && session.workspaceId === workspaceId ? session.repo : undefined;
     const prs = new Map<string, { repo: string; pr: number }>();
@@ -146,7 +146,7 @@ export const extract = internalAction({
 
 /** Recalculates the claim summary on the action: the worst state and whether it needs attention. */
 async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: Settings) {
-  const claims = await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', item.userId).eq('actionId', item.id)).take(50);
+  const claims = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', item.userId).eq('actionId', item.id)).take(50);
   const scoped = claims.filter((claim) => claim.workspaceId === item.workspaceId);
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const audience = scoped[0]?.audience;
@@ -155,7 +155,7 @@ async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: S
   await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: undefined });
 }
 
-async function schedule(ctx: MutationCtx, claimId: Id<'claims'>, checks: { done: boolean; nextAt?: number }[], generation: number) {
+async function schedule(ctx: MutationCtx, claimId: Id<'statements'>, checks: { done: boolean; nextAt?: number }[], generation: number) {
   const next = checks.flatMap((check) => !check.done && check.nextAt ? [check.nextAt] : []);
   if (!next.length) return undefined;
   return ctx.scheduler.runAt(Math.min(...next), internal.claims.run, { claimId, generation });
@@ -182,12 +182,12 @@ export const save = internalMutation({
       item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', report.id)).unique();
     }
     if (!item || item.workspaceId !== workspaceId) return;
-    if (await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return;
+    if (await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return;
     const now = Date.now();
     for (const [index, statement] of statements.entries()) {
       const checks = statement.checks.map((check) => ({ ...check, nextAt: firstRunAt(check as ClaimCheck, item.at, now) }));
       const { state, verified } = combine(checks as ClaimCheck[]);
-      const claimId = await ctx.db.insert('claims', {
+      const claimId = await ctx.db.insert('statements', {
         userId, workspaceId, id: `${item.id}#${index}`, actionId: item.id, sessionId: item.sessionId, at: item.at, audience,
         quote: statement.quote, meaning: statement.meaning, checks, state, verified, shareKey: statement.shareKey,
         history: [{ at: now, state }], generation: 0,
@@ -201,9 +201,9 @@ export const save = internalMutation({
 });
 
 export const runContext = internalQuery({
-  args: { claimId: v.id('claims') },
+  args: { claimId: v.id('statements') },
   handler: async (ctx, { claimId }) => {
-    const claim = await ctx.db.get('claims', claimId);
+    const claim = await ctx.db.get('statements', claimId);
     if (!claim) return null;
     const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
@@ -218,7 +218,7 @@ const checkResult = v.object({
 });
 
 export const run = internalAction({
-  args: { claimId: v.id('claims'), generation: v.number() },
+  args: { claimId: v.id('statements'), generation: v.number() },
   handler: async (ctx, { claimId, generation }): Promise<void> => {
     const data = await ctx.runQuery(internal.claims.runContext, { claimId });
     if (!data || data.claim.generation !== generation || data.claim.closedAt) return;
@@ -238,9 +238,9 @@ export const run = internalAction({
 });
 
 export const record = internalMutation({
-  args: { claimId: v.id('claims'), generation: v.number(), results: v.array(v.object({ index: v.number(), runs: v.number(), result: checkResult })) },
+  args: { claimId: v.id('statements'), generation: v.number(), results: v.array(v.object({ index: v.number(), runs: v.number(), result: checkResult })) },
   handler: async (ctx, { claimId, generation, results }) => {
-    const claim = await ctx.db.get('claims', claimId);
+    const claim = await ctx.db.get('statements', claimId);
     // A job from an older generation lost the race to a newer one. Its results are ignored.
     if (!claim || claim.generation !== generation || claim.closedAt) return;
     const now = Date.now();
@@ -274,7 +274,7 @@ export const record = internalMutation({
 });
 
 export type ClaimView = {
-  id: string; quote: string; meaning: string; state: Doc<'claims'>['state']; audience: 'others' | 'you'; at: number; closed: boolean;
+  id: string; quote: string; meaning: string; state: Doc<'statements'>['state']; audience: 'others' | 'you'; at: number; closed: boolean;
   checks: Pick<ClaimCheck, 'name' | 'args' | 'state' | 'unavailable' | 'note' | 'evidence' | 'done'>[];
   correction?: string; posted?: { at: number; url?: string };
 };
@@ -284,7 +284,7 @@ export const forAction = query({
   handler: async (ctx, { workspaceId, actionId }): Promise<ClaimView[]> => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
-    const claims = await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
+    const claims = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
     return claims.filter((claim) => claim.workspaceId === workspaceId).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
       .map((claim) => ({
         id: claim.id, quote: claim.quote, meaning: claim.meaning, state: claim.state, audience: claim.audience, at: claim.at, closed: Boolean(claim.closedAt),
@@ -301,7 +301,7 @@ export const forAction = query({
 export const correctionContext = internalQuery({
   args: { ...scope, id: v.string() },
   handler: async (ctx, { userId, workspaceId, id }) => {
-    const claim = await ctx.db.query('claims').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
     if (!claim || claim.workspaceId !== workspaceId) return null;
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique();
     if (!item || item.workspaceId !== workspaceId) return null;
@@ -315,7 +315,7 @@ export const correctionContext = internalQuery({
 export const markCorrection = internalMutation({
   args: { ...scope, id: v.string(), url: v.optional(v.string()) },
   handler: async (ctx, { userId, workspaceId, id, url }) => {
-    const claim = await ctx.db.query('claims').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
     if (claim && claim.workspaceId === workspaceId && !claim.correction) await ctx.db.patch(claim._id, { correction: { at: Date.now(), url } });
   },
 });
