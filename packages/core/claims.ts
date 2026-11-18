@@ -286,9 +286,11 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
             args.issue = issue;
           }
           if (name === 'pr.diff_contains') {
+            // Only exact code identifiers are searched: "totals_source=sql" becomes "totals_source", because the code
+            // may write the value differently (totals_source: 'sql') and a literal miss would be a false alarm.
             const terms = Array.isArray(raw.terms) ? raw.terms.flatMap((term) => {
               const value = str(term, 80);
-              return value && value.length >= 2 && context.text.includes(value) ? [value] : [];
+              return value && context.text.includes(value) ? codeIdentifiers(value) : [];
             }).slice(0, claimLimits.terms) : [];
             if (!terms.length) { invented += 1; continue; }
             args.terms = [...new Set(terms)];
@@ -322,6 +324,12 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
     statements.push({ quote, meaning, checks });
   }
   return statements;
+}
+
+/** Identifiers that look like code (snake_case, camelCase, PascalCase or SCREAMING_CASE), never plain words or values. */
+export function codeIdentifiers(value: string) {
+  return (value.match(/[A-Za-z_$][\w$]*/g) ?? []).filter((token) => token.length >= 4 &&
+    (token.includes('_') || /[a-z][A-Z]/.test(token) || /^[A-Z][a-z]+[A-Z]/.test(token)));
 }
 
 /** Stable identity for statements that assert the same thing, so repeats share one alert. */

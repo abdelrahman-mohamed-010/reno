@@ -20,6 +20,7 @@ import type * as lib from "../lib.js";
 import type * as pipeline from "../pipeline.js";
 import type * as sentry from "../sentry.js";
 import type * as sources from "../sources.js";
+import type * as undo from "../undo.js";
 import type * as validators from "../validators.js";
 import type * as workspace from "../workspace.js";
 
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   pipeline: typeof pipeline;
   sentry: typeof sentry;
   sources: typeof sources;
+  undo: typeof undo;
   validators: typeof validators;
   workspace: typeof workspace;
 }>;
