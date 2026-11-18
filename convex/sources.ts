@@ -6,6 +6,7 @@ import { decrypt, encrypt, requireUser } from './lib';
 import { provider, sentryConnection, workspaceId } from './validators';
 import { probeSentry } from './sentry';
 import { findGithubComment, locatable } from './locate';
+import { githubAccess, readInstallation } from './githubApp';
 import { commentOperation, providerNames, redact, type CommentSource, type Provider, type SentryConnection,
   type SlackChannel, type SlackChannelPage, type SlackDestination, type SlackDirectoryPage, type SlackMember } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../packages/core/comments';
@@ -47,6 +48,23 @@ const linear = (query: string, token: string, variables: Record<string, string> 
   }, token.startsWith('lin_api_'));
 const vercel = (path: string, token: string) => json(`https://api.vercel.com/${path}`, token);
 
+// Scopes that let a token change repositories. Reno reads, and writes only for Undo and corrections.
+const writeScopes = /^(?:repo|public_repo|workflow|delete_repo|write:.+|admin:.+)$/;
+
+/** A plain warning when a personal token can do more than Reno needs. Classic and OAuth tokens report their scopes. */
+export async function githubTokenWarning(token: string) {
+  try {
+    const response = await fetch('https://api.github.com/user', {
+      redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+    const header = response.headers.get('x-oauth-scopes');
+    if (header === null) return 'Reno can’t see this token’s permissions. Make sure it is read-only, or install the GitHub App instead.';
+    const scopes = header.split(',').map((scope) => scope.trim()).filter(Boolean);
+    const risky = scopes.filter((scope) => writeScopes.test(scope));
+    return risky.length ? `This token can change every repository it can reach (${risky.join(', ')}). Reno only reads, and writes only for Undo. Install the GitHub App instead.` : undefined;
+  } catch { return undefined; }
+}
+
 async function probe(provider: Provider, token: string, project?: string, team?: string, sentry?: SentryConnection) {
   switch (provider) {
     case 'github': z.object({ login: z.string() }).parse(await github('user', token)); break;
@@ -78,9 +96,10 @@ export const connect = action({
     catch {
       throw new ConvexError(`Reno couldn’t connect to ${providerNames[args.provider]}. Check the token and its permissions.`);
     }
+    const warning = args.provider === 'github' ? await githubTokenWarning(token) : undefined;
     await ctx.runMutation(internal.workspace.saveConnection, {
       userId, workspaceId: args.workspaceId, provider: args.provider, encryptedToken: await encrypt(token), project, sentry,
-      team: args.provider === 'slack' ? slackTeam : team,
+      team: args.provider === 'slack' ? slackTeam : team, warning,
     });
   },
 });
@@ -110,7 +129,7 @@ export const loadComment = action({
     if (item.app === 'github' && !githubTarget?.id && locatable(item)) {
       const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'github' });
       if (!connection) throw new ConvexError('Connect GitHub in this workspace to find the comment.');
-      const found = await findGithubComment(await decrypt(connection.encryptedToken), item);
+      const found = await findGithubComment(await githubAccess(connection, locatable(item)!.repo, 'read'), item);
       if (found === 'ambiguous') throw new ConvexError('More than one comment from your account was posted there at that time, so Reno won’t guess which one.');
       if (found === 'none') throw new ConvexError('Reno couldn’t find a comment from your account on GitHub from that time. It may have been deleted.');
       await ctx.runMutation(internal.locate.save, { userId, workspaceId, actionId: item.id, ...found });
@@ -121,7 +140,7 @@ export const loadComment = action({
     const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: item.app });
     if (!connection) throw new ConvexError(`Connect ${providerNames[item.app]} in this workspace to load the comment.`);
     try {
-      const token = await decrypt(connection.encryptedToken);
+      const token = githubTarget?.id ? await githubAccess(connection, githubTarget.repo, 'read') : await decrypt(connection.encryptedToken);
       if (githubTarget?.id) {
         const route = githubTarget.kind === 'review' ? 'pulls' : 'issues';
         const row = githubComment.parse(await github(`repos/${githubTarget.repo}/${route}/comments/${githubTarget.id}`, token));
@@ -144,6 +163,7 @@ export const loadComment = action({
       return { body: redact(row.body).slice(0, 5000), url: location?.id ? location.url : undefined,
         author: boundedText(row.user?.name), destination: boundedText(row.issue?.identifier) };
     } catch (error) {
+      if (error instanceof ConvexError) throw error;
       if (error instanceof SourceError && (error.status === 401 || error.status === 403 || error.status === 404)) {
         throw new ConvexError(`The connected ${providerNames[item.app]} account couldn’t open this comment.`);
       }
@@ -285,9 +305,23 @@ export const checkStale = internalAction({
     for (let offset = 0; offset < connections.length; offset += 5) {
       await Promise.all(connections.slice(offset, offset + 5).map(async (connection) => {
         let error: string | undefined;
-        try { await probe(connection.provider, await decrypt(connection.encryptedToken), connection.project, connection.team, connection.sentry); }
-        catch { error = `Reno couldn’t verify the ${providerNames[connection.provider]} connection. Check the token and permissions.`; }
-        await ctx.runMutation(internal.workspace.connectionStatus, { id: connection._id, encryptedToken: connection.encryptedToken, error });
+        let warning: string | null | undefined;
+        if (connection.githubApp) {
+          // App connections: each installation must still exist on GitHub.
+          try {
+            for (const row of connection.githubApp.installations) {
+              if (!await readInstallation(row.id)) { error = `The Reno GitHub App was uninstalled from ${row.account}. Install it again from Integrations.`; break; }
+            }
+          } catch { error = 'Reno couldn’t reach GitHub to check the app installation.'; }
+        } else {
+          try {
+            const token = await decrypt(connection.encryptedToken);
+            await probe(connection.provider, token, connection.project, connection.team, connection.sentry);
+            // Personal GitHub tokens are re-checked for more access than Reno needs.
+            if (connection.provider === 'github') warning = await githubTokenWarning(token) ?? null;
+          } catch { error = `Reno couldn’t verify the ${providerNames[connection.provider]} connection. Check the token and permissions.`; }
+        }
+        await ctx.runMutation(internal.workspace.connectionStatus, { id: connection._id, encryptedToken: connection.encryptedToken, error, warning });
       }));
     }
   },

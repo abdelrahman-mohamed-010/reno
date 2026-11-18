@@ -1,7 +1,7 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
-import { action, capture, claimFields, folderStatus, legacyClaim, provider, sentryConnection, settings, workspaceId } from './validators';
+import { action, capture, claimFields, folderStatus, githubInstallation, legacyClaim, provider, sentryConnection, settings, workspaceId } from './validators';
 
 export default defineSchema({
   ...authTables,
@@ -19,11 +19,20 @@ export default defineSchema({
     userId: v.string(), workspaceId, machineId: v.id('machines'), path: v.string(), pathKey: v.string(),
     status: folderStatus, createdAt: v.number(), checkedAt: v.optional(v.number()),
   }).index('by_user_workspace', ['userId', 'workspaceId']).index('by_machine_path', ['machineId', 'pathKey']),
+  // A GitHub App install in progress: who started it, for which workspace, and the sign-in that proves it.
+  githubIntents: defineTable({
+    userId: v.string(), workspaceId, expiresAt: v.number(), installationId: v.optional(v.number()),
+    stateHash: v.optional(v.string()), verifier: v.optional(v.string()),
+  }).index('by_user', ['userId']).index('by_state', ['stateHash']),
   pairCodes: defineTable({ userId: v.string(), codeHash: v.string(), expiresAt: v.number() })
     .index('by_hash', ['codeHash']).index('by_user', ['userId']),
   integrations: defineTable({
     userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()),
     team: v.optional(v.string()), sentry: v.optional(sentryConnection), lastSyncAt: v.optional(v.number()), error: v.optional(v.string()),
+    // Set when GitHub is connected through the Reno GitHub App; encryptedToken then holds a marker, not a token.
+    githubApp: v.optional(v.object({ installations: v.array(githubInstallation) })),
+    // Shown when a personal token can do more than Reno needs.
+    warning: v.optional(v.string()),
   }).index('by_user_workspace_provider', ['userId', 'workspaceId', 'provider']).index('by_sync', ['lastSyncAt']),
   sessions: defineTable({
     userId: v.string(), workspaceId, id: v.string(), machineId: v.optional(v.id('machines')), repo: v.optional(v.string()),

@@ -11,6 +11,7 @@ import { assertWorkspace, decrypt, requireUser, sha256 } from './lib';
 import { claimCheck, workspaceId } from './validators';
 import { AiError, aiConfigured, aiFailure, extractStatements } from './ai';
 import { runCheck, type Connections } from './checks';
+import { githubAccess } from './githubApp';
 
 const scope = { userId: v.string(), workspaceId };
 const monthlyCalls = () => Math.max(1, Number(process.env.RENO_AI_MONTHLY_CALLS) || 1_000);
@@ -220,7 +221,7 @@ export const runContext = internalQuery({
     const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
     const [github, linear, sentry] = await Promise.all([connection('github'), connection('linear'), connection('sentry')]);
-    return { claim, github: github?.encryptedToken, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
+    return { claim, github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp }, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
   },
 });
 
@@ -236,7 +237,16 @@ export const run = internalAction({
     if (!data || data.claim.generation !== generation || data.claim.closedAt) return;
     const connections: Connections = {};
     try {
-      if (data.github) connections.github = await decrypt(data.github);
+      if (data.github) {
+        // One read-only token per repository per run, however many checks need it.
+        const github = data.github;
+        const tokens = new Map<string, Promise<string>>();
+        connections.github = (repo) => {
+          const key = repo.toLowerCase();
+          if (!tokens.has(key)) tokens.set(key, githubAccess(github, repo, 'read'));
+          return tokens.get(key)!;
+        };
+      }
       if (data.linear) connections.linear = await decrypt(data.linear);
       if (data.sentry) connections.sentry = { connection: data.sentry.connection, token: await decrypt(data.sentry.token) };
     } catch { /* A credential that can't be read counts as not connected. */ }
@@ -320,7 +330,7 @@ export const correctionContext = internalQuery({
     const provider = item.app === 'slack' || item.app === 'github' || item.app === 'linear' ? item.app : undefined;
     const connection = provider ? await ctx.db.query('integrations')
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique() : null;
-    return { claim, item, token: connection?.encryptedToken };
+    return { claim, item, connection: connection && { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } };
   },
 });
 
@@ -351,8 +361,9 @@ export const postCorrection = action({
     const text = claimAlarm(claim.state) ? correction(claim.checks as ClaimCheck[]) : undefined;
     if (!text) throw new ConvexError('There is no correction to post for this claim.');
     if (claim.correction) throw new ConvexError('The correction was already posted.');
-    if (!data.token) throw new ConvexError(`Connect ${item.app === 'github' ? 'GitHub' : item.app === 'linear' ? 'Linear' : 'Slack'} to post the correction.`);
-    const token = await decrypt(data.token);
+    if (!data.connection) throw new ConvexError(`Connect ${item.app === 'github' ? 'GitHub' : item.app === 'linear' ? 'Linear' : 'Slack'} to post the correction.`);
+    // GitHub: a write token for this one repository. Through the app, the correction is posted as the app, not as you.
+    const token = item.app === 'github' ? await githubAccess(data.connection, item.refs.repo ?? '', 'write') : await decrypt(data.connection.encryptedToken);
     let url: string | undefined;
     try {
       if (item.app === 'slack') {

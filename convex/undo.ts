@@ -5,6 +5,7 @@ import { internal } from './_generated/api';
 import { undoPlan } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../packages/core/comments';
 import { decrypt, requireUser } from './lib';
+import { githubAccess } from './githubApp';
 import { workspaceId } from './validators';
 
 export const undoContext = internalQuery({
@@ -15,7 +16,7 @@ export const undoContext = internalQuery({
     const plan = undoPlan(item);
     const connection = plan?.ok ? await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', plan.provider)).unique() : null;
-    return { item, token: connection?.encryptedToken };
+    return { item, connection: connection && { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } };
   },
 });
 
@@ -68,9 +69,15 @@ export const undo = action({
     if (!plan) throw new ConvexError('There is nothing to undo for this action.');
     if (!plan.ok) throw new ConvexError(plan.reason);
     if (item.undone) throw new ConvexError('This was already undone.');
-    if (!data.token) throw new ConvexError(`Connect ${plan.provider === 'github' ? 'GitHub' : 'Linear'} in this workspace to undo it.`);
+    if (!data.connection) throw new ConvexError(`Connect ${plan.provider === 'github' ? 'GitHub' : 'Linear'} in this workspace to undo it.`);
+    // GitHub: a write token for just the repository involved.
+    const repo = plan.kind === 'github_pr' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
     let token: string;
-    try { token = await decrypt(data.token); } catch { throw new ConvexError('Reconnect the integration to undo this.'); }
+    try { token = plan.provider === 'github' ? await githubAccess(data.connection, repo, 'write') : await decrypt(data.connection.encryptedToken); }
+    catch (error) {
+      if (error instanceof ConvexError) throw error;
+      throw new ConvexError('Reconnect the integration to undo this.');
+    }
     let note: string | undefined;
 
     try {

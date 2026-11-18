@@ -64,7 +64,8 @@ The browser tests use a local development deployment. The collector test exercis
 1. Create a Convex project and [configure Convex Auth](https://labs.convex.dev/auth/setup) with `SITE_URL`, `JWT_PRIVATE_KEY`, and `JWKS` on the deployment. To enable GitHub sign-in, register the hosted URL and set `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET`. Set `AUTH_RESEND_KEY` and `RENO_AUTH_FROM` (a verified sender) to enable email verification and password recovery. [GitHub OAuth setup](https://labs.convex.dev/auth/config/oauth/github), [Email and password setup](https://labs.convex.dev/auth/config/passwords).
 2. Set a random `RENO_ENCRYPTION_KEY` of at least 32 characters on Convex. Keep the encryption key stable across deploys.
 3. Build the web app with `VITE_CONVEX_URL` set to the deployment’s client URL. Serve `apps/web/dist` from a host with an SPA fallback to `index.html`.
-4. Manage optional service credentials in Reno’s Integrations page. Claude Code capture works once a device and folder are linked.
-5. The web build serves a versioned collector package. Onboarding uses that package in a one-time `npx` setup command. The device needs to reach the hosted web app and Convex HTTP endpoint.
+4. Optional, recommended: register the Reno GitHub App so GitHub is connected with least privilege instead of a personal token. Run `pnpm github-app:link https://your-reno-site` (add `--org <name>` to register it under an organization), open the link, then set `RENO_GITHUB_APP_ID`, `RENO_GITHUB_APP_CLIENT_ID`, `RENO_GITHUB_APP_CLIENT_SECRET`, `RENO_GITHUB_APP_SLUG` and `RENO_GITHUB_APP_PRIVATE_KEY` on Convex. See [docs/github-app.md](docs/github-app.md). Without it, GitHub uses a personal token, and Reno warns when the token can do more than it needs.
+5. Manage optional service credentials in Reno’s Integrations page. Claude Code capture works once a device and folder are linked.
+6. The web build serves a versioned collector package. Onboarding uses that package in a one-time `npx` setup command. The device needs to reach the hosted web app and Convex HTTP endpoint.
 
 See [DECISIONS.md](DECISIONS.md) for data, credential, and API details.

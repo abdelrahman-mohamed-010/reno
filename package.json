@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "storybook": "storybook dev -p 6006",
-    "storybook:build": "storybook build"
+    "storybook:build": "storybook build",
+    "github-app:link": "tsx scripts/github-app-link.ts"
   },
   "dependencies": {
     "@auth/core": "~0.41.1",

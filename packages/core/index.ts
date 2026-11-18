@@ -42,7 +42,10 @@ export type Session = {
 export type Machine = { id: string; label: string; createdAt: number; lastSeenAt?: number; revokedAt?: number; folderRouting?: boolean };
 export type WorkspaceOption = { id: string; name: string; logo?: string };
 export type LinkedFolder = { id: string; machineId: string; path: string; status: FolderStatus; checkedAt?: number };
-export type Integration = { provider: Provider; connected: boolean; lastSyncAt?: number; error?: string; sentry?: SentryConnection };
+export type Integration = {
+  provider: Provider; connected: boolean; lastSyncAt?: number; error?: string; sentry?: SentryConnection; warning?: string;
+  githubApp?: { installations: { account: string; type: string; selection: 'all' | 'selected' }[] };
+};
 export type SlackMember = { id: string; name: string; handle?: string };
 export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember };
 export type Settings = {

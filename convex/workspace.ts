@@ -6,6 +6,7 @@ import { defaultSettings, isCaptureRule, needsAttention, providers, slackId, sla
 import type { Doc } from './_generated/dataModel';
 import { assertWorkspace, emailAuthConfigured, githubAuthConfigured, requireUser, type WorkspaceScope } from './lib';
 import { aiConfigured } from './ai';
+import { githubAppConfigured } from './githubApp';
 import { action, captureMode, settings, provider, sentryConnection, slackChannel, workspaceId } from './validators';
 
 function activity({ _id, _creationTime, userId: _user, workspaceId: _workspace, ...row }: Doc<'actions'>) {
@@ -17,7 +18,7 @@ function sessionData({ id, repo, branch, folder, startedAt, endedAt }: Doc<'sess
 
 export const config = query({
   args: {},
-  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), claimChecks: aiConfigured(), siteUrl: process.env.CONVEX_SITE_URL ?? '' }),
+  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), claimChecks: aiConfigured(), githubApp: githubAppConfigured(), siteUrl: process.env.CONVEX_SITE_URL ?? '' }),
 });
 
 function personalSettings(ctx: MutationCtx | QueryCtx, userId: string) {
@@ -110,7 +111,8 @@ export const snapshot = query({
       folders: folders.map(({ _id, machineId, path, status, checkedAt }) => ({ id: _id, machineId, path, status, checkedAt })),
       integrations: providers.map((key) => {
         const row = connections.find((entry) => entry.provider === key);
-        return { provider: key, connected: Boolean(row), lastSyncAt: row?.lastSyncAt, error: row?.error, sentry: row?.sentry };
+        return { provider: key, connected: Boolean(row), lastSyncAt: row?.lastSyncAt, error: row?.error, sentry: row?.sentry, warning: row?.warning,
+          githubApp: row?.githubApp && { installations: row.githubApp.installations.map(({ account, type, selection }) => ({ account, type, selection })) } };
       }),
       settings: workspace?.settings ?? defaultSettings,
       activity: overviewOnly ? { total: recent.length, attention: recent.filter(needsAttention).length,
@@ -356,7 +358,7 @@ export const staleConnections = internalQuery({
   handler: (ctx) => ctx.db.query('integrations').withIndex('by_sync', (q) => q.lt('lastSyncAt', Date.now() - 24 * 60 * 60 * 1000)).take(100),
 });
 export const saveConnection = internalMutation({
-  args: { userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()), team: v.optional(v.string()), sentry: v.optional(sentryConnection) },
+  args: { userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()), team: v.optional(v.string()), sentry: v.optional(sentryConnection), warning: v.optional(v.string()) },
   handler: async (ctx, row) => {
     await assertWorkspace(ctx, row.userId, row.workspaceId);
     const previous = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
@@ -370,11 +372,12 @@ export const saveConnection = internalMutation({
   },
 });
 export const connectionStatus = internalMutation({
-  args: { id: v.id('integrations'), encryptedToken: v.string(), error: v.optional(v.string()) },
-  handler: async (ctx, { id, encryptedToken, error }) => {
+  // warning: a string sets it, null clears it, absent leaves it.
+  args: { id: v.id('integrations'), encryptedToken: v.string(), error: v.optional(v.string()), warning: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { id, encryptedToken, error, warning }) => {
     const integration = await ctx.db.get('integrations', id);
     if (integration?.encryptedToken !== encryptedToken) return;
-    await ctx.db.patch(id, { lastSyncAt: error ? integration.lastSyncAt : Date.now(), error });
+    await ctx.db.patch(id, { lastSyncAt: error ? integration.lastSyncAt : Date.now(), error, ...(warning !== undefined && { warning: warning ?? undefined }) });
   },
 });
 

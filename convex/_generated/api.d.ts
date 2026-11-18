@@ -15,6 +15,7 @@ import type * as checks from "../checks.js";
 import type * as claims from "../claims.js";
 import type * as crons from "../crons.js";
 import type * as folders from "../folders.js";
+import type * as githubApp from "../githubApp.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
 import type * as locate from "../locate.js";
@@ -39,6 +40,7 @@ declare const fullApi: ApiFromModules<{
   claims: typeof claims;
   crons: typeof crons;
   folders: typeof folders;
+  githubApp: typeof githubApp;
   http: typeof http;
   lib: typeof lib;
   locate: typeof locate;
