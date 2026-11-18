@@ -7,13 +7,46 @@ import { captureSchema, refsSchema } from '../core/capture-schema';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../core/comments';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
 
-export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SessionEnd'] as const;
+export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'SessionEnd'] as const;
 const hook = z.object({
   hook_event_name: z.enum(hookNames), session_id: z.string().min(1).max(180),
   cwd: z.string().optional(), tool_name: z.string().max(180).optional(), tool_use_id: z.string().optional(),
   tool_input: z.record(z.string(), z.unknown()).optional(), tool_response: z.unknown().optional(),
-  error: z.string().optional(),
+  error: z.string().optional(), last_assistant_message: z.string().optional(),
 });
+
+function shellArgs(source: string) {
+  return (source.match(/'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s"']+/g) ?? []).map((arg) => {
+    if (/^'.*'$/s.test(arg)) return arg.slice(1, -1).replaceAll("''", "'");
+    if (/^".*"$/s.test(arg)) return arg.slice(1, -1).replace(/\\(["\\$`])/g, '$1');
+    return arg;
+  });
+}
+
+// Claude Code usually passes a body as "$(cat <<'EOF' ... EOF)". Anything else dynamic is skipped.
+const heredoc = /^\$\(cat\s+<<-?\s*['"]?(\w+)['"]?\r?\n([\s\S]*?)\r?\n\s*\1\s*\)\s*$/;
+
+function flag(args: string[], names: string[]) {
+  for (const [index, arg] of args.entries()) {
+    for (const name of names) {
+      const value = arg === name ? args[index + 1] : name.startsWith('--') && arg.startsWith(`${name}=`) ? arg.slice(name.length + 1) : undefined;
+      if (value === undefined) continue;
+      const literal = heredoc.exec(value)?.[2] ?? value;
+      return /\$\(|`/.test(literal) && !heredoc.test(value) ? undefined : literal;
+    }
+  }
+}
+
+/** The title and body of a pull request the agent opened or edited. Like comments, --body-file is never read. */
+function pullRequestText(input: Record<string, unknown>, source: string | undefined) {
+  if (source) {
+    const args = shellArgs(source);
+    const title = flag(args, ['--title', '-t']);
+    const body = flag(args, ['--body', '-b']);
+    return [title, body].filter(Boolean).join('\n\n') || undefined;
+  }
+  return [string(input.title), string(input.body)].filter(Boolean).join('\n\n') || undefined;
+}
 
 const string = (value: unknown) => typeof value === 'string' ? value : undefined;
 const object = (value: unknown): Record<string, unknown> =>
@@ -139,6 +172,13 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const tool = parsed.data.tool_name;
   const input = parsed.data.tool_input ?? {};
   const response = resultPayload(parsed.data.tool_response);
+  if (event === 'Stop') {
+    // Only the agent's final message for the turn is sent. Reno checks it for claims and keeps it only if it has some.
+    const content = text(parsed.data.last_assistant_message, 5000);
+    if (!content?.trim()) return null;
+    const id = createHash('sha256').update(JSON.stringify([session_id, event, content])).digest('hex');
+    return { record: captureSchema.parse(clean({ id, sessionId: session_id, at, kind: 'report', content, refs: {} })), cwd };
+  }
   const kind = event === 'SessionStart' ? 'start' : event === 'SessionEnd' ? 'end' : 'tool';
   const id = createHash('sha256').update(JSON.stringify([
     session_id, event, parsed.data.tool_use_id ?? (kind === 'tool' ? input : event),
@@ -148,7 +188,7 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     : undefined;
   const issue = object(response.issue);
   const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
-    remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment)\s+#?(\d+)/i)?.[1] ??
+    remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit)\s+#?(\d+)/i)?.[1] ??
     (/^gh pr /i.test(remote?.command ?? '') || /pull_request|pullrequest/i.test(tool ?? '') ? input.number ?? response.number : undefined);
   const number = Number(prNumber);
   const stringifiedResponse = typeof parsed.data.tool_response === 'string' ? parsed.data.tool_response.slice(0, 1000) : '';
@@ -177,8 +217,17 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const comment = real && (real.app === 'github' || real.app === 'linear') && commentOperation(real)
     ? commentDetails(base, real.app, input, response, parsed.data.tool_response, remote?.source) : undefined;
   const outbound = real?.app === 'slack' || real?.app === 'linear';
+  const pullRequest = real?.app === 'github' && /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(real.type);
+  // gh prints the new pull request's URL. Take its number only when the URL is in the session's repo.
+  const printedUrl = pullRequest && !refs.pr
+    ? [refs.url ?? '', ...outputUrls(parsed.data.tool_response)].map((url) => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})\/?$/.exec(url))
+      .find((match) => match && (!refs.repo || match[1].toLowerCase() === refs.repo.toLowerCase()))
+    : undefined;
+  const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
   const record = clean({ ...base,
-    content: outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment, 5000) : undefined,
+    content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
+      : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment, 5000) : undefined,
+    ...(printedPr && Number.isSafeInteger(printedPr) && { refs: { ...refs, pr: printedPr } }),
     ...comment,
     error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });
