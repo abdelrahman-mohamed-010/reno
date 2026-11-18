@@ -184,3 +184,14 @@ describe('claim sources', () => {
     expect(claimSource({ app: 'slack', type: 'message', result: 'ok', content: 'ok' })).toBeUndefined();
   });
 });
+
+describe('diff search terms', () => {
+  it('keeps only code identifiers, so a different way of writing a value never raises a false alarm', async () => {
+    const { codeIdentifiers } = await import('./claims');
+    expect(codeIdentifiers('order_total=sql')).toEqual(['order_total']);
+    expect(codeIdentifiers('orders_refunded')).toEqual(['orders_refunded']);
+    expect(codeIdentifiers('ReportFooter')).toEqual(['ReportFooter']);
+    expect(codeIdentifiers('ONBOARDING_PILOT_COMPANY_IDS=all')).toEqual(['ONBOARDING_PILOT_COMPANY_IDS']);
+    expect(codeIdentifiers('the export')).toEqual([]);
+  });
+});

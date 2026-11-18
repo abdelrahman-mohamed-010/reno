@@ -8,8 +8,23 @@ import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
 import { SentryCheck } from './sentry-check';
 import { ClaimsSection } from './claims-section';
+import { ConnectNudge } from './connect-nudge';
+import { UndoButton, useUndoStatus } from './undo-button';
+import type { Id } from '@/lib/convex';
 
 const claude = { name: 'Claude Code', service: 'claude' };
+
+function CapturedAction({ item, workspaceId, place, failed }: { item: Action; workspaceId?: Id<'workspaces'>; place: string; failed: boolean }) {
+  const undo = useUndoStatus(item, workspaceId);
+  return <ActivitySection title="Captured action">
+    <DataList items={[
+      { label: 'Tool', value: <Code>{item.tool}</Code> },
+      { label: 'Destination', value: place },
+      { label: 'Result', value: failed ? 'Failed' : 'Succeeded' },
+      ...(undo ? [{ label: 'Undo', value: undo }] : []),
+    ]}/>
+  </ActivitySection>;
+}
 
 type ReviewProps = {
   item?: Action;
@@ -36,9 +51,12 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
       status={<Chip tone={item.reviewed ? 'ok' : 'outline'} icon={item.reviewed ? 'check' : 'clock'}>
         {item.reviewed ? 'Reviewed' : 'Pending review'}
       </Chip>}
-      actions={<Button size="sm" variant="primary" onClick={onReview}>
-        <Icon name="check" size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}<Kbd>E</Kbd>
-      </Button>}>
+      actions={<>
+        <Button size="sm" variant="primary" onClick={onReview}>
+          <Icon name="check" size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}<Kbd>E</Kbd>
+        </Button>
+        <UndoButton item={item} workspaceId={review.workspaceId}/>
+      </>}>
       {review.failed && <Callout tone="bad" icon="alert" title="Failed">{item.error ?? 'The tool reported an error.'}</Callout>}
       {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
       {review.isComment
@@ -50,13 +68,8 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
           </MessageSurface>
         </ActivitySection>}
       <ClaimsSection item={item} workspaceId={review.workspaceId}/>
-      <ActivitySection title="Captured action">
-        <DataList items={[
-          { label: 'Tool', value: <Code>{item.tool}</Code> },
-          { label: 'Destination', value: review.placeDetail },
-          { label: 'Result', value: review.failed ? 'Failed' : 'Succeeded' },
-        ]}/>
-      </ActivitySection>
+      <CapturedAction item={item} workspaceId={review.workspaceId} place={review.placeDetail} failed={review.failed}/>
+      <ConnectNudge item={item}/>
     </ActivityCard>
     : loading ? <Empty icon="clock" title="Loading activity">Getting the latest workspace results.</Empty>
       : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;

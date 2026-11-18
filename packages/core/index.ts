@@ -11,6 +11,7 @@ export { shellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
 export { commentOperation, commentLocation, type CommentSource } from './comments';
+export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
 
@@ -31,6 +32,7 @@ export type Action = ActionData & {
   sentryOutcome?: SentryOutcome; reviewRequested?: boolean;
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
   slackNames?: { channel?: string; people: { id: string; name: string }[] };
+  undone?: { at: number; note?: string };
 };
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {

@@ -43,6 +43,7 @@ export const action = v.object({
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
   slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
+  undone: v.optional(v.object({ at: v.number(), note: text })),
 });
 export const claimCheck = v.object({
   name: v.string(),

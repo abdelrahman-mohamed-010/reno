@@ -7,6 +7,7 @@ import { claimIcon, claimLabel, claimTone } from '../lib/claims';
 export function FeedRow({ item, session, active, onClick }: { item: Action; session?: Session; active: boolean; onClick: () => void }) {
   const claim = item.claimState && <Chip tone={claimTone[item.claimState]} icon={claimIcon[item.claimState]}>{claimLabel(item.claimState)}</Chip>;
   const status = item.result === 'error' ? <Chip tone="bad" icon="bad">Failed</Chip>
+    : item.undone ? <Chip tone="mute" icon="refresh">Undone</Chip>
     : claimAlarm(item.claimState) ? claim
       : item.sentryOutcome && item.sentryOutcome.events > 0 ? <Chip tone="warn" icon="attention">New events</Chip>
         : claim || <Chip>Captured</Chip>;

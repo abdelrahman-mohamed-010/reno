@@ -9,7 +9,7 @@ import {
 } from '../packages/core/index';
 import { assertWorkspace, decrypt, requireUser, sha256 } from './lib';
 import { claimCheck, workspaceId } from './validators';
-import { AiError, aiConfigured, extractStatements } from './ai';
+import { AiError, aiConfigured, aiFailure, extractStatements } from './ai';
 import { runCheck, type Connections } from './checks';
 
 const scope = { userId: v.string(), workspaceId };
@@ -117,12 +117,13 @@ export const extract = internalAction({
       raw = result.statements;
       await ctx.runMutation(internal.claims.recordAiUsage, { userId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
     } catch (error) {
+      if (!(error instanceof AiError)) console.error(`Claim extraction failed: ${error instanceof Error ? error.message : String(error)}`);
       const retryable = !(error instanceof AiError) || error.status === 429 || error.status >= 500;
       if (retryable && attempt < 2) {
         await ctx.scheduler.runAfter(60_000 * 2 ** attempt, internal.claims.extract, { ...args, attempt: attempt + 1 });
         return;
       }
-      await note('Reno couldn’t read the claims in this message. The AI provider didn’t respond.');
+      await note(aiFailure(error));
       return;
     }
     const statements = groundStatements(raw, input.context);
@@ -141,7 +142,7 @@ async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: S
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
   const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
-  await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: undefined });
+  await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : 'Reno read this message and found no claims it can check.' });
 }
 
 async function schedule(ctx: MutationCtx, claimId: Id<'statements'>, checks: { done: boolean; nextAt?: number }[], generation: number) {
