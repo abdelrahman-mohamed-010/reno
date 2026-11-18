@@ -352,3 +352,24 @@ export function claimSource({ app, type, result, content }: SourceAction): { sou
   }
   return undefined;
 }
+
+export const claimNotes = {
+  checking: 'Checking claims…',
+  none: 'Reno read this message and found no claims it can check.',
+} as const;
+
+// Only these can change on a second try: the text stays the same, so "nothing to check" or "not linked" never will.
+const changeable = new Set<Unavailable>(['not_connected', 'no_access', 'provider_error', 'timeout', 'limit']);
+export type ClaimCheckOffer = { label: 'Check claims' | 'Try again' | 'Check again'; why: string };
+
+/** Whether to offer checking a message (again), and why. Never offers a check that can only give the same answer. */
+export function claimCheckOffer(item: { claimCount?: number; claimNote?: string }, checks?: { unavailable?: Unavailable }[]): ClaimCheckOffer | undefined {
+  if (item.claimNote === claimNotes.checking) return undefined;
+  if (!item.claimCount) {
+    if (!item.claimNote) return { label: 'Check claims', why: 'This message was captured before claim checks were on.' };
+    if (item.claimNote === claimNotes.none) return undefined;
+    return { label: 'Try again', why: item.claimNote };
+  }
+  const blocked = checks?.find((check) => check.unavailable && changeable.has(check.unavailable));
+  return blocked ? { label: 'Check again', why: 'Some parts couldn’t be checked. Check again after fixing the connection.' } : undefined;
+}

@@ -4,7 +4,7 @@ import { action, internalAction, internalMutation, internalQuery, mutation, quer
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
-  applyResult, claimAlarm, claimMode, claimSource, combine, correction, defaultSettings, firstRunAt, groundStatements,
+  applyResult, claimAlarm, claimCheckOffer, claimMode, claimNotes, claimSource, combine, correction, defaultSettings, firstRunAt, groundStatements,
   redact, shareSignature, slackDestination, worstClaimState, type ClaimCheck, type ClaimContext,
 } from '../packages/core/index';
 import { assertWorkspace, decrypt, requireUser, sha256 } from './lib';
@@ -41,11 +41,13 @@ export const recheck = mutation({
     if (!aiConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
     if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
     if (claimMode(await workspaceSettings(ctx, userId, workspaceId)) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
-    for (const row of await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50)) {
+    const previous = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
+    if (!claimCheckOffer(item, previous.flatMap((row) => row.checks))) throw new ConvexError('Checking again would give the same answer.');
+    for (const row of previous) {
       if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
       await ctx.db.delete(row._id);
     }
-    await ctx.db.patch(item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: 'Checking claims…' });
+    await ctx.db.patch(item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: claimNotes.checking });
     await ctx.scheduler.runAfter(0, internal.claims.extract, { userId, workspaceId, actionId, attempt: 0 });
   },
 });
@@ -162,7 +164,7 @@ async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: S
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
   const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
-  await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : 'Reno read this message and found no claims it can check.' });
+  await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none });
 }
 
 async function schedule(ctx: MutationCtx, claimId: Id<'statements'>, checks: { done: boolean; nextAt?: number }[], generation: number) {

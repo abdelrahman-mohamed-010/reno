@@ -195,3 +195,19 @@ describe('diff search terms', () => {
     expect(codeIdentifiers('the export')).toEqual([]);
   });
 });
+
+describe('when to offer a check', () => {
+  it('never loops on a message with no claims', async () => {
+    const { claimCheckOffer, claimNotes } = await import('./claims');
+    expect(claimCheckOffer({ claimNote: claimNotes.none })).toBeUndefined();
+    expect(claimCheckOffer({ claimNote: claimNotes.checking })).toBeUndefined();
+    expect(claimCheckOffer({})).toMatchObject({ label: 'Check claims' });
+    expect(claimCheckOffer({ claimNote: 'Reno couldn’t read the claims: the AI provider didn’t respond.' })).toMatchObject({ label: 'Try again' });
+  });
+  it('offers a re-check only when a connection problem could change the answer', async () => {
+    const { claimCheckOffer } = await import('./claims');
+    expect(claimCheckOffer({ claimCount: 2 }, [{ unavailable: 'no_access' }, {}])).toMatchObject({ label: 'Check again' });
+    expect(claimCheckOffer({ claimCount: 2 }, [{ unavailable: 'unsupported' }, { unavailable: 'not_linked' }, {}])).toBeUndefined();
+    expect(claimCheckOffer({ claimCount: 1 }, [{}])).toBeUndefined();
+  });
+});
