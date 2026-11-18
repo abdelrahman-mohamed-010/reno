@@ -70,8 +70,8 @@ function installPlan(path: string, add: boolean, previous?: string) {
   const settings = readObject(parsed);
   const hooks = settings.hooks ? readObject(settings.hooks) : {};
   let document = initial;
-  for (const event of [...hookNames, 'Stop']) {
-    const install = add && event !== 'Stop';
+  for (const event of hookNames) {
+    const install = add;
     const groups = z.array(z.unknown()).parse(hooks[event] ?? []);
     const rest = groups.flatMap((value) => {
       const group = readObject(value);

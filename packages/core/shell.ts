@@ -3,6 +3,7 @@ import type { Provider } from './index';
 const shellWrites: [RegExp, Provider, string, string][] = [
   [/^gh\s+pr\s+merge\b/i, 'github', 'pr_merge', 'Merged a pull request'],
   [/^gh\s+pr\s+create\b/i, 'github', 'pr_open', 'Opened a pull request'],
+  [/^gh\s+pr\s+edit\b/i, 'github', 'pr_edit', 'Edited a pull request'],
   [/^gh\s+pr\s+close\b/i, 'github', 'pr_close', 'Closed a pull request'],
   [/^gh\s+pr\s+comment\b/i, 'github', 'comment', 'Commented on a pull request'],
   [/^gh\s+issue\s+comment\b/i, 'github', 'comment', 'Commented on an issue'],

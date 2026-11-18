@@ -134,3 +134,42 @@ describe('collector Sentry resolutions', () => {
     expect(capture && classify(capture)).toBeNull();
   });
 });
+
+describe('collector claim sources', () => {
+  it('sends the final message of a turn as a report, and nothing for an empty one', () => {
+    const report = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Merged #42 and CI is green.' }, 5)?.record;
+    expect(report).toMatchObject({ kind: 'report', sessionId: 's', at: 5, content: 'Merged #42 and CI is green.' });
+    const again = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Opened #43.' }, 6)?.record;
+    expect(again?.id).not.toBe(report?.id);
+    expect(normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: '  ' })).toBeNull();
+    expect(normalize({ hook_event_name: 'Stop', session_id: 's' })).toBeNull();
+  });
+
+  it('redacts secrets in the final message', () => {
+    const report = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Done. Token ghp_abcdefghijklmnopqrstuvwxyz123456 is set.' })?.record;
+    expect(report?.content).toBe('Done. Token [redacted] is set.');
+  });
+
+  it('captures a pull request title and heredoc body, and the number GitHub prints', () => {
+    const command = ['gh pr create --title "Fix refetch 403" --body "$(cat <<\'EOF\'', '## Summary', 'Fixes ENG-1387. CI is green.', 'EOF', ')"'].join('\n');
+    const record = captureShell('Bash', command, { stdout: 'https://github.com/acme/web/pull/57\n' });
+    expect(classify(record)).toMatchObject({ app: 'github', type: 'pr_open' });
+    expect(record.content).toBe('Fix refetch 403\n\n## Summary\nFixes ENG-1387. CI is green.');
+    expect(record.refs.pr).toBe(57);
+  });
+
+  it('captures an edited pull request body and leaves dynamic or file bodies out', () => {
+    expect(captureShell('Bash', 'gh pr edit 57 --body "Now merged."')).toMatchObject({ content: 'Now merged.', refs: { pr: 57 } });
+    expect(captureShell('Bash', 'gh pr edit 57 --body "$(git log -1)"').content).toBeUndefined();
+    expect(captureShell('Bash', 'gh pr create --title T --body-file ./body.md').content).toBe('T');
+  });
+
+  it('captures the title and body from the GitHub MCP tool', () => {
+    const record = normalize({
+      hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'mcp__github__create_pull_request', tool_use_id: 'x',
+      tool_input: { owner: 'acme', repo: 'web', title: 'Export totals', body: 'Uses the list totals (ENG-1387).' },
+      tool_response: { structuredContent: { number: 58, html_url: 'https://github.com/acme/web/pull/58' } },
+    })?.record;
+    expect(record).toMatchObject({ content: 'Export totals\n\nUses the list totals (ENG-1387).', refs: { repo: 'acme/web', pr: 58 } });
+  });
+});
