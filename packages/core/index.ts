@@ -30,6 +30,7 @@ export type Action = ActionData & {
   content?: string; error?: string; refs: Refs; reviewed?: boolean;
   sentryOutcome?: SentryOutcome; reviewRequested?: boolean;
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
+  slackNames?: { channel?: string; people: { id: string; name: string }[] };
 };
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {
@@ -92,6 +93,8 @@ export function clean<T>(input: T): T {
   return input;
 }
 
+export const slackId = /^[CDGUW][A-Z0-9]{7,}$/;
+
 export function classify(event: Capture, overrides: Settings['overrides'] = []): ActionData | null {
   if (event.kind !== 'tool' || !event.tool) return null;
   const name = event.tool.toLowerCase();
@@ -124,11 +127,18 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
     // Read prefixes win even when the object's name contains a write verb.
     if (!/^(?:get|list|search|read|find|fetch|view|check|describe|lookup|retrieve|download|validate)_/.test(normalized)) {
       if (app === 'slack' && /(?:post|send|reply)[_a-z]*message|reply_to/.test(normalized)) {
-        if (event.result === 'error') return make(app, 'message', destination ? `Tried to post in ${destination}` : 'Tried to send a Slack message');
-        return make(app, 'message', destination ? `Sent a message in ${destination}` : 'Sent a Slack message');
+        // A bare channel ID isn't a readable place. Names are filled in when Slack is connected.
+        const place = destination && !slackId.test(destination) ? destination : undefined;
+        if (event.result === 'error') return make(app, 'message', place ? `Tried to post in ${place}` : 'Tried to send a Slack message');
+        return make(app, 'message', place ? `Sent a message in ${place}` : 'Sent a Slack message');
       }
-      if (app === 'linear' && /^(?:update|save)_issue/.test(normalized)) {
-        return make(app, 'issue_update', destination ? `Updated ${destination}` : 'Updated an issue');
+      if (app === 'linear' && /^(?:update|save|create)_issue/.test(normalized)) {
+        // save_issue creates when it is called without an issue ID.
+        const created = normalized.startsWith('create') || event.refs.created === true;
+        const issue = event.refs.issue && /^[A-Z][A-Z0-9]*-\d+$/i.test(event.refs.issue) ? event.refs.issue.toUpperCase() : undefined;
+        const failed = event.result === 'error';
+        if (created) return make(app, 'issue_create', failed ? 'Tried to create a Linear issue' : `Created ${issue ?? 'a Linear issue'}`);
+        return make(app, 'issue_update', failed ? `Tried to update ${issue ?? 'a Linear issue'}` : `Updated ${issue ?? 'a Linear issue'}`);
       }
       if (app === 'github' && /merge.*(?:pull|pr)/.test(normalized)) return make(app, 'pr_merge', 'Merged a pull request');
       if (app === 'vercel' && /^(?:create_deployment|deploy|promote|rollback)/.test(normalized)) return make(app, 'deploy', 'Started a deployment');

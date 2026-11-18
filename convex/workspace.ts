@@ -2,7 +2,7 @@ import { getAuthUserId } from '@convex-dev/auth/server';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { query, mutation, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server';
-import { defaultSettings, isCaptureRule, needsAttention, providers, type Action, type Session, type Settings, type Snapshot, type WorkspaceOption } from '../packages/core/index';
+import { defaultSettings, isCaptureRule, needsAttention, providers, slackId, slackMentions, type Action, type Session, type Settings, type Snapshot, type WorkspaceOption } from '../packages/core/index';
 import type { Doc } from './_generated/dataModel';
 import { assertWorkspace, emailAuthConfigured, githubAuthConfigured, requireUser, type WorkspaceScope } from './lib';
 import { aiConfigured } from './ai';
@@ -271,6 +271,29 @@ export const updateClaimRule = mutation({
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
     await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, claimRules: { ...current.claimRules, [audience]: mode } }));
+  },
+});
+
+export const slackNameTarget = internalQuery({
+  args: { userId: v.string(), workspaceId, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId || item.app !== 'slack' || item.slackNames) return null;
+    const channel = [item.refs.channel, item.destination].find((value) => value && slackId.test(value));
+    const mentions = slackMentions(item.content);
+    return channel || mentions.length ? { channel, mentions } : null;
+  },
+});
+
+export const saveSlackNames = internalMutation({
+  args: { userId: v.string(), workspaceId, actionId: v.string(), channel: v.optional(v.string()), people: v.array(v.object({ id: v.string(), name: v.string() })) },
+  handler: async (ctx, { userId, workspaceId, actionId, channel, people }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) return;
+    // Only generic titles are renamed; a title with a real place already says where it went.
+    const title = channel && item.title === 'Sent a Slack message' ? `Sent a message in ${channel}`
+      : channel && item.title === 'Tried to send a Slack message' ? `Tried to post in ${channel}` : item.title;
+    await ctx.db.patch(item._id, { slackNames: { channel, people }, title, destination: channel ?? item.destination });
   },
 });
 

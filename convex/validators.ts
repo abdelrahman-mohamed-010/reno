@@ -15,7 +15,7 @@ export const activityNotifications = v.union(v.literal('off'), v.literal('attent
 export const slackChannel = v.object({ id: v.string(), name: v.string(), private: v.boolean() });
 const text = v.optional(v.string());
 export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: text, issue: text, channel: text, messageId: text, threadId: text, commentId: text, author: text, project: text, deploymentId: text, url: text,
-  sentryOrganization: text, sentryResolution: v.optional(v.boolean()),
+  sentryOrganization: text, sentryResolution: v.optional(v.boolean()), created: v.optional(v.boolean()),
 });
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
@@ -42,6 +42,7 @@ export const action = v.object({
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
+  slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
 });
 export const claimCheck = v.object({
   name: v.string(),

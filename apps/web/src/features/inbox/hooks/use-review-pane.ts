@@ -1,4 +1,4 @@
-import { commentLocation, commentOperation, providerNames, sentryIssueLocation, type Action, type Session } from '@reno/core';
+import { commentLocation, commentOperation, providerNames, sentryIssueLocation, slackId, slackReadable, type Action, type Session } from '@reno/core';
 import { activityTime, dateOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
 import { glyph, sessionLabel } from '../lib/session';
@@ -30,6 +30,9 @@ export function useReviewPane(item?: Action, session?: Session) {
   const failed = item.result === 'error';
   const isComment = Boolean(commentOperation(item));
   const slackMessage = item.type === 'message' && item.app === 'slack';
+  // An unresolved Slack ID says what it is instead of standing alone.
+  const unresolved = item.app === 'slack' && item.destination && slackId.test(item.destination);
+  const place = unresolved ? `Slack channel ${item.destination} (connect Slack to show its name)` : item.destination;
   const facts = [
     failed ? { icon: 'bad', label: 'Tool call returned an error' } as const
       : { icon: 'check', label: 'Tool call succeeded' } as const,
@@ -42,7 +45,9 @@ export function useReviewPane(item?: Action, session?: Session) {
     source: actionSource(item, app, isComment),
     sourceConnected: snapshot.integrations.some(({ provider, connected }) => provider === item.app && connected),
     title: slackMessage ? (failed ? 'Attempted Slack post' : 'Post to Slack') : item.title,
-    destination: item.destination && (slackMessage || !item.title.includes(item.destination)) ? item.destination : undefined,
+    destination: place && (slackMessage || !item.title.includes(place)) ? place : undefined,
+    place: place || app,
+    content: item.app === 'slack' && item.content ? slackReadable(item.content, item.slackNames?.people) : item.content,
     contentTitle: slackMessage ? (failed ? 'Attempted message' : 'Message as sent') : 'Captured content',
     showSentryCheck: item.app === 'sentry' && item.type === 'issue_resolve' && !failed,
     session: { label: sessionLabel(session), initial: glyph(session) },

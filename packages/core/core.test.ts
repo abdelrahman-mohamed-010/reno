@@ -48,3 +48,13 @@ describe('collector redaction', () => {
     expect(redact(hashes)).toBe(hashes);
   });
 });
+
+describe('Slack text', () => {
+  it('shows names for mentions, channels and links', async () => {
+    const { slackReadable, slackMentions } = await import('./notifications');
+    const text = '<@U07P0DK8JMT> opened F-1463 in <#C09A2NT2SHH|eng>, see <https://linear.app/x|the ticket> <!here>';
+    expect(slackMentions(text)).toEqual(['U07P0DK8JMT']);
+    expect(slackReadable(text, [{ id: 'U07P0DK8JMT', name: 'Fahad' }])).toBe('@Fahad opened F-1463 in #eng, see the ticket (https://linear.app/x) @here');
+    expect(slackReadable('<@U07P0DK8JMT> hi')).toBe('@U07P0DK8JMT hi');
+  });
+});
