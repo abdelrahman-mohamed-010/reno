@@ -1,0 +1,385 @@
+// Claim checks: extract statements with AI, verify them with provider data. See docs/claims.md and docs/claims-v1.md.
+import { ConvexError, v, type Infer } from 'convex/values';
+import { action, internalAction, internalMutation, internalQuery, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import {
+  applyResult, captureMode, claimAlarm, claimMode, claimSource, combine, correction, defaultSettings, firstRunAt, groundStatements,
+  redact, reportWorthChecking, shareSignature, slackDestination, worstClaimState, type ClaimCheck, type ClaimContext,
+} from '../packages/core/index';
+import { assertWorkspace, decrypt, requireUser, sha256 } from './lib';
+import { claimCheck, workspaceId } from './validators';
+import { AiError, aiConfigured, extractStatements } from './ai';
+import { runCheck, type Connections } from './checks';
+
+const scope = { userId: v.string(), workspaceId };
+const report = v.object({ id: v.string(), sessionId: v.string(), at: v.number(), text: v.string() });
+const monthlyCalls = () => Math.max(1, Number(process.env.RENO_AI_MONTHLY_CALLS) || 1_000);
+const sessionActions = 50;
+
+type Settings = Doc<'workspace'>['settings'];
+
+async function workspaceSettings(ctx: QueryCtx | MutationCtx, userId: string, workspaceId?: Id<'workspaces'>): Promise<Settings> {
+  const row = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
+  return row?.settings ?? defaultSettings;
+}
+
+/** Called from ingestion. Schedules extraction for text written for people, when the workspace allows it. */
+export async function queueClaims(ctx: MutationCtx, settings: Settings, job: { userId: string; workspaceId?: Id<'workspaces'> } &
+  ({ actionId: string; item: { app: string; type: string; result: 'ok' | 'error'; content?: string } } | { report: Infer<typeof report> })) {
+  if (!aiConfigured()) return;
+  if ('report' in job) {
+    if (claimMode(settings, 'you') === 'skip' || captureMode(settings, 'claude_report') === 'skip' || !reportWorthChecking(job.report.text)) return;
+    await ctx.scheduler.runAfter(0, internal.claims.extract, { userId: job.userId, workspaceId: job.workspaceId, report: job.report, attempt: 0 });
+    return;
+  }
+  const source = claimSource(job.item);
+  if (!source || claimMode(settings, source.audience) === 'skip') return;
+  await ctx.scheduler.runAfter(0, internal.claims.extract, { userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, attempt: 0 });
+}
+
+export const extractionInput = internalQuery({
+  args: { ...scope, actionId: v.optional(v.string()), report: v.optional(report) },
+  handler: async (ctx, { userId, workspaceId, actionId, report }) => {
+    const item = actionId ? await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique() : null;
+    if (actionId && (!item || item.workspaceId !== workspaceId)) return null;
+    const sessionId = item?.sessionId ?? report?.sessionId ?? '';
+    const [session, recent, settings] = await Promise.all([
+      ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
+      ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', sessionId))
+        .order('desc').take(sessionActions),
+      workspaceSettings(ctx, userId, workspaceId),
+    ]);
+    const source = item ? claimSource(item) : { audience: 'you' as const, source: 'Final report to the user' };
+    if (!source || claimMode(settings, source.audience) === 'skip') return null;
+    const existing = item ? await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first() : null;
+    if (existing) return null;
+    const repo = session && session.workspaceId === workspaceId ? session.repo : undefined;
+    const prs = new Map<string, { repo: string; pr: number }>();
+    const issues = new Set<string>();
+    const sentryIssues = new Set<string>();
+    for (const row of recent) {
+      const rowRepo = row.refs.repo ?? repo;
+      if (row.refs.pr && rowRepo) prs.set(`${rowRepo.toLowerCase()}#${row.refs.pr}`, { repo: rowRepo, pr: row.refs.pr });
+      if (row.app === 'sentry' && row.refs.issue) sentryIssues.add(row.refs.issue);
+      else if (row.refs.issue && /^[A-Z][A-Z0-9]*-\d+$/i.test(row.refs.issue)) issues.add(row.refs.issue.toUpperCase());
+      else if (row.refs.issue && rowRepo && /^#\d+$/.test(row.refs.issue)) issues.add(`${rowRepo}${row.refs.issue}`);
+    }
+    const text = item?.content ?? report?.text ?? '';
+    return {
+      text, audience: source.audience, source: source.source, destination: item?.destination,
+      sessionId, at: item?.at ?? report?.at ?? Date.now(),
+      context: { text, repo, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues] } satisfies ClaimContext,
+      session: { repo, branch: session?.branch },
+    };
+  },
+});
+
+export const reserveAi = internalMutation({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const month = new Date().toISOString().slice(0, 7);
+    const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
+    if ((row?.calls ?? 0) >= monthlyCalls()) return false;
+    if (row) await ctx.db.patch(row._id, { calls: row.calls + 1 });
+    else await ctx.db.insert('aiUsage', { userId, month, calls: 1, inputTokens: 0, outputTokens: 0 });
+    return true;
+  },
+});
+
+export const recordAiUsage = internalMutation({
+  args: { userId: v.string(), inputTokens: v.number(), outputTokens: v.number() },
+  handler: async (ctx, { userId, inputTokens, outputTokens }) => {
+    const month = new Date().toISOString().slice(0, 7);
+    const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
+    if (row) await ctx.db.patch(row._id, { inputTokens: row.inputTokens + inputTokens, outputTokens: row.outputTokens + outputTokens });
+  },
+});
+
+export const noteAction = internalMutation({
+  args: { ...scope, actionId: v.string(), note: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, actionId, note }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (item && item.workspaceId === workspaceId) await ctx.db.patch(item._id, { claimNote: note });
+  },
+});
+
+export const extract = internalAction({
+  args: { ...scope, actionId: v.optional(v.string()), report: v.optional(report), attempt: v.number() },
+  handler: async (ctx, args): Promise<void> => {
+    const { userId, workspaceId, actionId, attempt } = args;
+    const input = await ctx.runQuery(internal.claims.extractionInput, { userId, workspaceId, actionId, report: args.report });
+    if (!input) return;
+    const note = (text?: string) => actionId ? ctx.runMutation(internal.claims.noteAction, { userId, workspaceId, actionId, note: text }) : undefined;
+    if (!await ctx.runMutation(internal.claims.reserveAi, { userId })) {
+      await note('Claim checks are paused for this month.');
+      return;
+    }
+    let raw: unknown;
+    try {
+      const result = await extractStatements({
+        source: input.source, audience: input.audience, destination: input.destination, text: redact(input.text).slice(0, 5000),
+        session: {
+          repo: input.session.repo, branch: input.session.branch, issues: input.context.issues, sentryIssues: input.context.sentryIssues,
+          pullRequests: input.context.prs.map(({ repo, pr }) => `${repo}#${pr}`),
+        },
+      });
+      raw = result.statements;
+      await ctx.runMutation(internal.claims.recordAiUsage, { userId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+    } catch (error) {
+      const retryable = !(error instanceof AiError) || error.status === 429 || error.status >= 500;
+      if (retryable && attempt < 2) {
+        await ctx.scheduler.runAfter(60_000 * 2 ** attempt, internal.claims.extract, { ...args, attempt: attempt + 1 });
+        return;
+      }
+      await note('Reno couldn’t read the claims in this message. The AI provider didn’t respond.');
+      return;
+    }
+    const statements = groundStatements(raw, input.context);
+    const shared = await Promise.all(statements.map((statement) => sha256(`${input.sessionId}\n${shareSignature(statement.checks)}`)));
+    await ctx.runMutation(internal.claims.save, {
+      userId, workspaceId, actionId, report: args.report, audience: input.audience,
+      statements: statements.map((statement, index) => ({ ...statement, shareKey: statement.checks.length ? shared[index] : `${shared[index]}:${index}` })),
+    });
+  },
+});
+
+/** Recalculates the claim summary on the action: the worst state and whether it needs attention. */
+async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: Settings) {
+  const claims = await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', item.userId).eq('actionId', item.id)).take(50);
+  const scoped = claims.filter((claim) => claim.workspaceId === item.workspaceId);
+  const state = worstClaimState(scoped.map((claim) => claim.state));
+  const audience = scoped[0]?.audience;
+  const ruleReview = Boolean(audience && scoped.length && claimMode(settings, audience) === 'attention');
+  const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
+  await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: undefined });
+}
+
+async function schedule(ctx: MutationCtx, claimId: Id<'claims'>, checks: { done: boolean; nextAt?: number }[], generation: number) {
+  const next = checks.flatMap((check) => !check.done && check.nextAt ? [check.nextAt] : []);
+  if (!next.length) return undefined;
+  return ctx.scheduler.runAt(Math.min(...next), internal.claims.run, { claimId, generation });
+}
+
+export const save = internalMutation({
+  args: {
+    ...scope, actionId: v.optional(v.string()), report: v.optional(report), audience: v.union(v.literal('others'), v.literal('you')),
+    statements: v.array(v.object({ quote: v.string(), meaning: v.string(), checks: v.array(claimCheck), shareKey: v.string() })),
+  },
+  handler: async (ctx, { userId, workspaceId, actionId, report, audience, statements }) => {
+    const settings = await workspaceSettings(ctx, userId, workspaceId);
+    let item = actionId ? await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique() : null;
+    if (report) {
+      // A final report only appears in the inbox when it says something Reno can show as a claim.
+      if (!statements.length || captureMode(settings, 'claude_report') === 'skip') return;
+      item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', report.id)).unique();
+      if (item) return;
+      await ctx.db.insert('actions', {
+        userId, workspaceId, id: report.id, sessionId: report.sessionId, at: report.at, app: 'other', type: 'report',
+        title: 'Reported to you', destination: 'You', tool: 'Stop', result: 'ok', content: report.text, refs: {},
+        reviewRequested: captureMode(settings, 'claude_report') === 'attention' ? true : undefined,
+      });
+      item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', report.id)).unique();
+    }
+    if (!item || item.workspaceId !== workspaceId) return;
+    if (await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return;
+    const now = Date.now();
+    for (const [index, statement] of statements.entries()) {
+      const checks = statement.checks.map((check) => ({ ...check, nextAt: firstRunAt(check as ClaimCheck, item.at, now) }));
+      const { state, verified } = combine(checks as ClaimCheck[]);
+      const claimId = await ctx.db.insert('claims', {
+        userId, workspaceId, id: `${item.id}#${index}`, actionId: item.id, sessionId: item.sessionId, at: item.at, audience,
+        quote: statement.quote, meaning: statement.meaning, checks, state, verified, shareKey: statement.shareKey,
+        history: [{ at: now, state }], generation: 0,
+      });
+      const job = await schedule(ctx, claimId, checks, 0);
+      if (job) await ctx.db.patch(claimId, { job });
+      else await ctx.db.patch(claimId, { closedAt: now });
+    }
+    await refreshAction(ctx, item, settings);
+  },
+});
+
+export const runContext = internalQuery({
+  args: { claimId: v.id('claims') },
+  handler: async (ctx, { claimId }) => {
+    const claim = await ctx.db.get('claims', claimId);
+    if (!claim) return null;
+    const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
+      .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
+    const [github, linear, sentry] = await Promise.all([connection('github'), connection('linear'), connection('sentry')]);
+    return { claim, github: github?.encryptedToken, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
+  },
+});
+
+const checkResult = v.object({
+  state: v.union(v.literal('pending'), v.literal('holds'), v.literal('fails'), v.literal('unavailable')),
+  unavailable: claimCheck.fields.unavailable, note: v.optional(v.string()), evidence: claimCheck.fields.evidence, pinned: claimCheck.fields.pinned,
+});
+
+export const run = internalAction({
+  args: { claimId: v.id('claims'), generation: v.number() },
+  handler: async (ctx, { claimId, generation }): Promise<void> => {
+    const data = await ctx.runQuery(internal.claims.runContext, { claimId });
+    if (!data || data.claim.generation !== generation || data.claim.closedAt) return;
+    const connections: Connections = {};
+    try {
+      if (data.github) connections.github = await decrypt(data.github);
+      if (data.linear) connections.linear = await decrypt(data.linear);
+      if (data.sentry) connections.sentry = { connection: data.sentry.connection, token: await decrypt(data.sentry.token) };
+    } catch { /* A credential that can't be read counts as not connected. */ }
+    const now = Date.now();
+    const due = data.claim.checks.flatMap((check, index) => !check.done && (check.nextAt ?? 0) <= now + 5_000 ? [{ check, index }] : []);
+    const results = await Promise.all(due.map(async ({ check, index }) => ({
+      index, runs: check.runs, result: await runCheck(check as ClaimCheck, connections, data.claim.at),
+    })));
+    await ctx.runMutation(internal.claims.record, { claimId, generation, results });
+  },
+});
+
+export const record = internalMutation({
+  args: { claimId: v.id('claims'), generation: v.number(), results: v.array(v.object({ index: v.number(), runs: v.number(), result: checkResult })) },
+  handler: async (ctx, { claimId, generation, results }) => {
+    const claim = await ctx.db.get('claims', claimId);
+    // A job from an older generation lost the race to a newer one. Its results are ignored.
+    if (!claim || claim.generation !== generation || claim.closedAt) return;
+    const now = Date.now();
+    const checks = [...claim.checks];
+    for (const { index, runs, result } of results) {
+      const current = checks[index];
+      if (!current || current.runs !== runs || current.done) continue;
+      const applied = applyResult(current as ClaimCheck, result, claim.at, now);
+      checks[index] = { ...applied.check, nextAt: applied.nextAt };
+    }
+    const { state, verified } = combine(checks as ClaimCheck[], { state: claim.state, verified: claim.verified });
+    const next = generation + 1;
+    const job = await schedule(ctx, claimId, checks, next);
+    const history = state === claim.state ? claim.history : [...claim.history, { at: now, state }].slice(-20);
+    await ctx.db.patch(claimId, { checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now });
+
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique();
+    if (!item || item.workspaceId !== claim.workspaceId) return;
+    const settings = await workspaceSettings(ctx, claim.userId, claim.workspaceId);
+    const raised = claimAlarm(state) && state !== claim.state;
+    // A new problem needs a fresh look, even if the item was reviewed before.
+    if (raised && item.reviewed) await ctx.db.patch(item._id, { reviewed: false });
+    await refreshAction(ctx, item, settings);
+    const destination = slackDestination(settings);
+    if (raised && destination && settings.activityNotifications && settings.activityNotifications !== 'off') {
+      await ctx.scheduler.runAfter(0, internal.pipeline.deliverNotification, {
+        notification: { kind: 'claim', userId: claim.userId, workspaceId: claim.workspaceId, id: claim.id, destination },
+      });
+    }
+  },
+});
+
+export type ClaimView = {
+  id: string; quote: string; meaning: string; state: Doc<'claims'>['state']; audience: 'others' | 'you'; at: number; closed: boolean;
+  checks: Pick<ClaimCheck, 'name' | 'args' | 'state' | 'unavailable' | 'note' | 'evidence' | 'done'>[];
+  correction?: string; posted?: { at: number; url?: string };
+};
+
+export const forAction = query({
+  args: { workspaceId, actionId: v.string() },
+  handler: async (ctx, { workspaceId, actionId }): Promise<ClaimView[]> => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    const claims = await ctx.db.query('claims').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
+    return claims.filter((claim) => claim.workspaceId === workspaceId).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+      .map((claim) => ({
+        id: claim.id, quote: claim.quote, meaning: claim.meaning, state: claim.state, audience: claim.audience, at: claim.at, closed: Boolean(claim.closedAt),
+        checks: claim.checks.map(({ name, args, state, unavailable, note, evidence, done }) => ({ name: name as ClaimCheck['name'], args, state, unavailable, note, evidence, done })),
+        correction: claimAlarm(claim.state) ? correction(claim.checks as ClaimCheck[]) : undefined,
+        posted: claim.correction,
+      }));
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Post correction: one click, never automatic. The reply goes where the statement was made.
+
+export const correctionContext = internalQuery({
+  args: { ...scope, id: v.string() },
+  handler: async (ctx, { userId, workspaceId, id }) => {
+    const claim = await ctx.db.query('claims').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    if (!claim || claim.workspaceId !== workspaceId) return null;
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) return null;
+    const provider = item.app === 'slack' || item.app === 'github' || item.app === 'linear' ? item.app : undefined;
+    const connection = provider ? await ctx.db.query('integrations')
+      .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique() : null;
+    return { claim, item, token: connection?.encryptedToken };
+  },
+});
+
+export const markCorrection = internalMutation({
+  args: { ...scope, id: v.string(), url: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, id, url }) => {
+    const claim = await ctx.db.query('claims').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    if (claim && claim.workspaceId === workspaceId && !claim.correction) await ctx.db.patch(claim._id, { correction: { at: Date.now(), url } });
+  },
+});
+
+async function post(url: string, token: string, body: unknown, raw = false) {
+  const response = await fetch(url, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers: { Authorization: raw ? token : `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: response.ok ? await response.json() as Record<string, unknown> : null };
+}
+
+export const postCorrection = action({
+  args: { workspaceId, id: v.string() },
+  handler: async (ctx, { workspaceId, id }): Promise<{ url?: string }> => {
+    const userId = await requireUser(ctx);
+    const data = await ctx.runQuery(internal.claims.correctionContext, { userId, workspaceId, id });
+    if (!data) throw new ConvexError('This claim is unavailable.');
+    const { claim, item } = data;
+    const text = claimAlarm(claim.state) ? correction(claim.checks as ClaimCheck[]) : undefined;
+    if (!text || claim.audience !== 'others') throw new ConvexError('There is no correction to post for this claim.');
+    if (claim.correction) throw new ConvexError('The correction was already posted.');
+    if (!data.token) throw new ConvexError(`Connect ${item.app === 'github' ? 'GitHub' : item.app === 'linear' ? 'Linear' : 'Slack'} to post the correction.`);
+    const token = await decrypt(data.token);
+    let url: string | undefined;
+    try {
+      if (item.app === 'slack') {
+        const thread = item.refs.threadId ?? item.refs.messageId;
+        if (!item.refs.channel || !thread) throw new ConvexError('Reno doesn’t know which Slack message to reply to. Copy the correction instead.');
+        const sent = await post('https://slack.com/api/chat.postMessage', token, { channel: item.refs.channel, thread_ts: thread, text, unfurl_links: false });
+        if (!sent.body?.ok) {
+          throw new ConvexError(sent.body?.error === 'not_in_channel' || sent.body?.error === 'channel_not_found'
+            ? 'Add the Reno app to that channel to post the correction.' : 'Slack didn’t accept the correction. Copy it instead.');
+        }
+      } else if (item.app === 'github') {
+        const number = item.refs.pr ?? Number(item.refs.issue?.replace('#', ''));
+        if (!item.refs.repo || !Number.isSafeInteger(number) || number <= 0) throw new ConvexError('Reno doesn’t know which pull request to comment on. Copy the correction instead.');
+        const repo = item.refs.repo.split('/').map(encodeURIComponent).join('/');
+        const sent = await post(`https://api.github.com/repos/${repo}/issues/${number}/comments`, token, { body: text });
+        if (sent.status !== 201) throw new ConvexError('The GitHub connection can’t comment there. It needs permission to write issues and pull requests.');
+        url = typeof sent.body?.html_url === 'string' ? sent.body.html_url : undefined;
+      } else if (item.app === 'linear') {
+        const raw = token.startsWith('lin_api_');
+        if (!item.refs.issue) throw new ConvexError('Reno doesn’t know which Linear issue to comment on. Copy the correction instead.');
+        const found = await post('https://api.linear.app/graphql', token, { query: 'query RenoIssueId($id: String!) { issue(id: $id) { id } }', variables: { id: item.refs.issue } }, raw);
+        const issueId = (found.body?.data as { issue?: { id?: string } } | undefined)?.issue?.id;
+        if (!issueId) throw new ConvexError('The Linear connection can’t find that issue.');
+        const sent = await post('https://api.linear.app/graphql', token, {
+          query: 'mutation RenoCorrection($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success comment { url } } }',
+          variables: { issueId, body: text },
+        }, raw);
+        const created = (sent.body?.data as { commentCreate?: { success?: boolean; comment?: { url?: string } } } | undefined)?.commentCreate;
+        if (!created?.success) throw new ConvexError('Linear didn’t accept the comment. The connection may not be allowed to comment.');
+        url = created.comment?.url;
+      } else {
+        throw new ConvexError('Reno can’t post corrections there. Copy it instead.');
+      }
+    } catch (error) {
+      if (error instanceof ConvexError) throw error;
+      throw new ConvexError('Reno couldn’t reach the service to post the correction. Try again.');
+    }
+    const safeUrl = url && /^https:\/\//.test(url) ? url.slice(0, 1000) : undefined;
+    await ctx.runMutation(internal.claims.markCorrection, { userId, workspaceId, id, url: safeUrl });
+    return { url: safeUrl };
+  },
+});

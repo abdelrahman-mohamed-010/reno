@@ -8,8 +8,11 @@
  * @module
  */
 
+import type * as ai from "../ai.js";
 import type * as auth from "../auth.js";
 import type * as capture from "../capture.js";
+import type * as checks from "../checks.js";
+import type * as claims from "../claims.js";
 import type * as crons from "../crons.js";
 import type * as folders from "../folders.js";
 import type * as http from "../http.js";
@@ -27,8 +30,11 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  ai: typeof ai;
   auth: typeof auth;
   capture: typeof capture;
+  checks: typeof checks;
+  claims: typeof claims;
   crons: typeof crons;
   folders: typeof folders;
   http: typeof http;

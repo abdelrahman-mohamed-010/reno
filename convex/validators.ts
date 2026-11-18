@@ -9,8 +9,6 @@ export const sentryOutcome = v.object({
   checkedAt: v.number(), events: v.number(), capped: v.boolean(), url: v.string(), latestAt: v.optional(v.number()),
   issueStatus: v.union(v.literal('resolved'), v.literal('unresolved'), v.literal('ignored'), v.literal('other')),
 });
-export const verdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
-export const claimType = v.union(v.literal('pr_merged'), v.literal('ci_passed'), v.literal('deployed'), v.literal('slack_posted'), v.literal('issue_status'), v.literal('fixed'), v.literal('outcome'));
 export const result = v.union(v.literal('ok'), v.literal('error'));
 export const captureMode = v.union(v.literal('skip'), v.literal('record'), v.literal('attention'));
 export const activityNotifications = v.union(v.literal('off'), v.literal('attention'), v.literal('all'));
@@ -20,30 +18,42 @@ export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: t
   sentryOrganization: text, sentryResolution: v.optional(v.boolean()),
 });
 export const capture = v.object({
-  id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('end')),
+  id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
   error: text, result: v.optional(result), refs,
 });
+export const claimState = v.union(v.literal('checking'), v.literal('true'), v.literal('partly'), v.literal('false'), v.literal('broke_later'), v.literal('cant_tell'));
 export const action = v.object({
   id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('other')),
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
+  claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
 });
-export const evidence = v.object({
-  provider, label: v.string(), value: v.string(), url: text, checkedAt: v.number(),
-  signal: v.union(v.literal('confirms'), v.literal('opposes'), v.literal('pending'), v.literal('absent'), v.literal('unavailable')),
+export const claimCheck = v.object({
+  name: v.string(),
+  args: v.object({ repo: text, pr: v.optional(v.number()), issue: text, person: text, terms: v.optional(v.array(v.string())), what: text }),
+  state: v.union(v.literal('pending'), v.literal('holds'), v.literal('fails'), v.literal('unavailable')),
+  unavailable: v.optional(v.union(v.literal('not_connected'), v.literal('no_access'), v.literal('unsupported'), v.literal('not_linked'),
+    v.literal('provider_error'), v.literal('timeout'), v.literal('limit'))),
+  note: text, evidence: v.array(v.object({ label: v.string(), value: v.string(), url: text, at: v.number() })),
+  runs: v.number(), strike: v.optional(v.boolean()), done: v.boolean(), nextAt: v.optional(v.number()),
+  pinned: v.optional(v.object({ commit: text })),
 });
-export const claim = v.object({
-  id: v.string(), sessionId: v.string(), at: v.number(), actionId: text, type: claimType,
-  text: v.string(), target: v.string(), expected: text, refs, verdict, reason: v.string(),
-  evidence: v.array(evidence), history: v.array(v.object({ at: v.number(), verdict, reason: v.string() })),
-  closedAt: v.optional(v.number()), reviewed: v.optional(v.boolean()),
-});
+export const claimFields = {
+  id: v.string(), actionId: v.string(), sessionId: v.string(), at: v.number(),
+  audience: v.union(v.literal('others'), v.literal('you')), quote: v.string(), meaning: v.string(),
+  checks: v.array(claimCheck), state: claimState, verified: v.optional(v.boolean()), shareKey: v.string(),
+  history: v.array(v.object({ at: v.number(), state: claimState })),
+  generation: v.number(), job: v.optional(v.id('_scheduled_functions')), closedAt: v.optional(v.number()),
+  correction: v.optional(v.object({ at: v.number(), url: text })),
+};
 export const settings = v.object({
   summaries: v.boolean(), quietStart: v.string(),
   quietEnd: v.string(), timeZone: text, slackUser: v.string(), slackRecipientName: text,
   captureRules: v.optional(v.record(v.string(), v.union(v.boolean(), captureMode))),
   slackChannel: v.optional(slackChannel), activityNotifications: v.optional(activityNotifications),
+  claimChecks: v.optional(v.boolean()), urgentDuringQuiet: v.optional(v.boolean()),
+  claimRules: v.optional(v.object({ others: v.optional(captureMode), you: v.optional(captureMode) })),
   // Retained for settings documents written before capture rules replaced Slack rules.
   alerts: v.optional(v.boolean()), notificationRules: v.optional(v.record(v.string(), v.boolean())),
   overrides: v.array(v.object({ pattern: v.string(), mode: v.union(v.literal('show'), v.literal('hide')) })),

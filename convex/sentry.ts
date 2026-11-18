@@ -7,7 +7,7 @@ import { sentryOutcome, workspaceId } from './validators';
 import { needsAttention, slackActivityDestination } from '../packages/core/index';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, type SentryConnection, type SentryOutcome } from '../packages/core/sentry';
 
-class SentryReadError extends Error {
+export class SentryReadError extends Error {
   constructor(readonly status: number) { super('Sentry read failed'); }
 }
 
@@ -56,7 +56,7 @@ function nextCursor(link: string | null) {
   return cursor;
 }
 
-async function checkIssue(connection: SentryConnection, token: string, id: string, since: number, checkedAt: number): Promise<SentryOutcome> {
+export async function checkIssue(connection: SentryConnection, token: string, id: string, since: number, checkedAt: number): Promise<SentryOutcome> {
   const row = await loadIssue(connection, token, id);
   const params = new URLSearchParams({ start: new Date(since).toISOString(), end: new Date(checkedAt).toISOString(), per_page: '100' });
   const events = new Set<string>();

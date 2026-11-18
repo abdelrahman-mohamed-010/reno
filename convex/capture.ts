@@ -4,6 +4,7 @@ import { internal } from './_generated/api';
 import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, type Action } from '../packages/core/index';
 import { randomToken, requireUser, sha256 } from './lib';
 import { capture, workspaceId } from './validators';
+import { queueClaims } from './claims';
 
 export const pairCode = action({
   args: {},
@@ -113,6 +114,7 @@ export const ingest = internalMutation({
     } : undefined;
     if (action) {
       await ctx.db.insert('actions', { ...action, userId, workspaceId });
+      await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
       const destination = slackActivityDestination(settings, action);
       if (destination) {
         await ctx.scheduler.runAfter(0, internal.pipeline.deliverNotification, {
@@ -123,6 +125,10 @@ export const ingest = internalMutation({
     await ctx.db.insert('events', {
       userId, workspaceId, id: record.id, capture: { ...record, command: undefined, content: undefined }, processed: true,
     });
+    // The final message is kept only in the extraction job. It is stored only if it contains claims.
+    if (record.kind === 'report' && record.content) {
+      await queueClaims(ctx, settings, { userId, workspaceId, report: { id: record.id, sessionId: record.sessionId, at: record.at, text: record.content } });
+    }
     if (record.kind === 'end' && settings.summaries && slackDestination(settings)) {
       await ctx.scheduler.runAfter(10_000, internal.pipeline.notify, { userId, workspaceId, sessionId: record.sessionId });
     }

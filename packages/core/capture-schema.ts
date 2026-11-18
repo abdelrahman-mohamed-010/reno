@@ -13,7 +13,7 @@ export const refsSchema = z.object({
 export type Refs = z.infer<typeof refsSchema>;
 export const captureSchema = z.object({
   id: z.string().min(1).max(180), sessionId: z.string().min(1).max(180),
-  kind: z.enum(['start', 'tool', 'stop', 'end']), at: z.number().int().positive(),
+  kind: z.enum(['start', 'tool', 'stop', 'report', 'end']), at: z.number().int().positive(),
   tool: z.string().max(180).optional(), command: z.string().max(250).optional(),
   repo: z.string().max(160).optional(), branch: z.string().max(160).optional(), folder: z.string().max(120).optional(),
   result: z.enum(['ok', 'error']).optional(), content: z.string().max(5000).optional(),
