@@ -14,7 +14,7 @@ export function AuthPage({ mode, github, emailCodes, next, routeState }: {
       <p>{challenge
         ? recovery ? `If ${challenge.email} has an account, Reno sent a recovery code.` : `Enter the verification code sent to ${challenge.email}.`
         : reset ? 'Enter the email address for your account.'
-          : signup ? 'Review captured Claude Code actions in your workspace.'
+          : signup ? 'Review what your coding agents do in your name.'
             : 'Access your activity, sessions, and connected tools.'}</p>
       <Form className="mt-(--space-8)" onSubmit={submit} aria-busy={busy}>
         {challenge ? <Field id="auth-code" label="Email code" required>

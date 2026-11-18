@@ -23,7 +23,7 @@ export function SlackSettings({ workspaceId, settings, connected, toast }: {
     <SettingRow label="Activity alerts" description="Send Slack notifications for new activity in this workspace." className="flex-wrap">
       <Select label="Activity alerts" value={settings.activityNotifications ?? 'off'} options={activityOptions} onChange={changeActivity}/>
     </SettingRow>
-    <SettingRow label="Session summaries" description="Send a Slack summary when a Claude Code session ends.">
+    <SettingRow label="Session summaries" description="Send a Slack summary when an agent session ends.">
       <Switch label="Session summaries" checked={settings.summaries} onChange={toggleSummaries}/>
     </SettingRow>
     <SettingRow label="Slack destination" description={recipient} className="flex-wrap">

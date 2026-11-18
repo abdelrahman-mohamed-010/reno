@@ -5,6 +5,7 @@ import {
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal, TriangleAlert, X,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
+import cursorLogo from '../branding/cursor.svg';
 import githubLogo from '../branding/github.svg';
 import linearLogo from '../branding/linear.svg';
 import sentryLogo from '../branding/sentry.svg';
@@ -28,14 +29,14 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 }
 
 const providerLogos: Record<string, string | undefined> = {
-  claude: claudeLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
+  claude: claudeLogo, cursor: cursorLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
 };
 
 export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   const src = providerLogos[name];
   if (!src) return <Icon name="terminal" size={size}/>;
   return <img src={src} alt="" width={size} height={size} className={
-    name === 'github' || name === 'linear' || name === 'vercel' ? 'shrink-0 object-contain [html[data-theme=dark]_&]:invert' : 'shrink-0 object-contain'
+    name === 'github' || name === 'linear' || name === 'vercel' || name === 'cursor' ? 'shrink-0 object-contain [html[data-theme=dark]_&]:invert' : 'shrink-0 object-contain'
   }/>;
 }
 

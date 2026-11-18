@@ -108,6 +108,14 @@
   @apply text-[length:var(--text-xs)];
   @apply tabular-nums;
 }
+.navLogos {
+  @apply ml-auto;
+  @apply mr-0.5;
+  @apply flex;
+  @apply shrink-0;
+  @apply items-center;
+  @apply gap-1;
+}
 .hot .navCount {
   @apply text-bad;
   @apply font-semibold;

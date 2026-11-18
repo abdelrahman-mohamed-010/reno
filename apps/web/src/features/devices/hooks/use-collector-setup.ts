@@ -14,8 +14,8 @@ export function useCollectorSetup(snapshot: Snapshot, siteUrl: string, toast: To
   const activeDeviceIds = new Set(devices.map(({ id }) => id));
   const folderLinked = snapshot.folders.some((folder) => activeDeviceIds.has(folder.machineId) && folder.status === 'linked');
   const folderPending = snapshot.folders.some((folder) => activeDeviceIds.has(folder.machineId) && folder.status === 'pending');
-  const folderHint = folderLinked ? 'Reno records activity when Claude Code runs in a linked folder.'
-    : folderPending ? 'Start or resume Claude Code in the linked folder to confirm it.'
+  const folderHint = folderLinked ? 'Reno records activity when Claude Code or Cursor runs in a linked folder.'
+    : folderPending ? 'Start or resume Claude Code or Cursor in the linked folder to confirm it.'
     : linked ? 'Choose a linked device and add a folder for this workspace.'
     : 'Once a device is linked, add a folder for this workspace.';
   const request = useMutation({
