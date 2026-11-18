@@ -10,8 +10,10 @@ export function UndoButton({ item, workspaceId }: { item: Action; workspaceId?: 
   return <Confirm label={plan.label} description={plan.confirm} onConfirm={undo}>{pending ? 'Undoing…' : `Undo: ${plan.label.toLowerCase()}`}</Confirm>;
 }
 
-/** One honest line about undo for the Captured action details. */
+/**
+ * The Undo line in the action details, shown only once something was undone. Everyday actions like a push
+ * aren't labelled with what Reno can't do; the reason is given only if someone tries to undo one.
+ */
 export function useUndoStatus(item: Action, workspaceId?: Id<'workspaces'>) {
-  const { undone, reason } = useUndo(item, workspaceId);
-  return undone ?? reason;
+  return useUndo(item, workspaceId).undone;
 }

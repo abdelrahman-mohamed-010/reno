@@ -18,7 +18,6 @@ export function useUndo(item: Action, workspaceId?: Id<'workspaces'>) {
   });
   return {
     plan: plan?.ok && connected && !item.undone ? plan : undefined,
-    reason: plan && !plan.ok ? plan.reason : undefined,
     undone: item.undone && `Undone by you at ${timeOf(item.undone.at)}${item.undone.note ? `. ${item.undone.note}` : ''}`,
     pending: isPending,
     undo: () => mutate(),
