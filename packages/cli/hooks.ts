@@ -37,6 +37,11 @@ function flag(args: string[], names: string[]) {
   }
 }
 
+/** The title and description of a Linear issue the agent created or updated. */
+function linearIssueText(input: Record<string, unknown>) {
+  return [string(input.title), string(input.description)].filter(Boolean).join('\n\n') || undefined;
+}
+
 /** The title and body of a pull request the agent opened or edited. Like comments, --body-file is never read. */
 function pullRequestText(input: Record<string, unknown>, source: string | undefined) {
   if (source) {
@@ -228,7 +233,7 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
-      : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment, 5000) : undefined,
+      : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
     ...(printedPr && Number.isSafeInteger(printedPr) && { refs: { ...refs, pr: printedPr } }),
     ...comment,
     error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,

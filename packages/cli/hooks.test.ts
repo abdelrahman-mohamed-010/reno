@@ -198,3 +198,14 @@ describe('collector claim sources', () => {
     expect(record).toMatchObject({ content: 'Export totals\n\nUses the list totals (ENG-1387).', refs: { repo: 'acme/web', pr: 58 } });
   });
 });
+
+describe('Linear issue text', () => {
+  it('captures the title and description of a new issue', () => {
+    const record = normalize({
+      hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'mcp__claude_ai_Linear__save_issue', tool_use_id: 'n',
+      tool_input: { team: 'ENG', title: 'Open onboarding to all companies', description: 'Fixed in #314, merged.' },
+      tool_response: { structuredContent: { identifier: 'ENG-1463' } },
+    })!.record;
+    expect(record.content).toBe('Open onboarding to all companies\n\nFixed in #314, merged.');
+  });
+});

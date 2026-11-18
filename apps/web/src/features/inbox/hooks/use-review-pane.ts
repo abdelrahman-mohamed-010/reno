@@ -32,7 +32,7 @@ export function useReviewPane(item?: Action, session?: Session) {
   const slackMessage = item.type === 'message' && item.app === 'slack';
   // An unresolved Slack ID says what it is instead of standing alone.
   const unresolved = item.app === 'slack' && item.destination && slackId.test(item.destination);
-  const place = unresolved ? `Slack channel ${item.destination} (connect Slack to show its name)` : item.destination;
+  const place = unresolved ? `Slack channel ${item.destination}` : item.destination;
   const facts = [
     failed ? { icon: 'bad', label: 'Tool call returned an error' } as const
       : { icon: 'check', label: 'Tool call succeeded' } as const,
@@ -47,6 +47,7 @@ export function useReviewPane(item?: Action, session?: Session) {
     title: slackMessage ? (failed ? 'Attempted Slack post' : 'Post to Slack') : item.title,
     destination: place && (slackMessage || !item.title.includes(place)) ? place : undefined,
     place: place || app,
+    placeDetail: unresolved ? `${place} (connect Slack to show its name)` : place || app,
     content: item.app === 'slack' && item.content ? slackReadable(item.content, item.slackNames?.people) : item.content,
     contentTitle: slackMessage ? (failed ? 'Attempted message' : 'Message as sent') : 'Captured content',
     showSentryCheck: item.app === 'sentry' && item.type === 'issue_resolve' && !failed,
