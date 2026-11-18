@@ -121,6 +121,9 @@ describe('claim checks', () => {
       id: 'post', sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__slack__post_message', result: 'ok',
       content: slackText, destination: '#eng', repo, refs: { channel: 'C111', messageId: '1700000000.111111' },
     } });
+    // Before the AI answers, a new message says it is being checked, never that it was captured before checks were on.
+    const queued = (await t.run((ctx) => ctx.db.query('actions').collect())).find((row) => row.id.endsWith(':post'));
+    expect(queued?.claimNote).toBe('Checking claims…');
     await runJobs();
     expect(fake.calls()).toBe(1);
 
