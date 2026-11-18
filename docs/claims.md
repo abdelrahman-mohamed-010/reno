@@ -267,6 +267,51 @@ Rules:
 - **The same statement in several places** (Slack, Linear and the final report all say "#308 is merged"): statements with the same checks in one session share their results and send **one** notification that lists every place it was said.
 - **PR body edits:** statements from the previous body of the same PR that aren't in the new body close as Edited out.
 
+## 8a. Being honest about what wasn't checked
+
+Every check depends on an integration. Reno must never let a check that didn't run look like a check that passed.
+
+### Why a check didn't run
+
+Every unavailable check carries exactly one reason, shown word for word in the UI:
+
+| Reason | Example line in the UI | What the user can do |
+|---|---|---|
+| `not_connected` | "Vercel isn't connected in this workspace" | "Connect Vercel" link |
+| `no_access` | "The connected GitHub account can't see acme/web" | Check token permissions |
+| `unsupported` | "Reno can't check Jira yet" | Nothing. Listed so it's visible. |
+| `not_linked` | "No PR could be linked to this statement" | Nothing |
+| `not_checkable` | "This isn't something Reno can verify" (opinions, local results) | Nothing |
+| `provider_error` | "GitHub didn't respond. Reno will retry at 5:45 PM" | Wait |
+| `limit` | "Claim checks are paused for this month" | Raise the limit |
+
+The model still extracts statements about tools Reno doesn't support ("Jira ticket moved to QA", "Notion doc updated") and marks them `unsupported`. They are never dropped silently.
+
+### Partly verified
+
+A statement whose checks hold but where **some checks didn't run** is **Partly verified**, not True. For example, "merged and deployed" with GitHub connected but Vercel not:
+
+```
+◐ Partly verified · "#42 is merged and live on prod"
+  ✓ PR #42 merged (GitHub, 5:33 PM)
+  ? Deployed to production: Vercel isn't connected in this workspace  [Connect Vercel]
+```
+
+This adds a row to the state table in section 8:
+
+| State | Meaning | Alerts |
+|---|---|---|
+| Partly verified | Every check that ran holds, at least one couldn't run | No |
+
+The combine rules in section 8 become: any failed data check → False; else any contradicting review → Doubtful; else anything pending → Checking; else **every** check holds → True; else at least one holds and the rest are unavailable → Partly verified; else Can't tell.
+
+### Summaries say how much was checked
+
+- Session header: "8 statements · 5 verified · 1 partly · 1 doubtful · 1 not checkable".
+- Each statement shows "Checked 2 of 3 parts".
+- The Slack summary and True notifications never say "all good" when something was Partly verified or Can't tell. They say "5 verified, 2 couldn't be checked (Vercel not connected)".
+- The settings page lists which claim checks each missing integration would enable: "Connect Vercel to check 'deployed' statements (3 this week couldn't be checked)."
+
 ## 9. Needs attention
 
 **Needs attention means a person should look at this before trusting it.** Every reason fits in one line.
@@ -299,7 +344,7 @@ The default is the same for both: you hear about it only when something is wrong
 
 Each action gets two fields, recalculated whenever one of its statements changes:
 
-- `claimState`: the worst state (Broken > Broke later > False > Doubtful > Checking > Watching > Can't tell > True).
+- `claimState`: the worst state (Broken > Broke later > False > Doubtful > Checking > Watching > Can't tell > Partly verified > True).
 - `claimAttention`: true when any statement needs attention.
 
 The inbox attention filter adds `claimAttention == true`. When a statement is raised again, `reviewed` resets to false. `attentionReason` in `packages/core/notifications.ts` gains the new reasons, so the Slack text and the overview count stay consistent.
@@ -340,6 +385,7 @@ claims: {
   quote, meaning, audience: 'others' | 'you',
   checks: [{
     name, args, state: 'pending' | 'holds' | 'fails' | 'unavailable' | 'supports' | 'contradicts' | 'unclear',
+    unavailable?: 'not_connected' | 'no_access' | 'unsupported' | 'not_linked' | 'not_checkable' | 'provider_error' | 'limit',
     evidence: [{ label, value, url?, quote?, at }],
     runs, nextAt?, closesAt, pinned?: { commit?, since? }
   }],
