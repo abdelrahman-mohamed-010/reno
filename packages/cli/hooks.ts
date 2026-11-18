@@ -218,16 +218,20 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     ? commentDetails(base, real.app, input, response, parsed.data.tool_response, remote?.source) : undefined;
   const outbound = real?.app === 'slack' || real?.app === 'linear';
   const pullRequest = real?.app === 'github' && /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(real.type);
-  // gh prints the new pull request's URL. Take its number only when the URL is in the session's repo.
-  const printedUrl = pullRequest && !refs.pr
-    ? [refs.url ?? '', ...outputUrls(parsed.data.tool_response)].map((url) => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})\/?$/.exec(url))
-      .find((match) => match && (!refs.repo || match[1].toLowerCase() === refs.repo.toLowerCase()))
-    : undefined;
+  // gh prints the new pull request's URL. Its repo and number travel together: the PR may be in another repo
+  // than the working folder (gh pr create --repo, or a cd first), and pairing the folder's repo with the URL's
+  // number would point at a different pull request. Only a single, unambiguous URL is used.
+  const printedUrls = pullRequest && !refs.pr
+    ? [...new Map([refs.url ?? '', ...outputUrls(parsed.data.tool_response)]
+      .map((url) => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})\/?$/.exec(url))
+      .flatMap((match) => match && (!refs.repo || match[1].toLowerCase() === refs.repo.toLowerCase()) ? [[`${match[1].toLowerCase()}#${match[2]}`, match] as const] : [])).values()]
+    : [];
+  const printedUrl = printedUrls.length === 1 ? printedUrls[0] : undefined;
   const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
       : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
-    ...(printedPr && Number.isSafeInteger(printedPr) && { refs: { ...refs, pr: printedPr } }),
+    ...(printedUrl && printedPr && Number.isSafeInteger(printedPr) && { refs: { ...refs, repo: printedUrl[1], pr: printedPr } }),
     ...comment,
     error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });

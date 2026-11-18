@@ -260,3 +260,20 @@ describe('Cursor’s agent', async () => {
     expect(call('one')).toBe(call('one'));
   });
 });
+
+describe('pull request identity', () => {
+  it('keeps the repo and number of the pull request gh printed, even when it is not the working folder’s repo', () => {
+    const record = captureShell('Bash', 'gh pr create --repo Generation-Marketing/dialer --title "Onboarding switch" --body "F-1463"', {
+      stdout: 'https://github.com/Generation-Marketing/dialer/pull/2170\n',
+    });
+    expect(record.refs).toMatchObject({ repo: 'Generation-Marketing/dialer', pr: 2170 });
+    expect(classify(record)).toMatchObject({ type: 'pr_open', destination: 'PR #2170' });
+  });
+
+  it('records no number when the output shows two different pull requests', () => {
+    const record = captureShell('Bash', 'gh pr create --title T --body B', {
+      stdout: 'https://github.com/acme/web/pull/1\nhttps://github.com/acme/api/pull/2\n',
+    });
+    expect(record.refs.pr).toBeUndefined();
+  });
+});

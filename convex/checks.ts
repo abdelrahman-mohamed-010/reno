@@ -219,6 +219,10 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
     case 'pr.review_requested':
     case 'pr.approved_by': {
       const person = check.args.person ?? '';
+      // A Slack mention reaches Reno as an ID like U0BK69NNNV6, which says nothing about the GitHub account.
+      if (/^[UW][A-Z0-9]{7,}$/.test(person)) {
+        return unavailable('not_linked', 'The message mentions a Slack user, and Reno can’t tell which GitHub reviewer that is.');
+      }
       const requested = list(item.requested_reviewers).flatMap((user) => text(user.login) ?? []);
       const latest = await reviews(token, repo, pr);
       const candidates = await people(token, [...requested, ...latest.keys()]);
