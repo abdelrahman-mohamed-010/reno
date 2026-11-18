@@ -1,6 +1,6 @@
 import { useAction } from 'convex/react';
 import { useMutation } from '@tanstack/react-query';
-import { agentName, commentLocation, commentOperation, sentryIssueId, sentryIssueLocation, type Action } from '@reno/core';
+import { commentLocation, commentOperation, sentryIssueId, sentryIssueLocation, type Action } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { activityTime, dateOf, timeOf } from '@/lib/format';
@@ -24,7 +24,8 @@ export function useCommentSource(item: Action, workspaceId?: Id<'workspaces'>) {
   const heading = item.result === 'error' ? 'Attempted comment'
     : operation === 'draft' ? 'Draft comment'
     : !captured && source ? `Current comment on ${app}` : 'Captured comment';
-  const author = item.refs.author ?? source?.author ?? (captured !== undefined ? `Captured by ${agentName(item)}` : app);
+  // Sent as the account the agent used. When that wasn't captured, it was the connected person: "You".
+  const author = item.refs.author ?? source?.author ?? 'You';
   const placeholder = operation === 'delete' && item.result === 'ok'
     ? 'The tool reported a comment deletion.' : 'Comment text was unavailable in the captured output.';
   return {

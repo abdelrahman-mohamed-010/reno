@@ -436,6 +436,10 @@ a.sessionTag:hover {
   @apply items-center;
   @apply gap-(--space-3);
 }
+.messageVia {
+  @apply text-ink-3;
+  @apply text-[length:var(--text-sm)];
+}
 .messageAuthor time {
   @apply text-ink-3;
   @apply [font:var(--text-xs)/1_var(--mono)];
