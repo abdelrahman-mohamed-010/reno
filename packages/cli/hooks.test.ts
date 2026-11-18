@@ -161,18 +161,8 @@ describe('clear titles', () => {
 });
 
 describe('collector claim sources', () => {
-  it('sends the final message of a turn as a report, and nothing for an empty one', () => {
-    const report = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Merged #42 and CI is green.' }, 5)?.record;
-    expect(report).toMatchObject({ kind: 'report', sessionId: 's', at: 5, content: 'Merged #42 and CI is green.' });
-    const again = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Opened #43.' }, 6)?.record;
-    expect(again?.id).not.toBe(report?.id);
-    expect(normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: '  ' })).toBeNull();
-    expect(normalize({ hook_event_name: 'Stop', session_id: 's' })).toBeNull();
-  });
-
-  it('redacts secrets in the final message', () => {
-    const report = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Done. Token ghp_abcdefghijklmnopqrstuvwxyz123456 is set.' })?.record;
-    expect(report?.content).toBe('Done. Token [redacted] is set.');
+  it('ignores the agent’s final message to the user: only what it sends to people is checked', () => {
+    expect(normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Merged #42 and CI is green.' })).toBeNull();
   });
 
   it('captures a pull request title and heredoc body, and the number GitHub prints', () => {

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from 'convex/react';
-import { claimMode, type ClaimAudience } from '@reno/core';
+import { claimMode } from '@reno/core';
 import { api } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import type { WorkspacePageProps } from '@/lib/workspace';
@@ -15,12 +15,12 @@ export function useClaimRules({ snapshot, workspaceId, toast }: WorkspacePagePro
     available: config?.claimChecks ?? false,
     enabled: Boolean(settings.claimChecks),
     urgent: settings.urgentDuringQuiet !== false,
-    mode: (audience: ClaimAudience) => settings.claimChecks ? claimMode(settings, audience) : settings.claimRules?.[audience] ?? 'record',
-    setEnabled: (claimChecks: boolean) => save({ claimChecks }, claimChecks ? 'AI claim checks on' : 'AI claim checks off'),
+    mode: claimMode({ ...settings, claimChecks: true }),
+    setEnabled: (claimChecks: boolean) => save({ claimChecks }, claimChecks ? 'Claim checks on' : 'Claim checks off'),
     setUrgent: (urgentDuringQuiet: boolean) => save({ urgentDuringQuiet }, 'Urgent alerts saved'),
-    setMode: (audience: ClaimAudience, mode: string) => {
+    setMode: (mode: string) => {
       if (mode === 'skip' || mode === 'record' || mode === 'attention') {
-        void updateRule({ workspaceId, audience, mode }).catch((error) => toast(readableError(error)));
+        void updateRule({ workspaceId, mode }).catch((error) => toast(readableError(error)));
       }
     },
   };

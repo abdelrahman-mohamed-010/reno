@@ -306,11 +306,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     expect(relink).not.toBe(setup);
     await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', relink])).resolves.toContain('existing machine link is active');
     const repaired = JSON.parse(readFileSync(settingsFile, 'utf8')).hooks;
-    // Reno's own Stop hook sends final reports for claim checks. Other Stop hooks are kept as they were.
-    expect(repaired.Stop).toHaveLength(2);
-    expect(repaired.Stop[0]).toEqual({ hooks: [{ type: 'command', command: 'unrelated stop hook' }] });
-    expect(repaired.Stop[1].hooks).toHaveLength(1);
-    expect(repaired.Stop[1].hooks[0].command).toContain(installed);
+    expect(repaired.Stop).toEqual([{ hooks: [{ type: 'command', command: 'unrelated stop hook' }] }]);
     const hook = repaired.SessionStart[0].hooks[0];
     expect(hook.shell).toBe('powershell');
     expect(hook.command).toContain(installed);

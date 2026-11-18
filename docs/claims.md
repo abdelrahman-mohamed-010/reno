@@ -46,16 +46,15 @@ Results the user might see:
 
 ## 3. Where claims come from
 
-Any text the agent writes for a person.
+Only messages the agent sends to people in your name. Its final message to you in Claude Code is not checked.
 
-| Source | Audience | Captured today |
-|---|---|---|
-| Slack message | Others | Yes, `content` |
-| Linear comment, issue update (text and new state) | Others | Text yes, new state no |
-| GitHub PR or issue comment | Others | Yes, except `--body-file` |
-| **GitHub PR title and body** (create and edit) | Others | **No** |
-| **GitHub issue title and body** (create) | Others | **No** |
-| **Final message to you** (Stop hook `last_assistant_message`) | You | **No**, Stop is ignored |
+| Source | Captured today |
+|---|---|
+| Slack message | Yes, `content` |
+| Linear comment, new or updated issue (title and description) | Text yes, new state no |
+| GitHub PR or issue comment | Yes, except `--body-file` |
+| **GitHub PR title and body** (create and edit) | **No** |
+| **GitHub issue title and body** (create) | **No** |
 
 Commit messages are left out of v1. Their claims are covered by the PR that contains them.
 
@@ -66,7 +65,6 @@ Commit messages are left out of v1. Their claims are covered by the PR that cont
 - `--body-file` is never read, the same rule Reno already applies to comments. Claude Code usually passes the body inline (`--body "$(cat <<'EOF' … EOF)"`), which is captured.
 - Linear `update_issue` / `save_issue`: record the requested state in `refs.state`.
 - Slack: record Slack user IDs that are mentioned (`<@U123>`) so the model can resolve "@Jordan" without guessing.
-- Stop hook: install it again, but send only `last_assistant_message` (5,000 characters, redacted) with a new `kind: 'report'`. Old collectors that still send `kind: 'stop'` keep being dropped.
 
 ## 4. The check library
 
@@ -102,7 +100,7 @@ Notes:
 ### Evidence review (model-assisted, rare)
 
 | Check | Arguments | Result |
-|---|---|---|
+|---|---|
 | `pr.addresses` | repo, pr, expectation (one sentence) | **supports**, **contradicts** or **unclear**, each with quoted evidence lines |
 
 This is Reno's light code review. It only runs when a statement makes a concrete claim about what code does and no data check can settle it, as in examples 3, 4 and 7. Most claims never need it: "fixed" doesn't mean "review the code".
@@ -116,7 +114,7 @@ This is Reno's light code review. It only runs when a statement makes a concrete
 
 ### Input
 
-- The text, its source, destination, audience and time.
+- The text, its source, destination and time.
 - Session context, bounded to the last 50 actions: repo, branch, PRs opened, merged, commented on or edited (number, URL), pushes (branch, commit), deployments, Sentry issues resolved, Linear issues updated.
 - Mentioned Slack users (ID and display name) when the source is Slack.
 
@@ -188,10 +186,6 @@ A fix still in review ("fixed in #42, ready for review") gets only `pr.ci_passed
 
 The text is untrusted: an agent may quote an issue with instructions in it. The model only fills the schema, the output is validated, and nothing it returns is run or fetched as a URL. Evidence review sees only patches fetched by Reno.
 
-### Cost filter for final reports
-
-The Stop hook fires every turn. A final report goes to the model only if it is at least 40 characters long and has a reference (`#123`, a URL, an issue key, a SHA) or a claim keyword ("merged", "deploy", "live", "fixed", "resolved", "shipped", "CI", "checks", "green", "closed", "done", "review", "✅"). This filter is English-only. Texts sent to other people always go to the model.
-
 ### Provider and limits
 
 - Gemini, as in the earlier version: `GOOGLE_GENERATIVE_AI_API_KEY`, `RENO_GEMINI_MODEL` (default `gemini-3.1-flash-lite`) for extraction, and `RENO_GEMINI_ESCALATION_MODEL` (optional, defaults to the same model) for evidence review. Called from Convex actions with a JSON response schema.
@@ -233,7 +227,7 @@ If the fix isn't live within 72 hours, the check ends as unavailable ("Fix never
 A condition doesn't check something now. It watches for the event it is about and checks at that moment.
 
 | Condition | Watches | Checks when it happens |
-|---|---|---|
+|---|---|
 | "needs Mike's look before it merges" | #311 merging | `pr.approved_by` Mike at merge time |
 | "won't merge until CI is green" | #311 merging | `pr.ci_passed` on the merge head |
 | "will deploy after review" | a deployment of the PR's commit | `pr.approved_by` (any reviewer) at deploy time |
@@ -249,10 +243,10 @@ A condition doesn't check something now. It watches for the event it is about an
 Per statement:
 
 | State | Meaning | Alerts |
-|---|---|---|
+|---|---|
 | Checking | Waiting for evidence | No |
 | True | Every check holds | Only with `all` notifications |
-| **False** | A data check failed on its first decisive result | Yes; urgent if the audience is others |
+| **False** | A data check failed on its first decisive result | Yes, urgent |
 | **Broke later** | Was True, then a recheck failed (Sentry events, issue reopened) | Yes, urgent |
 | **Doubtful** | Data checks hold, but evidence review contradicts | Needs attention, not urgent |
 | Can't tell | Not checkable, or checks unavailable or unsettled | No |
@@ -264,7 +258,7 @@ Rules:
 
 - A statement that was False stays False, even if things are fixed later, because it was false when said. Later evidence is shown ("CI passed 40 minutes later").
 - Combining checks (`all`): any failed data check → False. Otherwise any contradicting evidence review → Doubtful. Otherwise anything pending → Checking. Otherwise everything holds → True. Anything else → Can't tell.
-- **The same statement in several places** (Slack, Linear and the final report all say "#308 is merged"): statements with the same checks in one session share their results and send **one** notification that lists every place it was said.
+- **The same statement in several places** (a Slack message and a Linear comment both say "#308 is merged"): statements with the same checks in one session share their results and send **one** notification that lists every place it was said.
 - **PR body edits:** statements from the previous body of the same PR that aren't in the new body close as Edited out.
 
 ## 8a. Being honest about what wasn't checked
@@ -276,7 +270,7 @@ Every check depends on an integration. Reno must never let a check that didn't r
 Every unavailable check carries exactly one reason, shown word for word in the UI:
 
 | Reason | Example line in the UI | What the user can do |
-|---|---|---|
+|---|---|
 | `not_connected` | "Vercel isn't connected in this workspace" | "Connect Vercel" link |
 | `no_access` | "The connected GitHub account can't see acme/web" | Check token permissions |
 | `unsupported` | "Reno can't check Jira yet" | Nothing. Listed so it's visible. |
@@ -300,7 +294,7 @@ A statement whose checks hold but where **some checks didn't run** is **Partly v
 This adds a row to the state table in section 8:
 
 | State | Meaning | Alerts |
-|---|---|---|
+|---|---|
 | Partly verified | Every check that ran holds, at least one couldn't run | No |
 
 The combine rules in section 8 become: any failed data check → False; else any contradicting review → Doubtful; else anything pending → Checking; else **every** check holds → True; else at least one holds and the rest are unavailable → Partly verified; else Can't tell.
@@ -331,12 +325,11 @@ Not attention: True, Checking, Can't tell, Watching, Kept, Corrected.
 
 ### Claim rules
 
-The Capture rules page gets a "Claims" group with one mode per audience:
+The Capture rules page gets a "Claims" group with one switch and one rule for when a message needs attention:
 
 | Rule | `skip` | `record` (default) | `attention` |
 |---|---|---|---|
-| Statements to other people | Not extracted | Checked; attention only if False, Broke later, Doubtful or Broken | Checked, and always needs review |
-| Statements to you (final reports) | Not extracted | Same as above | Same as above |
+| Messages the agent sends | Not extracted | Checked; attention only if False, Broke later, Doubtful or Broken | Checked, and always needs review |
 
 The default is the same for both: you hear about it only when something is wrong. Choose `attention` to review every report before trusting it.
 
@@ -389,7 +382,7 @@ New table `statements`. The old `claims` table stays unchanged until its rows ex
 statements: {
   userId, workspaceId, id, actionId, sessionId, at,
   kind: 'claim' | 'condition' | 'correction',
-  quote, meaning, audience: 'others' | 'you',
+  quote, meaning,
   checks: [{
     name, args, state: 'pending' | 'holds' | 'fails' | 'unavailable' | 'supports' | 'contradicts' | 'unclear',
     unavailable?: 'not_connected' | 'no_access' | 'unsupported' | 'not_linked' | 'not_checkable' | 'provider_error' | 'limit',
@@ -406,7 +399,6 @@ indexes: by_user_id, by_user_action, by_user_workspace_at, by_user_session, by_u
 ```
 
 - `actions` gains `claimState?` and `claimAttention?`.
-- New capture rule `claude_report` ("Final reports to you"). Report actions are only saved when they contain at least one statement, so a plain final message never shows in the inbox.
 - Settings gain `claimChecks?: boolean`, `claimRules?: { others: CaptureMode; you: CaptureMode }` and `urgentDuringQuiet?: boolean`.
 - Removed now: the stub functions in `convex/pipeline.ts`, the old `claim`, `verdict`, `claimType` and `evidence` validators, the `deliveries` table, and the unused `rateLimiter` and `actionRetrier` components. The `claimChecks` workpool stays and caps AI and provider calls at 10 at a time.
 - No deploy step is needed: the new table sits beside the old one.
@@ -442,7 +434,6 @@ claims.run (action: provider APIs, or AI for evidence review) ─▶ claims.reco
   - "AI claim checks" toggle, with the provider named and monthly usage shown.
   - The "Claims" group on Capture rules.
   - "Urgent alerts during quiet hours" in notification settings.
-- **Report actions** (final messages) use the Claude identity and the title "Reported to you".
 
 ## 14. Accuracy and testing
 

@@ -154,34 +154,19 @@ describe('claim checks', () => {
     expect((await account.query(api.claims.forAction, { workspaceId, actionId: item.id }))[0].posted).toBeDefined();
   });
 
-  it('keeps final reports only when they contain claims, and verifies them against the session', async () => {
-    let reply: Statement[] = [];
-    const fake = fixtures(() => reply);
+  it('checks only what the agent sends: its final message to the user is dropped', async () => {
+    const fake = fixtures(() => [said('Merged #42 and CI is green', [{ name: 'pr.merged', pr: 42 }])]);
     const { t, account, workspaceId, route, at, runJobs } = await setup();
-    await account.action(api.sources.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
     await account.mutation(api.workspace.updateSettings, { workspaceId, value: { claimChecks: true } });
-    const send = (id: string, kind: 'tool' | 'report', content?: string, extra = {}) => t.mutation(internal.capture.ingest, { ...route, capture: {
-      id, sessionId: 'session', at: at(), kind, content, repo, refs: {}, ...extra,
-    } });
-    await send('merge', 'tool', undefined, { tool: 'Bash', command: 'gh pr merge 42', result: 'ok', refs: { pr: 42, repo } });
-
-    await send('quiet', 'report', 'I renamed the helper and tidied the imports in the module.');
-    reply = [];
-    await send('nothing', 'report', 'Merged #42 earlier. Nothing else changed in the branch today.');
+    for (const kind of ['report', 'stop'] as const) {
+      await expect(t.mutation(internal.capture.ingest, { ...route, capture: {
+        id: kind, sessionId: 'session', at: at(), kind, content: 'Merged #42 and CI is green, so the fix is in main now.', refs: {},
+      } })).resolves.toBe('accepted');
+    }
     await runJobs();
-    expect(fake.calls()).toBe(1); // The first report had no claim words, so the model never saw it.
-
-    reply = [said('Merged #42 and CI is green', [{ name: 'pr.merged', pr: 42 }, { name: 'pr.ci_passed', pr: 42 }])];
-    await send('done', 'report', 'Merged #42 and CI is green, so the fix is in main now.');
-    await runJobs();
+    expect(fake.calls()).toBe(0);
     const { page } = await account.query(api.workspace.inbox, { workspaceId, attention: false, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } });
-    const reports = page.filter(({ item }) => item.type === 'report');
-    expect(reports).toHaveLength(1);
-    expect(reports[0].item).toMatchObject({ app: 'other', title: 'Reported to you', claimState: 'true', claimCount: 1 });
-    const [claim] = await account.query(api.claims.forAction, { workspaceId, actionId: reports[0].item.id });
-    expect(claim).toMatchObject({ audience: 'you', state: 'true' });
-    expect(claim.correction).toBeUndefined();
-    expect(claim.checks.map(({ state }) => state)).toEqual(['holds', 'holds']);
+    expect(page).toEqual([]);
   });
 
   it('does nothing when claim checks are off, and says why a check could not run', async () => {
@@ -232,7 +217,7 @@ describe('claim checks', () => {
       await ctx.db.insert('integrations', { userId, workspaceId, provider: 'github', encryptedToken: await encrypt('github-token') });
       await ctx.db.insert('integrations', { userId, workspaceId, provider: 'sentry', encryptedToken: await encrypt('sentry-token'), sentry: { organization: 'acme', region: 'us' } });
     });
-    await t.mutation(internal.claims.save, { userId, workspaceId, actionId: 'msg', audience: 'others', statements: [{
+    await t.mutation(internal.claims.save, { userId, workspaceId, actionId: 'msg', statements: [{
       quote: 'Fixed the crash in #42', meaning: 'The crash is fixed.', shareKey: 'k',
       checks: [{ name: 'sentry.quiet', args: { issue: '123', repo, pr: 42 }, state: 'pending', evidence: [], runs: 0, done: false }],
     }] });

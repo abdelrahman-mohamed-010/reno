@@ -56,7 +56,8 @@ export const claimCheck = v.object({
 });
 export const claimFields = {
   id: v.string(), actionId: v.string(), sessionId: v.string(), at: v.number(),
-  audience: v.union(v.literal('others'), v.literal('you')), quote: v.string(), meaning: v.string(),
+  // audience: only set by a short-lived build that also checked the agent's final message. Not written any more.
+  audience: v.optional(v.union(v.literal('others'), v.literal('you'))), quote: v.string(), meaning: v.string(),
   checks: v.array(claimCheck), state: claimState, verified: v.optional(v.boolean()), shareKey: v.string(),
   history: v.array(v.object({ at: v.number(), state: claimState })),
   generation: v.number(), job: v.optional(v.id('_scheduled_functions')), closedAt: v.optional(v.number()),
@@ -68,6 +69,8 @@ export const settings = v.object({
   captureRules: v.optional(v.record(v.string(), v.union(v.boolean(), captureMode))),
   slackChannel: v.optional(slackChannel), activityNotifications: v.optional(activityNotifications),
   claimChecks: v.optional(v.boolean()), urgentDuringQuiet: v.optional(v.boolean()),
+  claimRule: v.optional(captureMode),
+  // Retained for settings saved by a short-lived build with one rule per audience. claimMode reads `others` as a fallback.
   claimRules: v.optional(v.object({ others: v.optional(captureMode), you: v.optional(captureMode) })),
   // Retained for settings documents written before capture rules replaced Slack rules.
   alerts: v.optional(v.boolean()), notificationRules: v.optional(v.record(v.string(), v.boolean())),

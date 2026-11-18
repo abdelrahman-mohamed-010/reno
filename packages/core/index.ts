@@ -46,7 +46,7 @@ export type Settings = {
   summaries: boolean; quietStart: string; quietEnd: string;
   timeZone?: string; slackUser: string; slackRecipientName?: string; captureRules?: CaptureRules;
   slackChannel?: SlackChannel; activityNotifications?: ActivityNotifications;
-  claimChecks?: boolean; urgentDuringQuiet?: boolean; claimRules?: ClaimRules;
+  claimChecks?: boolean; urgentDuringQuiet?: boolean; claimRule?: CaptureMode; claimRules?: ClaimRules;
   overrides: { pattern: string; mode: 'show' | 'hide' }[];
 };
 export const defaultSettings: Settings = {

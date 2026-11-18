@@ -1,6 +1,6 @@
 import type { Action, Settings } from './index';
 import type { CaptureMode } from './capture-rules';
-import type { ClaimAudience } from './claims';
+
 
 export type ActivityNotifications = 'off' | 'attention' | 'all';
 export type SlackChannel = { id: string; name: string; private: boolean };
@@ -27,10 +27,10 @@ export function slackActivityDestination(settings: Settings, item: Action) {
       (settings.activityNotifications === 'attention' && attentionReason(item))) return slackDestination(settings);
 }
 
-/** Claim checks need the workspace switch on and a rule that isn't skip for the audience. */
-export function claimMode(settings: Settings, audience: ClaimAudience): CaptureMode {
+/** Claim checks need the workspace switch on. The rule decides whether a false claim or every claim needs review. */
+export function claimMode(settings: Settings): CaptureMode {
   if (!settings.claimChecks) return 'skip';
-  return settings.claimRules?.[audience] ?? 'record';
+  return settings.claimRule ?? settings.claimRules?.others ?? 'record';
 }
 
 const slackPerson = /<@([UW][A-Z0-9]{7,})(?:\|([^>]{1,80}))?>/g;

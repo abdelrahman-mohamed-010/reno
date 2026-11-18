@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyResult, combine, correction, groundStatements, reportWorthChecking, shareSignature, textReferences, worstClaimState,
+  applyResult, claimSource, combine, correction, groundStatements, shareSignature, textReferences, worstClaimState,
   type ClaimCheck, type ClaimContext,
 } from './claims';
 
@@ -167,11 +167,20 @@ describe('statement state', () => {
   });
 });
 
-describe('final report filter', () => {
+describe('claim sources', () => {
   it.each([
-    ['Merged #42 and CI is green on the branch.', true],
-    ['Done. The PR is up at https://github.com/a/b/pull/3 for review.', true],
-    ['I renamed the helper and updated the comments in the file.', false],
-    ['Done.', false],
-  ])('%s → %s', (text, expected) => expect(reportWorthChecking(text)).toBe(expected));
+    [{ app: 'slack', type: 'message' }, 'Slack message'],
+    [{ app: 'linear', type: 'issue_create' }, 'New Linear issue'],
+    [{ app: 'github', type: 'pr_open' }, 'Pull request description'],
+    [{ app: 'github', type: 'comment' }, 'GitHub comment'],
+  ])('checks what the agent sends: %j', (item, source) => {
+    expect(claimSource({ ...item, result: 'ok', content: 'Merged #42 and CI is green.' })).toEqual({ source });
+  });
+  it.each([
+    { app: 'other', type: 'report' }, { app: 'github', type: 'push' }, { app: 'github', type: 'comment_delete' },
+  ])('ignores anything else: %j', (item) => expect(claimSource({ ...item, result: 'ok', content: 'Merged #42 and CI is green.' })).toBeUndefined());
+  it('ignores failed or empty messages', () => {
+    expect(claimSource({ app: 'slack', type: 'message', result: 'error', content: 'Merged #42 and CI is green.' })).toBeUndefined();
+    expect(claimSource({ app: 'slack', type: 'message', result: 'ok', content: 'ok' })).toBeUndefined();
+  });
 });

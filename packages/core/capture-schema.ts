@@ -13,6 +13,7 @@ export const refsSchema = z.object({
 export type Refs = z.infer<typeof refsSchema>;
 export const captureSchema = z.object({
   id: z.string().min(1).max(180), sessionId: z.string().min(1).max(180),
+  // 'report' came from a short-lived collector build. It is accepted and dropped, like 'stop'.
   kind: z.enum(['start', 'tool', 'stop', 'report', 'end']), at: z.number().int().positive(),
   tool: z.string().max(180).optional(), command: z.string().max(250).optional(),
   repo: z.string().max(160).optional(), branch: z.string().max(160).optional(), folder: z.string().max(120).optional(),
