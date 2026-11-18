@@ -27,6 +27,9 @@ async function workspaceSettings(ctx: QueryCtx | MutationCtx, userId: string, wo
 export async function queueClaims(ctx: MutationCtx, settings: Settings, job: { userId: string; workspaceId?: Id<'workspaces'>; actionId: string;
   item: { app: string; type: string; result: 'ok' | 'error'; content?: string } }) {
   if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return;
+  // Marked right away, so a new item says it is being checked instead of looking unchecked until the AI answers.
+  const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', job.userId).eq('id', job.actionId)).unique();
+  if (item) await ctx.db.patch(item._id, { claimNote: claimNotes.checking });
   await ctx.scheduler.runAfter(0, internal.claims.extract, { userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, attempt: 0 });
 }
 
@@ -108,6 +111,14 @@ export const recordAiUsage = internalMutation({
   },
 });
 
+export const clearChecking = internalMutation({
+  args: { ...scope, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (item && item.workspaceId === workspaceId && item.claimNote === claimNotes.checking) await ctx.db.patch(item._id, { claimNote: undefined });
+  },
+});
+
 export const noteAction = internalMutation({
   args: { ...scope, actionId: v.string(), note: v.optional(v.string()) },
   handler: async (ctx, { userId, workspaceId, actionId, note }) => {
@@ -121,7 +132,8 @@ export const extract = internalAction({
   handler: async (ctx, args): Promise<void> => {
     const { userId, workspaceId, actionId, attempt } = args;
     const input = await ctx.runQuery(internal.claims.extractionInput, { userId, workspaceId, actionId });
-    if (!input) return;
+    // Nothing to do (checks turned off meanwhile, or already checked): don't leave it saying “Checking…”.
+    if (!input) { await ctx.runMutation(internal.claims.clearChecking, { userId, workspaceId, actionId }); return; }
     const note = (text?: string) => ctx.runMutation(internal.claims.noteAction, { userId, workspaceId, actionId, note: text });
     if (!await ctx.runMutation(internal.claims.reserveAi, { userId })) {
       await note('Claim checks are paused for this month.');
