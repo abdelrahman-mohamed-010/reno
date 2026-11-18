@@ -2,30 +2,31 @@ import { Link } from 'react-router';
 import {
   ActivitySection, ActivitySourceLink, Button, Chip, Disclosure, DisclosureContent, DisclosureTrigger, FormError, Icon,
 } from '@reno/ui';
-import { checkLabel, unavailableText, type Action } from '@reno/core';
+import { checkLabel, claimAlarm, unavailableText, type Action } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { dateOf, timeOf } from '@/lib/format';
 import { useClaims } from '../hooks/use-claims';
-import { checkIcon, checkStateLabel, claimIcon, claimLabel, claimTone } from '../lib/claims';
+import { checkIcon, checkStateLabel, claimLabel, claimTone, type ActionClaims } from '../lib/claims';
 
-type Claims = NonNullable<ReturnType<typeof useClaims>['claims']>;
-type Claim = Claims[number];
+type Claim = ActionClaims[number];
 type ClaimsState = ReturnType<typeof useClaims>;
 
 const checkedAt = (at: number) => `${dateOf(at)}, ${timeOf(at)}`;
 
 function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
-  return <div className="grid gap-3 border-t border-line px-3 py-3 text-sm">
-    <p className="text-ink-2">{claim.meaning}</p>
+  return <div className="grid gap-3 border-t border-line-2 px-3 py-3 text-sm">
+    {claim.checks.length === 0 && <p className="text-ink-2">{claim.meaning}</p>}
     <ul className="grid gap-2" aria-label="Evidence">
       {claim.checks.map((check, index) => {
         const detail = check.state === 'unavailable' ? unavailableText(check) : check.note;
         const latest = check.evidence.at(-1);
         return <li key={index} className="flex items-start gap-2">
           <span className="mt-0.5 shrink-0" aria-hidden><Icon name={checkIcon[check.state]} size={14}/></span>
-          <div className="grid min-w-0 gap-0.5">
-            <span><span className="sr-only">{checkStateLabel[check.state]}: </span>{checkLabel(check)}</span>
-            {latest && <span className="text-ink-3">{latest.value} · checked {checkedAt(latest.at)}</span>}
+          <div className="grid min-w-0 gap-0.5 wrap-anywhere">
+            {!latest && <span className="font-medium"><span className="sr-only">{checkStateLabel[check.state]}: </span>{checkLabel(check)}</span>}
+            {latest && <><strong className="text-[length:var(--text-xl)] font-semibold">{latest.value}</strong>
+              <span className="text-ink-3">{latest.label} · checked {checkedAt(latest.at)}</span>
+              <span className={claim.checks.length > 1 ? 'text-ink-2' : 'sr-only'}>{checkStateLabel[check.state]} · {checkLabel(check)}</span></>}
             {detail && detail !== latest?.value && <span className="text-ink-3">{detail}</span>}
             {check.unavailable === 'not_connected' && <Link className="text-brand underline" to={state.connectHref}>Connect it in Integrations</Link>}
           </div>
@@ -35,9 +36,8 @@ function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
       {!claim.checks.length && <li className="text-ink-3">Reno read this, but it isn’t something Reno can verify.</li>}
     </ul>
     {!claim.closed && <p className="text-ink-3">Reno is still checking. This updates on its own.</p>}
-    {claim.correction && <div className="grid gap-2 rounded-(--radius-frame) bg-panel-2 p-3">
-      <span className="text-ink-3">Suggested correction</span>
-      <p>{claim.correction}</p>
+    {claim.correction && <div className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-card) bg-panel-2 p-3">
+      <div className="grid min-w-0 gap-0.5"><strong className="text-ink-2">Suggested correction</strong><p className="wrap-anywhere">{claim.correction}</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => state.copy(claim.id, claim.correction!)}>
           <Icon name="copy" size={13}/>{state.copied === claim.id ? 'Copied' : 'Copy'}
@@ -53,12 +53,12 @@ function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
   </div>;
 }
 
-function ClaimRow({ claim, state }: { claim: Claim; state: ClaimsState }) {
-  return <Disclosure className="rounded-(--radius-frame) border border-line bg-panel">
+function ClaimRow({ claim, state, defaultOpen }: { claim: Claim; state: ClaimsState; defaultOpen: boolean }) {
+  return <Disclosure defaultOpen={defaultOpen} className="border-b border-line-2 last:border-b-0">
     <DisclosureTrigger asChild>
-      <Button variant="ghost" className="group h-auto w-full items-start justify-start gap-2 whitespace-normal px-3 py-2 text-left font-normal">
-        <Chip tone={claimTone[claim.state]} icon={claimIcon[claim.state]}>{claimLabel(claim.state)}</Chip>
-        <span className="min-w-0 flex-1 break-words">“{claim.quote}”</span>
+      <Button variant="ghost" className="group grid h-auto w-full grid-cols-[max-content_minmax(0,1fr)_14px] items-start justify-start gap-2 whitespace-normal px-3 py-2 text-left font-normal">
+        <Chip tone={claimTone[claim.state]}>{claimLabel(claim.state)}</Chip>
+        <span className="min-w-0 break-words font-medium text-ink">“{claim.quote}”</span>
         <span className="mt-0.5 shrink-0 text-ink-3 transition-transform group-data-[state=open]:rotate-180" aria-hidden><Icon name="down" size={14}/></span>
         <span className="sr-only">Show evidence</span>
       </Button>
@@ -67,18 +67,21 @@ function ClaimRow({ claim, state }: { claim: Claim; state: ClaimsState }) {
   </Disclosure>;
 }
 
-export function ClaimsSection({ item, workspaceId }: { item: Action; workspaceId?: Id<'workspaces'> }) {
-  const state = useClaims(item, workspaceId);
+export function ClaimsSection({ item, workspaceId, claims }: { item: Action; workspaceId?: Id<'workspaces'>; claims?: ActionClaims }) {
+  const state = useClaims(item, claims, workspaceId);
   if (!state.visible) return null;
-  return <ActivitySection title="Claims" detail={state.summary}>
+  const firstDisputed = state.claims?.find((claim) => claimAlarm(claim.state))?.id;
+  return <ActivitySection title="Claim checks" detail={state.summary}>
     {state.status === 'none' && <div className="flex flex-wrap items-center gap-2">
-      <Chip tone="mute" icon="check">No claims</Chip>
+      <Chip tone="mute">No claims</Chip>
       <span className="text-ink-3">Nothing in this message states a fact Reno can check, such as a merge, CI result or issue status.</span>
     </div>}
-    {state.status === 'checking' && <Chip tone="mute" icon="clock">Checking claims…</Chip>}
+    {state.status === 'checking' && <Chip tone="mute">Checking claims…</Chip>}
     {state.status === 'failed' && <p className="text-ink-3">{state.note}</p>}
     {state.loading && <p className="text-ink-3">Loading claims…</p>}
-    {state.claims && <div className="grid gap-2">{state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state}/>)}</div>}
+    {!!state.claims?.length && <div className="overflow-hidden rounded-(--radius-card) border border-line">
+      {state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state} defaultOpen={claim.id === firstDisputed}/>)}
+    </div>}
     {state.offer && <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button size="sm" onClick={state.check}><Icon name="refresh" size={13}/>{state.offer.label}</Button>
       <span className="text-ink-3">{state.offer.why}</span>

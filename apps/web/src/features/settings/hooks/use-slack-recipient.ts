@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAction } from 'convex/react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import type { SlackDestination } from '@reno/core';
@@ -18,6 +18,7 @@ export function useSlackRecipient({ workspaceId, destination, toast, onClose }: 
   const selectChannel = useAction(api.sources.selectSlackChannel);
   const [kind, setKind] = useState<Kind>(destination?.kind ?? 'dm');
   const [filter, setFilter] = useState('');
+  const filterInput = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Option>();
   const directory = useInfiniteQuery({
     queryKey: ['slack-directory', workspaceId ?? 'personal', kind],
@@ -61,7 +62,8 @@ export function useSlackRecipient({ workspaceId, destination, toast, onClose }: 
     save.reset();
   }
   return {
-    kind, changeKind, directory, filter, setFilter, selected, setSelected,
+    kind, changeKind, directory, filter, setFilter, filterInput, selected, setSelected,
+    clearFilter: () => { setFilter(''); filterInput.current?.focus(); },
     me: pages?.find((page) => page.me)?.me,
     visible: options.filter(({ name, detail }) => `${name} ${detail ?? ''}`.toLocaleLowerCase().includes(search)),
     error: error ? readableError(error) : undefined,

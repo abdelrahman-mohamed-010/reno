@@ -7,6 +7,10 @@ export type SlackChannel = { id: string; name: string; private: boolean };
 export type SlackChannelPage = { channels: SlackChannel[]; nextCursor: string };
 export type SlackDestination = { kind: 'dm' | 'channel'; id: string };
 
+export function quietHoursActive({ quietStart, quietEnd, quietHoursEnabled }: Pick<Settings, 'quietStart' | 'quietEnd' | 'quietHoursEnabled'>) {
+  return quietHoursEnabled !== false && Boolean(quietStart && quietEnd && quietStart !== quietEnd);
+}
+
 export function slackDestination(settings: Settings): SlackDestination | undefined {
   if (settings.slackChannel) return { kind: 'channel', id: settings.slackChannel.id };
   if (settings.slackUser) return { kind: 'dm', id: settings.slackUser };

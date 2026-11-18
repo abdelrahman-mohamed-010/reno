@@ -1,11 +1,12 @@
 import { claimStateLabels, type CheckState, type ClaimState } from '@reno/core';
 import type { IconName, Tone } from '@reno/ui';
+import type { FunctionReturnType } from 'convex/server';
+import type { api } from '@/lib/convex';
+
+export type ActionClaims = FunctionReturnType<typeof api.claims.forAction>;
 
 export const claimTone: Record<ClaimState, Tone> = {
-  true: 'ok', partly: 'outline', checking: 'mute', cant_tell: 'mute', false: 'bad', broke_later: 'bad',
-};
-export const claimIcon: Record<ClaimState, IconName> = {
-  true: 'good', partly: 'help', checking: 'clock', cant_tell: 'help', false: 'bad', broke_later: 'attention',
+  true: 'ok', partly: 'warn', checking: 'mute', cant_tell: 'mute', false: 'bad', broke_later: 'bad',
 };
 export const checkIcon: Record<CheckState, IconName> = { holds: 'good', fails: 'bad', pending: 'clock', unavailable: 'help' };
 export const checkStateLabel: Record<CheckState, string> = { holds: 'Holds', fails: 'Doesn’t hold', pending: 'Checking', unavailable: 'Not checked' };

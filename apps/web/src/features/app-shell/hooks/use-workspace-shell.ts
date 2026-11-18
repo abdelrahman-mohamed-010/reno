@@ -18,6 +18,7 @@ export function useWorkspaceShell(workspaceId?: Id<'workspaces'>) {
   const path = location.pathname;
   const inbox = path === routes.inbox || path === routes.all;
   const inSettings = path === settingsRoutes.profile || path.startsWith(`${settingsRoutes.profile}/`);
+  const inDocs = path === routes.docs || path.startsWith(`${routes.docs}/`);
   const pageUrl = (href: string) => workspaceHref(href, workspaceId);
   const closeNavigation = () => setNavOpen(false);
   const closeDetail = () => setDetailOnMobile(false);
@@ -48,7 +49,7 @@ export function useWorkspaceShell(workspaceId?: Id<'workspaces'>) {
   return { queryClient, inbox, detailOnMobile, navOpen, searchRef, inSettings,
     search: query.get('q')?.slice(0, 240) ?? '', changeSearch, closeNavigation,
     onNavigate: () => { closeNavigation(); closeDetail(); },
-    pickWorkspace: (id: string) => void navigate(workspaceHref(inSettings ? path : routes.inbox, id)),
+    pickWorkspace: (id: string) => void navigate(workspaceHref(inSettings || inDocs ? path : routes.inbox, id)),
     createWorkspace: (id: string) => void navigate(workspaceHref(settingsRoutes.profile, id)),
     shell: { openNavigation: () => setNavOpen(true), showDetail: () => setDetailOnMobile(true), closeDetail },
   };

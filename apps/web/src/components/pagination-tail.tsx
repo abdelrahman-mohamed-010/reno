@@ -4,9 +4,9 @@ import { usePaginationTail } from '@/hooks/use-pagination-tail';
 type PageStatus = 'LoadingFirstPage' | 'CanLoadMore' | 'LoadingMore' | 'Exhausted';
 
 function PlaceholderRows({ compact, count }: { compact: boolean; count: number }) {
-  return <LoadingRegion label="Loading results" className={compact ? 'p-1' : 'p-(--space-3)'}>
+  return <LoadingRegion label="Loading results" className={compact ? 'p-1' : 'py-(--space-3)'}>
     {Array.from({ length: count }, (_, index) => <div key={index} aria-hidden="true"
-      className={`flex items-center gap-2 rounded-(--radius-card) px-2 motion-safe:animate-pulse ${compact ? 'h-10' : 'h-14 border-b border-line-2'}`}>
+      className={`flex items-center gap-2 motion-safe:animate-pulse ${compact ? 'h-10 rounded-(--radius-card) px-2' : 'h-14 border-b border-line-2 px-(--space-8)'}`}>
       <Skeleton className="size-4 shrink-0"/>
       <Skeleton className={`h-2 ${index % 3 === 0 ? 'w-1/2' : 'w-2/5'}`}/>
     </div>)}

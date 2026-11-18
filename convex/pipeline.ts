@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import {
-  attentionReason, checkLabel, claimAlarm, correction, defaultSettings, displayTitle, redact, slackActivityDestination, slackDestination,
+  attentionReason, checkLabel, claimAlarm, correction, defaultSettings, displayTitle, quietHoursActive, redact, slackActivityDestination, slackDestination,
   type Action, type ClaimCheck, type Settings,
 } from '../packages/core/index';
 import type { Doc } from './_generated/dataModel';
@@ -25,7 +25,7 @@ export const queueRecheck = internalMutation({ args: priorRecheck, handler: () =
 export const recheck = internalAction({ args: priorRecheck, handler: () => null });
 
 function quiet(settings: Settings) {
-  if (!settings.quietStart || !settings.quietEnd || settings.quietStart === settings.quietEnd) return false;
+  if (!quietHoursActive(settings)) return false;
   const current = new Intl.DateTimeFormat('en-GB', {
     timeZone: settings.timeZone ?? 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(new Date());

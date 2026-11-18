@@ -49,7 +49,7 @@ export type Integration = {
 export type SlackMember = { id: string; name: string; handle?: string };
 export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember };
 export type Settings = {
-  summaries: boolean; quietStart: string; quietEnd: string;
+  summaries: boolean; quietStart: string; quietEnd: string; quietHoursEnabled?: boolean;
   timeZone?: string; slackUser: string; slackRecipientName?: string; captureRules?: CaptureRules;
   slackChannel?: SlackChannel; activityNotifications?: ActivityNotifications;
   claimChecks?: boolean; urgentDuringQuiet?: boolean; claimRule?: CaptureMode; claimRules?: ClaimRules;
@@ -64,6 +64,7 @@ export type Snapshot = {
   integrations: Integration[]; settings: Settings;
   folders: LinkedFolder[];
   activity?: ActivitySummary;
+  unread?: { total: number; attention: number; partial: boolean };
 };
 export type ActivitySummary = { total: number; attention: number; sessions: number; partial: boolean };
 const redactions = [
@@ -100,6 +101,7 @@ export function clean<T>(input: T): T {
 }
 
 export const slackId = /^[CDGUW][A-Z0-9]{7,}$/;
+export const slackUserId = /^[UW][A-Z0-9]{7,}$/;
 
 export function classify(event: Capture, overrides: Settings['overrides'] = []): ActionData | null {
   if (event.kind !== 'tool' || !event.tool) return null;

@@ -1,9 +1,9 @@
-import { Avatar, CheckboxOption, FilterPopover, Input, Logo } from '@reno/ui';
+import { Avatar, Button, CheckboxOption, Field, FilterPopover, Icon, Input, Logo, Select } from '@reno/ui';
 import type { Action, Session } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { dateOf, timeOf } from '@/lib/format';
 import { PaginationTail } from '@/components/pagination-tail';
-import { appName, apps, sessionPageSize } from '../lib/filters';
+import { advancedFilterKeys, advancedFilters, appName, apps, sessionPageSize, type AdvancedFilterKey, type AdvancedFilterValues } from '../lib/filters';
 import { useFirstSelectedSession, useSessionOptions } from '../hooks/use-session-options';
 import { glyph, sessionLabel } from '../lib/session';
 
@@ -46,4 +46,27 @@ export function SessionFilter({ selected, onChange, workspaceId }: {
     icon={first && <Avatar name={sessionLabel(first)} appearance="session" fallback={glyph(first)} decorative/>} onClear={() => onChange([])}>
     <SessionOptions selected={selected} onChange={onChange} workspaceId={workspaceId}/>
   </FilterPopover>;
+}
+
+export function AdvancedFilters({ values, onChange, onClear }: {
+  values: AdvancedFilterValues; onChange: (key: AdvancedFilterKey, values?: string[]) => void; onClear: () => void;
+}) {
+  const active = advancedFilterKeys.filter((key) => values[key]);
+  return <>
+    <FilterPopover label="More" triggerIcon="filters" count={active.length} onClear={onClear}>
+      <div className="grid gap-(--space-5) p-(--space-5)">
+        {advancedFilterKeys.map((key) => <Field key={key} label={advancedFilters[key].label}>
+          <Select value={values[key] ?? 'all'} options={[{ label: 'Any', value: 'all' }, ...advancedFilters[key].options]}
+            onChange={(next) => onChange(key, next === 'all' ? [] : [next])}/>
+        </Field>)}
+      </div>
+    </FilterPopover>
+    {active.map((key) => {
+      const label = advancedFilters[key].options.find(({ value }) => value === values[key])?.label;
+      return <Button key={key} size="sm" variant="ghost" aria-label={`Remove ${advancedFilters[key].label} filter`}
+        className="bg-brand-soft text-brand" onClick={() => onChange(key)}>
+        {label}<Icon name="x" size={12}/>
+      </Button>;
+    })}
+  </>;
 }

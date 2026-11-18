@@ -42,6 +42,7 @@ export default defineSchema({
     .index('by_user_id', ['userId', 'id']).index('by_at', ['capture.at']),
   actions: defineTable({ userId: v.string(), workspaceId, ...action.fields })
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_session', ['userId', 'sessionId'])
+    .index('by_user_workspace_reviewed_at', ['userId', 'workspaceId', 'reviewed', 'at'])
     .index('by_user_workspace_app_at', ['userId', 'workspaceId', 'app', 'at'])
     .index('by_user_workspace_session_at', ['userId', 'workspaceId', 'sessionId', 'at'])
     .index('by_user_id', ['userId', 'id']).index('by_at', ['at']),

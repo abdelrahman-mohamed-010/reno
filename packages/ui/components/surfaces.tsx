@@ -9,10 +9,26 @@ export function DataList({ items, ...props }: ComponentPropsWithoutRef<'dl'> & {
   </dl>;
 }
 
-export function Callout({ tone, icon, title, children }: {
-  tone: 'warn' | 'bad'; icon: IconName; title: string; children: ReactNode;
+const calloutTones = {
+  info: { icon: 'info', surface: 'border-transparent bg-panel-2', iconColor: 'text-ink-3' },
+  ok: { icon: 'good', surface: 'border-(--ok-line) bg-ok-bg', iconColor: 'text-ok' },
+  warn: { icon: 'alert', surface: 'border-(--warn-line) bg-warn-bg', iconColor: 'text-warn' },
+  bad: { icon: 'bad', surface: 'border-(--bad-line) bg-bad-bg', iconColor: 'text-bad' },
+} satisfies Record<string, { icon: IconName; surface: string; iconColor: string }>;
+
+export function Callout({ tone = 'info', icon, title, children, role, size = 'md', className = '' }: {
+  tone?: keyof typeof calloutTones; icon?: IconName; title?: string; children: ReactNode;
+  role?: 'alert' | 'status'; size?: 'sm' | 'md'; className?: string;
 }) {
-  return <div className={`callout ${tone}`}><Icon name={icon} size={16}/><div><strong>{title}</strong><p>{children}</p></div></div>;
+  const style = calloutTones[tone];
+  const spacing = size === 'sm' ? 'gap-2 px-3 py-2 text-sm' : 'gap-(--space-7) px-(--space-6) py-(--space-5)';
+  return <div role={role} className={`flex items-start rounded-(--radius-card) border ${style.surface} ${spacing} ${className}`}>
+    <span className={`mt-0.5 shrink-0 ${style.iconColor}`}><Icon name={icon ?? style.icon} size={size === 'sm' ? 14 : 16}/></span>
+    <div className="min-w-0 wrap-anywhere">
+      {title && <strong className="mb-(--space-1) block font-semibold">{title}</strong>}
+      <div className="text-ink-2">{children}</div>
+    </div>
+  </div>;
 }
 
 export function StatusDot() {

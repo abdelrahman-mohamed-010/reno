@@ -23,9 +23,6 @@
 .workspace {
   @apply [grid-template-columns:196px_minmax(0,_1fr)];
 }
-.detailScroll {
-  @apply px-(--space-8);
-}
 .reviewTime {
   @apply ml-[0];
 }
@@ -88,9 +85,6 @@
 }
 .pageScroll {
   @apply px-(--space-6);
-}
-.detailScroll {
-  @apply p-(--space-5);
 }
 .reviewBody, .reviewMeta, .reviewFooter {
   @apply px-(--space-5);
