@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/abdelrahman-mohamed-010/reno/security/advisories/new
+    about: Please report security problems privately, not as an issue.
+  - name: Questions and ideas
+    url: https://github.com/abdelrahman-mohamed-010/reno/discussions
+    about: Ask a question or share an idea with the community.

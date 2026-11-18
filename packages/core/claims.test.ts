@@ -5,11 +5,11 @@ import {
 } from './claims';
 
 const slack = `@Fahad all three are up:
-#308 is merged. Your round 7 note (403 on refetch) is pinned in https://github.com/Generation-Marketing/flair-frontend/pull/309
-Export carries the list's totals source (F-1387): https://github.com/Generation-Marketing/flair-frontend/pull/310
-Brief reads calls_answered and calls_ai_answered (F-1388): https://github.com/Generation-Marketing/flair-frontend/pull/311
-@Muhammad Razi #310 and #311 are on you for review. #311 adds the split to the brief footer, so the wording needs a look from Mike before it merges.`;
-const repo = 'Generation-Marketing/flair-frontend';
+#308 is merged. Your round 7 note (403 on refetch) is pinned in https://github.com/acme/web/pull/309
+Export carries the list's totals source (F-1387): https://github.com/acme/web/pull/310
+Brief reads calls_answered and calls_ai_answered (F-1388): https://github.com/acme/web/pull/311
+@Sam Rivera #310 and #311 are on you for review. #311 adds the split to the brief footer, so the wording needs a look from Mike before it merges.`;
+const repo = 'acme/web';
 const context: ClaimContext = { text: slack, prs: [], issues: [], sentryIssues: [] };
 const statement = (quote: string, checks: unknown[], extra: object = {}) => ({ quote, meaning: quote, confidence: 0.9, checks, ...extra });
 
@@ -29,14 +29,14 @@ describe('claim grounding', () => {
         { name: 'pr.links_issue', pr: 311, issue: 'F-1388' },
         { name: 'pr.diff_contains', pr: 311, terms: ['calls_answered', 'calls_ai_answered'] },
       ]),
-      statement('#310 and #311 are on you for review', [310, 311].map((pr) => ({ name: 'pr.review_requested', pr, person: 'Muhammad Razi' }))),
+      statement('#310 and #311 are on you for review', [310, 311].map((pr) => ({ name: 'pr.review_requested', pr, person: 'Sam Rivera' }))),
       statement('#311 adds the split to the brief footer', [{ name: 'unsupported', what: 'what the diff changes in the footer' }]),
     ], context);
     expect(result).toHaveLength(5);
     // A bare #308 takes the repo of the PR links in the same text.
     expect(result[1].checks[0]).toMatchObject({ name: 'pr.merged', args: { repo, pr: 308 }, state: 'pending' });
     expect(result[2].checks.map(({ name }) => name)).toEqual(['pr.links_issue', 'pr.diff_contains']);
-    expect(result[3].checks[0].args).toMatchObject({ person: 'Muhammad Razi', pr: 310 });
+    expect(result[3].checks[0].args).toMatchObject({ person: 'Sam Rivera', pr: 310 });
     expect(result[4].checks[0]).toMatchObject({ state: 'unavailable', unavailable: 'unsupported', done: true });
   });
 

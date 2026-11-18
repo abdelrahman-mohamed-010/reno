@@ -91,7 +91,7 @@ export function matchPerson(written: string, people: Person[]): Person | 'ambigu
     const login = person.login.toLowerCase();
     if (login === target.join('') || login === target.join('-') || login === written.toLowerCase().replace(/^@/, '')) return true;
     const name = words(person.name ?? '');
-    // Every written word must start a word of the profile name: "Mike" matches "Mike Chen", "Muhammad Razi" matches "Muhammad Razi Khan".
+    // Every written word must start a word of the profile name: "Mike" matches "Mike Chen", "Sam Rivera" matches "Sam Rivera Cruz".
     return name.length > 0 && target.every((word) => name.some((part) => part === word || part.startsWith(word) && word.length >= 3));
   });
   const unique = [...new Map(scored.map((person) => [person.login.toLowerCase(), person])).values()];

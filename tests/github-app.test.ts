@@ -58,17 +58,17 @@ describe('signing as the app', () => {
 });
 
 describe('tokens per call', () => {
-  const installations = [{ id: 7, account: 'Generation-Marketing', type: 'Organization', selection: 'selected' as const }];
+  const installations = [{ id: 7, account: 'acme', type: 'Organization', selection: 'selected' as const }];
 
   it('asks for one repository and only the permissions the call needs', async () => {
     app();
     const calls = github(({ url }) => url.endsWith('/installation') ? Response.json({ id: 7, repository_selection: 'selected' })
       : Response.json({ token: 'ghs_short' }, { status: 201 }));
-    await expect(installationToken(installations, 'Generation-Marketing/dialer', 'read')).resolves.toBe('ghs_short');
+    await expect(installationToken(installations, 'acme/api', 'read')).resolves.toBe('ghs_short');
     expect(calls[1]).toMatchObject({ method: 'POST', url: 'https://api.github.com/app/installations/7/access_tokens',
-      body: { repositories: ['dialer'], permissions: { metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read', statuses: 'read' } } });
+      body: { repositories: ['api'], permissions: { metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read', statuses: 'read' } } });
     expect(calls[0].auth).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
-    await installationToken(installations, 'Generation-Marketing/dialer', 'write');
+    await installationToken(installations, 'acme/api', 'write');
     expect(calls[3].body).toMatchObject({ permissions: { metadata: 'read', pull_requests: 'write', issues: 'write' } });
     expect(calls[3].body?.permissions).not.toHaveProperty('checks');
   });
@@ -83,7 +83,7 @@ describe('tokens per call', () => {
   it('says plainly when the app isn’t installed on a repository', async () => {
     app();
     github(() => new Response(null, { status: 404 }));
-    await expect(installationToken(installations, 'Generation-Marketing/new-repo', 'read')).rejects.toThrow('isn’t installed on Generation-Marketing/new-repo');
+    await expect(installationToken(installations, 'acme/new-repo', 'read')).rejects.toThrow('isn’t installed on acme/new-repo');
   });
 
   it('passes a personal token through unchanged, and uses the app only for the marker', async () => {
@@ -125,14 +125,14 @@ describe('installing the app', () => {
     workpool.register(t, 'claimChecks');
     const [me, other] = await t.run(async (ctx) => [await ctx.db.insert('users', { name: 'Me' }), await ctx.db.insert('users', { name: 'Other' })]);
     const account = t.withIdentity({ subject: me });
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Flair' });
+    const workspaceId = await account.mutation(api.workspace.create, { name: 'Acme' });
     return { t, account, stranger: t.withIdentity({ subject: other }), workspaceId };
   }
   const redirectUri = 'http://127.0.0.1:5173/integrations/github/callback';
   const githubFor = (owned: number[]) => github(({ url }) => {
     if (url === 'https://github.com/login/oauth/access_token') return Response.json({ access_token: 'ghu_user' });
     if (url.includes('/user/installations')) return Response.json({ installations: owned.map((id) => ({ id })) });
-    if (url.endsWith('/app/installations/7')) return Response.json({ id: 7, repository_selection: 'selected', account: { login: 'Generation-Marketing', type: 'Organization' } });
+    if (url.endsWith('/app/installations/7')) return Response.json({ id: 7, repository_selection: 'selected', account: { login: 'acme', type: 'Organization' } });
     throw new Error(`Unexpected ${url}`);
   });
 
@@ -144,14 +144,14 @@ describe('installing the app', () => {
     expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
     const calls = githubFor([3, 7]);
     await expect(account.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri }))
-      .resolves.toEqual({ workspaceId, account: 'Generation-Marketing' });
+      .resolves.toEqual({ workspaceId, account: 'acme' });
     // The PKCE verifier matches the challenge sent to GitHub.
     const verifier = String(calls[0].body?.code_verifier);
     const { createHash } = await import('node:crypto');
     expect(createHash('sha256').update(verifier).digest('base64url')).toBe(authorize.searchParams.get('code_challenge'));
     const snapshot = await account.query(api.workspace.snapshot, { workspaceId });
     expect(snapshot?.integrations.find((row) => row.provider === 'github')).toMatchObject({
-      connected: true, githubApp: { installations: [{ account: 'Generation-Marketing', type: 'Organization', selection: 'selected' }] },
+      connected: true, githubApp: { installations: [{ account: 'acme', type: 'Organization', selection: 'selected' }] },
     });
     // The intent is used up: the same sign-in can't connect twice.
     await expect(account.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri })).rejects.toThrow('expired');

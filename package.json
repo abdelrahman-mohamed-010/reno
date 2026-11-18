@@ -1,6 +1,7 @@
 {
   "name": "reno-workspace",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -18,7 +19,8 @@
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build",
     "github-app:link": "tsx scripts/github-app-link.ts",
-    "github-app:create": "tsx scripts/github-app-create.ts"
+    "github-app:create": "tsx scripts/github-app-create.ts",
+    "deploy:convex": "tsx scripts/deploy.ts"
   },
   "dependencies": {
     "@auth/core": "~0.41.1",

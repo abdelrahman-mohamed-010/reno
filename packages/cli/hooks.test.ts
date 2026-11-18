@@ -142,7 +142,7 @@ describe('clear titles', () => {
   })!.record;
 
   it('says a Linear issue was created when save_issue has no issue ID', () => {
-    const record = linear({ team: 'F', title: 'Onboarding automation only runs for listed companies' }, { identifier: 'F-1463', url: 'https://linear.app/flair-app/issue/F-1463/x' });
+    const record = linear({ team: 'F', title: 'Onboarding automation only runs for listed companies' }, { identifier: 'F-1463', url: 'https://linear.app/acme/issue/F-1463/x' });
     expect(classify(record)).toMatchObject({ app: 'linear', type: 'issue_create', title: 'Created F-1463', destination: 'Onboarding automation only runs for listed companies' });
   });
 
@@ -263,10 +263,10 @@ describe('Cursor’s agent', async () => {
 
 describe('pull request identity', () => {
   it('keeps the repo and number of the pull request gh printed, even when it is not the working folder’s repo', () => {
-    const record = captureShell('Bash', 'gh pr create --repo Generation-Marketing/dialer --title "Onboarding switch" --body "F-1463"', {
-      stdout: 'https://github.com/Generation-Marketing/dialer/pull/2170\n',
+    const record = captureShell('Bash', 'gh pr create --repo acme/api --title "Onboarding switch" --body "F-1463"', {
+      stdout: 'https://github.com/acme/api/pull/2170\n',
     });
-    expect(record.refs).toMatchObject({ repo: 'Generation-Marketing/dialer', pr: 2170 });
+    expect(record.refs).toMatchObject({ repo: 'acme/api', pr: 2170 });
     expect(classify(record)).toMatchObject({ type: 'pr_open', destination: 'PR #2170' });
   });
 

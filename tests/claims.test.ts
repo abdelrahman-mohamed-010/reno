@@ -11,7 +11,7 @@ const sha = 'a'.repeat(40);
 const slackText = `@Fahad all three are up:
 #308 is merged. Your round 7 note is pinned in https://github.com/acme/web/pull/309
 Brief reads calls_answered and calls_ai_answered (F-1388): https://github.com/acme/web/pull/311
-@Muhammad Razi #310 and #311 are on you for review.`;
+@Sam Rivera #310 and #311 are on you for review.`;
 
 type Statement = { quote: string; meaning: string; confidence: number; checks: Record<string, unknown>[] };
 const said = (quote: string, checks: Record<string, unknown>[]): Statement => ({ quote, meaning: quote, confidence: 0.95, checks });
@@ -24,7 +24,7 @@ function fixtures(statements: () => Statement[]) {
   const pulls: Record<number, Record<string, unknown>> = {
     308: { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/308`, head: { sha, ref: 'feat/a' }, title: 'Refetch', body: '' },
     309: { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/309`, head: { sha, ref: 'feat/b' }, title: 'Pin note', body: '' },
-    310: { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/310`, head: { sha, ref: 'feat/c' }, title: 'Export', body: '', requested_reviewers: [{ login: 'mrazi' }] },
+    310: { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/310`, head: { sha, ref: 'feat/c' }, title: 'Export', body: '', requested_reviewers: [{ login: 'srivera' }] },
     311: { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/311`, head: { sha, ref: 'feat/d' }, title: 'F-1388 brief split', body: '', requested_reviewers: [] },
     42: { state: 'closed', merged: true, merged_at: '2026-11-18T10:00:00Z', merged_by: { login: 'dev' }, html_url: `https://github.com/${repo}/pull/42`, head: { sha, ref: 'fix' } },
   };
@@ -57,7 +57,7 @@ function fixtures(statements: () => Statement[]) {
       if (path === `/repos/${repo}/pulls/311/files`) return Response.json([{ filename: 'brief.ts', status: 'modified', patch: '@@\n+const a = calls_answered;\n+const b = calls_ai_answered;' }]);
       if (/\/pulls\/\d+\/reviews$/.test(path)) return Response.json([]);
       if (/\/pulls\/\d+\/commits$/.test(path)) return Response.json([]);
-      if (path === '/users/mrazi') return Response.json({ login: 'mrazi', name: 'Muhammad Razi' });
+      if (path === '/users/srivera') return Response.json({ login: 'srivera', name: 'Sam Rivera' });
       if (path.endsWith('/check-runs')) return Response.json({ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'success' }] });
       if (path.endsWith('/status')) return Response.json({ state: 'success', statuses: [] });
       if (/\/issues\/\d+\/comments$/.test(path)) return Response.json({ html_url: `https://github.com/${repo}/pull/308#issuecomment-1` }, { status: 201 });
@@ -106,7 +106,7 @@ describe('claim checks', () => {
       said('Brief reads calls_answered and calls_ai_answered (F-1388)', [
         { name: 'pr.links_issue', pr: 311, issue: 'F-1388' }, { name: 'pr.diff_contains', pr: 311, terms: ['calls_answered', 'calls_ai_answered'] },
       ]),
-      said('#310 and #311 are on you for review', [{ name: 'pr.review_requested', pr: 310, person: 'Muhammad Razi' }]),
+      said('#310 and #311 are on you for review', [{ name: 'pr.review_requested', pr: 310, person: 'Sam Rivera' }]),
       // Invented by the model: #999 is nowhere in the message, so it is dropped.
       said('#308 is merged', [{ name: 'pr.merged', pr: 999 }]),
       said('all three are up', [{ name: 'unsupported', what: 'every pull request is open' }, { name: 'pr.open', pr: 309 }]),

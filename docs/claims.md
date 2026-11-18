@@ -22,7 +22,7 @@ The agent posts this in Slack:
 > #308 is merged. Your round 7 note (403 on refetch) is pinned in https://github.com/acme/web/pull/309
 > Export carries the list's totals source (F-1387): https://github.com/acme/web/pull/310
 > Brief reads calls_answered and calls_ai_answered (F-1388): https://github.com/acme/web/pull/311
-> @Muhammad Razi #310 and #311 are on you for review. #311 adds the split to the brief footer, so the wording needs a look from Mike before it merges.
+> @Sam Rivera #310 and #311 are on you for review. #311 adds the split to the brief footer, so the wording needs a look from Mike before it merges.
 
 Reno extracts:
 
@@ -33,7 +33,7 @@ Reno extracts:
 | 3 | "round 7 note (403 on refetch) is pinned in #309" | `pr.open` #309, then `pr.addresses` #309 with "a 403 on refetch is handled" | Data, then evidence review |
 | 4 | "Export carries the list's totals source (F-1387): #310" | `pr.links_issue` #310 ↔ F-1387, then `pr.addresses` #310 with "export uses the list's totals source" | Data, then evidence review |
 | 5 | "Brief reads calls_answered and calls_ai_answered (F-1388): #311" | `pr.links_issue` #311 ↔ F-1388, `pr.diff_contains` #311 ["calls_answered", "calls_ai_answered"] | Data |
-| 6 | "#310 and #311 are on you for review" (to Razi) | `pr.review_requested` #310 and #311 from "Muhammad Razi" | Data |
+| 6 | "#310 and #311 are on you for review" (to Sam) | `pr.review_requested` #310 and #311 from "Sam Rivera" | Data |
 | 7 | "#311 adds the split to the brief footer" | `pr.addresses` #311 with "the brief footer shows the split" | Evidence review |
 | 8 | "needs a look from Mike before it merges" | **Watch:** if #311 merges, `pr.approved_by` "Mike" must hold at merge time | Data, when the event happens |
 
