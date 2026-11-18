@@ -32,3 +32,19 @@ export function claimMode(settings: Settings, audience: ClaimAudience): CaptureM
   if (!settings.claimChecks) return 'skip';
   return settings.claimRules?.[audience] ?? 'record';
 }
+
+const slackPerson = /<@([UW][A-Z0-9]{7,})(?:\|([^>]{1,80}))?>/g;
+
+/** Slack user IDs mentioned in a message, for name lookup. */
+export const slackMentions = (text = '') => [...new Set([...text.matchAll(slackPerson)].map(([, id]) => id))].slice(0, 10);
+
+/** Turns Slack markup into readable text: <@U123> → @Name, <#C1|eng> → #eng, <url|label> → label (url). */
+export function slackReadable(text: string, people: { id: string; name: string }[] = []) {
+  const names = new Map(people.map(({ id, name }) => [id, name]));
+  return text
+    .replace(slackPerson, (_, id: string, label?: string) => `@${names.get(id) ?? label ?? id}`)
+    .replace(/<#([CG][A-Z0-9]{7,})(?:\|([^>]{0,80}))?>/g, (_, id: string, label?: string) => `#${label || id}`)
+    .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/g, '@$1')
+    .replace(/<(https?:\/\/[^|>\s]+)\|([^>]{1,200})>/g, '$2 ($1)')
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1');
+}

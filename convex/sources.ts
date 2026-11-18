@@ -282,6 +282,36 @@ export const checkStale = internalAction({
   },
 });
 
+/** Looks up the channel and mentioned people of a captured Slack message, so the inbox shows names, not IDs. */
+export const resolveSlackNames = internalAction({
+  args: { userId: v.string(), workspaceId, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }): Promise<void> => {
+    const item = await ctx.runQuery(internal.workspace.slackNameTarget, { userId, workspaceId, actionId });
+    if (!item) return;
+    const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'slack' });
+    if (!connection) return;
+    let token: string;
+    try { token = await decrypt(connection.encryptedToken); } catch { return; }
+    const person = async (id: string) => {
+      const result = slackUserResponse.safeParse(await slackRead('users.info', token, { user: id }).catch(() => null));
+      const member = result.success && result.data.ok && result.data.user ? directoryMember(result.data.user) : undefined;
+      return member ? { id, name: member.name } : undefined;
+    };
+    const conversation = z.object({ ok: z.literal(true), channel: z.object({ name: z.string().optional(), is_im: z.boolean().optional(), user: z.string().optional() }) });
+    let channel: string | undefined;
+    if (item.channel) {
+      const found = conversation.safeParse(await slackRead('conversations.info', token, { channel: item.channel }).catch(() => null));
+      if (found.success) {
+        const dm = found.data.channel.is_im && found.data.channel.user ? await person(found.data.channel.user) : undefined;
+        channel = dm ? `DM with ${dm.name}` : found.data.channel.name ? `#${found.data.channel.name.slice(0, 80)}` : undefined;
+      }
+    }
+    const people = (await Promise.all(item.mentions.map(person))).flatMap((row) => row ?? []);
+    if (!channel && !people.length) return;
+    await ctx.runMutation(internal.workspace.saveSlackNames, { userId, workspaceId, actionId, channel, people });
+  },
+});
+
 export class SlackRateLimit extends Error {
   readonly delay: number;
 

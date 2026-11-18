@@ -341,7 +341,9 @@ export function claimSource({ app, type, result, content }: SourceAction): { aud
   if (app === 'github' && pullRequestText.test(type)) return { audience: 'others', source: 'Pull request description' };
   const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
   if ((app === 'github' || app === 'linear') && comment) return { audience: 'others', source: `${app === 'github' ? 'GitHub' : 'Linear'} comment` };
-  if (app === 'linear' && type === 'issue_update') return { audience: 'others', source: 'Linear issue update' };
+  if (app === 'linear' && (type === 'issue_update' || type === 'issue_create')) {
+    return { audience: 'others', source: type === 'issue_create' ? 'New Linear issue' : 'Linear issue update' };
+  }
   return undefined;
 }
 

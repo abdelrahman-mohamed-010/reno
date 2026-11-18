@@ -135,6 +135,31 @@ describe('collector Sentry resolutions', () => {
   });
 });
 
+describe('clear titles', () => {
+  const linear = (input: Record<string, unknown>, response: Record<string, unknown>) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'mcp__claude_ai_Linear__save_issue', tool_use_id: JSON.stringify(input),
+    tool_input: input, tool_response: { structuredContent: response },
+  })!.record;
+
+  it('says a Linear issue was created when save_issue has no issue ID', () => {
+    const record = linear({ team: 'ENG', title: 'Checkout retries only run for saved carts' }, { identifier: 'ENG-1463', url: 'https://linear.app/acme/issue/ENG-1463/x' });
+    expect(classify(record)).toMatchObject({ app: 'linear', type: 'issue_create', title: 'Created ENG-1463', destination: 'Checkout retries only run for saved carts' });
+  });
+
+  it('says a Linear issue was updated when save_issue names one', () => {
+    const record = linear({ id: 'ENG-1449', title: 'Report split' }, { identifier: 'ENG-1449' });
+    expect(classify(record)).toMatchObject({ type: 'issue_update', title: 'Updated ENG-1449' });
+  });
+
+  it('doesn’t put a bare Slack channel ID in the title', () => {
+    const record = normalize({
+      hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'mcp__claude_ai_Slack__slack_send_message', tool_use_id: 'm',
+      tool_input: { channel_id: 'C0ACMEENG01', message: 'Opened ENG-1463 for it.' }, tool_response: { structuredContent: { channel: 'C0ACMEENG01', ts: '1.2' } },
+    })!.record;
+    expect(classify(record)).toMatchObject({ title: 'Sent a Slack message', destination: 'C0ACMEENG01' });
+  });
+});
+
 describe('collector claim sources', () => {
   it('sends the final message of a turn as a report, and nothing for an empty one', () => {
     const report = normalize({ hook_event_name: 'Stop', session_id: 's', last_assistant_message: 'Merged #42 and CI is green.' }, 5)?.record;

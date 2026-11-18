@@ -16,6 +16,7 @@ export const captureGroups = [
     ['slack_other', 'Other Slack writes'],
   ] },
   { name: 'Linear', rules: [
+    ['linear_issue_create', 'Linear issue created'],
     ['linear_issue_update', 'Linear issue updated'],
     ['linear_other', 'Other Linear writes'],
   ] },
@@ -59,7 +60,7 @@ export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
       if (type === 'branch_delete' || type === 'delete_branch') return 'github_branch_delete';
       return 'github_other';
     case 'slack': return type === 'message' ? 'slack_message' : 'slack_other';
-    case 'linear': return type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
+    case 'linear': return type === 'issue_create' ? 'linear_issue_create' : type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
     case 'vercel': return type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
     case 'sentry': return 'sentry_issue_resolve';
     case 'other': return type === 'report' ? 'claude_report' : 'other_action';

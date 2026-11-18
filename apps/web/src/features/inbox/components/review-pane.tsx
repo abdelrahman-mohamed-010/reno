@@ -44,16 +44,16 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
       {review.isComment
         ? <CommentCard item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>
         : item.content && <ActivitySection title={review.contentTitle} detail={item.tool}>
-          <MessageSurface service={item.app} destination={item.destination || review.app}
+          <MessageSurface service={item.app} destination={review.place}
             badge={item.refs.messageId ? 'Message captured' : undefined}>
-            <MessageBody service={claude.service} author={claude.name} time={review.time}>{item.content}</MessageBody>
+            <MessageBody service={claude.service} author={claude.name} time={review.time}>{review.content}</MessageBody>
           </MessageSurface>
         </ActivitySection>}
       <ClaimsSection item={item} workspaceId={review.workspaceId}/>
       <ActivitySection title="Captured action">
         <DataList items={[
           { label: 'Tool', value: <Code>{item.tool}</Code> },
-          { label: 'Destination', value: item.destination || review.app },
+          { label: 'Destination', value: review.place },
           { label: 'Result', value: review.failed ? 'Failed' : 'Succeeded' },
         ]}/>
       </ActivitySection>

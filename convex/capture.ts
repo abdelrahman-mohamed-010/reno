@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { action, internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
-import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, type Action } from '../packages/core/index';
+import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, slackId, slackMentions, type Action } from '../packages/core/index';
 import { randomToken, requireUser, sha256 } from './lib';
 import { capture, workspaceId } from './validators';
 import { queueClaims } from './claims';
@@ -115,6 +115,12 @@ export const ingest = internalMutation({
     if (action) {
       await ctx.db.insert('actions', { ...action, userId, workspaceId });
       await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+      const needsNames = action.app === 'slack' && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
+        slackMentions(action.content).length > 0);
+      if (needsNames && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique()) {
+        await ctx.scheduler.runAfter(0, internal.sources.resolveSlackNames, { userId, workspaceId, actionId: action.id });
+      }
       const destination = slackActivityDestination(settings, action);
       if (destination) {
         await ctx.scheduler.runAfter(0, internal.pipeline.deliverNotification, {

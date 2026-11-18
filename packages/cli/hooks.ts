@@ -201,6 +201,8 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     messageId: text(response.ts ?? object(response.message).ts, 40),
     threadId: text(input.thread_ts ?? input.threadTs, 40),
     project: text(input.project ?? input.projectId ?? response.project, 100),
+    // Linear's save_issue creates an issue when it is called without one.
+    created: /linear/i.test(tool ?? '') && /(?:^|_)save_issue$/i.test(tool ?? '') && !(input.id ?? input.issueId ?? input.issue_id) ? true : undefined,
     url: safeUrl(string(response.html_url ?? response.permalink ?? response.url) ?? stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]),
   });
   const destination = text(input.channel_name ?? input.channel ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
