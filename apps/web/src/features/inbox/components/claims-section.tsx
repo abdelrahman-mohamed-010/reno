@@ -69,10 +69,14 @@ function ClaimRow({ claim, state }: { claim: Claim; state: ClaimsState }) {
 
 export function ClaimsSection({ item, workspaceId }: { item: Action; workspaceId?: Id<'workspaces'> }) {
   const state = useClaims(item, workspaceId);
-  if (!item.claimCount && !state.note) return null;
+  if (!state.checked && !state.canCheck) return null;
   return <ActivitySection title="Claims" detail={state.summary}>
+    {!state.checked && <p className="text-ink-3">Not checked yet. This message was captured before claim checks were on.</p>}
     {state.note && !item.claimCount && <p className="text-ink-3">{state.note}</p>}
     {state.loading && <p className="text-ink-3">Loading claims…</p>}
     {state.claims && <div className="grid gap-2">{state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state}/>)}</div>}
+    {state.canCheck && <div className="mt-2"><Button size="sm" onClick={state.check}>
+      <Icon name="refresh" size={13}/>{state.checked ? 'Check again' : 'Check claims'}
+    </Button></div>}
   </ActivitySection>;
 }

@@ -5,9 +5,9 @@ import { dateOf, timeOf } from '@/lib/format';
 import { useIntegrationSettings } from '../hooks/use-integration-settings';
 
 const connectionInfo: Record<Provider, { description: string; scopes: string; docs: string; label: string }> = {
-  github: { description: 'Load captured comments directly from GitHub.', scopes: 'Read access to issues and pull requests in the intended repositories.', docs: 'https://docs.github.com/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens', label: 'Personal access token' },
+  github: { description: 'Check the agent’s claims about pull requests and CI, load its comments, and undo them.', scopes: 'Read access to pull requests, checks and commit statuses in the repositories the agent works in. Undo also needs write access to issues and pull requests.', docs: 'https://docs.github.com/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens', label: 'Personal access token' },
   slack: { description: 'Send activity alerts and session summaries to a DM or channel.', scopes: 'Posting uses chat:write. DMs use users:read and im:write, and Send to me uses users:read.email. Channel selection uses channels:read or groups:read. Invite the Slack app to the destination channel.', docs: 'https://docs.slack.dev/reference/methods/chat.postMessage/', label: 'Slack access token' },
-  linear: { description: 'Load captured comments directly from Linear.', scopes: 'Read access to the intended Linear teams and issues.', docs: 'https://linear.app/developers/graphql', label: 'Linear API key' },
+  linear: { description: 'Check the agent’s claims about issues, load its comments, and undo them.', scopes: 'Read access to the teams the agent works in. Undo also needs permission to delete comments and issues.', docs: 'https://linear.app/developers/graphql', label: 'Linear API key' },
   vercel: { description: 'Manage the Vercel project connection for this workspace.', scopes: 'A token with read access to the target project.', docs: 'https://vercel.com/docs/rest-api', label: 'Vercel access token' },
   sentry: { description: 'Check captured issue resolutions against Sentry events.', scopes: 'A Sentry token with event:read for this organization and its projects.', docs: 'https://docs.sentry.io/api/permissions/', label: 'Sentry access token' },
 };
