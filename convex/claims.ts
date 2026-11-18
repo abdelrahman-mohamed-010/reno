@@ -1,6 +1,6 @@
 // Claim checks: extract statements with AI, verify them with provider data. See docs/claims.md and docs/claims-v1.md.
 import { ConvexError, v } from 'convex/values';
-import { action, internalAction, internalMutation, internalQuery, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -29,6 +29,26 @@ export async function queueClaims(ctx: MutationCtx, settings: Settings, job: { u
   if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return;
   await ctx.scheduler.runAfter(0, internal.claims.extract, { userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, attempt: 0 });
 }
+
+/** Check a message again, for example after connecting an integration. Replaces its earlier results. */
+export const recheck = mutation({
+  args: { workspaceId, actionId: v.string() },
+  handler: async (ctx, { workspaceId, actionId }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) throw new ConvexError('This action is unavailable.');
+    if (!aiConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
+    if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
+    if (claimMode(await workspaceSettings(ctx, userId, workspaceId)) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
+    for (const row of await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50)) {
+      if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
+      await ctx.db.delete(row._id);
+    }
+    await ctx.db.patch(item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: 'Checking claims…' });
+    await ctx.scheduler.runAfter(0, internal.claims.extract, { userId, workspaceId, actionId, attempt: 0 });
+  },
+});
 
 export const extractionInput = internalQuery({
   args: { ...scope, actionId: v.string() },
