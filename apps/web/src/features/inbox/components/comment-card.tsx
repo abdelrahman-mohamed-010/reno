@@ -17,7 +17,7 @@ export function CommentCard({ item, workspaceId, connected }: { item: Action; wo
       <FormError className="w-full">{error}</FormError>
     </>}>
       {body === undefined ? <MessagePlaceholder>{placeholder}</MessagePlaceholder>
-        : <MessageBody service={item.app} author={author} time={time}>{body || 'Empty comment body'}</MessageBody>}
+        : <MessageBody service={item.agent ?? 'claude'} author={author} time={time}>{body || 'Empty comment body'}</MessageBody>}
     </MessageSurface>
   </ActivitySection>;
 }

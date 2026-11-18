@@ -77,3 +77,11 @@ describe('Slack formatting as Markdown', () => {
     expect(slackToMarkdown('2 * 3 * 4 and *bold*.')).toBe('2 * 3 * 4 and **bold**.');
   });
 });
+
+describe('plain previews', () => {
+  it('drops Markdown symbols but keeps the words', async () => {
+    const { plainPreview } = await import('./notifications');
+    expect(plainPreview('Thanks, addressed in a1b2c3d.\n\n**Must do:** the wiring\n- Route test (`src/a.tsx`): [see](https://x.dev)\n> quoted\n```\ncode\n```'))
+      .toBe('Thanks, addressed in a1b2c3d. Must do: the wiring Route test (src/a.tsx): see quoted');
+  });
+});
