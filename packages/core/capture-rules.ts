@@ -24,6 +24,7 @@ export const captureGroups = [
     ['vercel_other', 'Other Vercel writes'],
   ] },
   { name: 'Sentry', rules: [['sentry_issue_resolve', 'Sentry issue resolved']] },
+  { name: 'Claude Code', rules: [['claude_report', 'Final reports with claims']] },
   { name: 'Other tools', rules: [
     ['other_action', 'Other captured writes'],
   ] },
@@ -61,6 +62,6 @@ export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
     case 'linear': return type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
     case 'vercel': return type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
     case 'sentry': return 'sentry_issue_resolve';
-    case 'other': return 'other_action';
+    case 'other': return type === 'report' ? 'claude_report' : 'other_action';
   }
 }

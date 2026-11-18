@@ -1,7 +1,7 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
-import { action, capture, claim, folderStatus, provider, sentryConnection, settings, workspaceId } from './validators';
+import { action, capture, claimFields, folderStatus, provider, sentryConnection, settings, workspaceId } from './validators';
 
 export default defineSchema({
   ...authTables,
@@ -36,13 +36,14 @@ export default defineSchema({
     .index('by_user_workspace_app_at', ['userId', 'workspaceId', 'app', 'at'])
     .index('by_user_workspace_session_at', ['userId', 'workspaceId', 'sessionId', 'at'])
     .index('by_user_id', ['userId', 'id']).index('by_at', ['at']),
-  claims: defineTable({ userId: v.string(), workspaceId, ...claim.fields, rechecks: v.optional(v.array(v.id('_scheduled_functions'))) })
-    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_session', ['userId', 'sessionId'])
-    .index('by_user_id', ['userId', 'id']).index('by_user_type', ['userId', 'type']).index('by_at', ['at']),
+  // The table name is reused from the retired claims feature; its rows expired with the 7-day retention.
+  claims: defineTable({ userId: v.string(), workspaceId, ...claimFields })
+    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_action', ['userId', 'actionId'])
+    .index('by_user_id', ['userId', 'id']).index('by_user_share', ['userId', 'shareKey']).index('by_at', ['at']),
   aiUsage: defineTable({ userId: v.string(), month: v.string(), calls: v.number(), inputTokens: v.number(), outputTokens: v.number() })
     .index('by_user_month', ['userId', 'month']),
   deliveries: defineTable({ provider, id: v.string(), at: v.number() })
     .index('by_provider_id', ['provider', 'id']).index('by_at', ['at']),
-  notifications: defineTable({ userId: v.string(), key: v.string(), at: v.number() })
+  notifications: defineTable({ userId: v.string(), key: v.string(), at: v.number(), target: v.optional(v.string()), channel: v.optional(v.string()), ts: v.optional(v.string()) })
     .index('by_user_key', ['userId', 'key']).index('by_at', ['at']),
 });

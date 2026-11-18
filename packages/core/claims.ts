@@ -193,7 +193,7 @@ const issueKey = /\b([A-Z][A-Z0-9]{0,9}-\d{1,7})\b/g;
 const bareNumber = /(?:^|[\s(,[])#(\d{1,9})\b/g;
 const repoName = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
 
-export const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+export const normalizeText = (value: string) => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 
 export function textReferences(text: string) {
   const prs = new Map<string, { repo: string; pr: number }>();
@@ -221,7 +221,7 @@ const unavailable = (name: CheckKind, args: CheckArgs, reason: Unavailable, note
 /** Turns model output into statements. Anything not grounded in the text or session is dropped. */
 export function groundStatements(raw: unknown, context: ClaimContext): Statement[] {
   const list = Array.isArray(raw) ? raw.slice(0, claimLimits.statements) as RawStatement[] : [];
-  const text = normalize(context.text);
+  const text = normalizeText(context.text);
   const refs = textReferences(context.text);
   const urlRepos = [...new Set(refs.prs.map(({ repo }) => repo.toLowerCase()))];
   const fallbackRepo = urlRepos.length === 1 ? refs.prs.find(({ repo }) => repo.toLowerCase() === urlRepos[0])?.repo : context.repo;
@@ -257,8 +257,8 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
     const quote = str(item.quote, claimLimits.quote);
     const meaning = str(item.meaning, claimLimits.meaning);
     const confidence = typeof item.confidence === 'number' ? item.confidence : 0;
-    if (!quote || !meaning || confidence < claimLimits.confidence || !text.includes(normalize(quote))) continue;
-    if (seenQuotes.has(normalize(quote))) continue;
+    if (!quote || !meaning || confidence < claimLimits.confidence || !text.includes(normalizeText(quote))) continue;
+    if (seenQuotes.has(normalizeText(quote))) continue;
     const checks: ClaimCheck[] = [];
     const keys = new Set<string>();
     let invented = 0;
@@ -278,7 +278,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
           if (target === 'invented') { invented += 1; continue; }
           if (name === 'pr.review_requested' || name === 'pr.approved_by') {
             const person = str(raw.person, 80)?.replace(/^@/, '');
-            if (!person || !text.includes(normalize(person))) { invented += 1; continue; }
+            if (!person || !text.includes(normalizeText(person))) { invented += 1; continue; }
             args.person = person;
           }
           if (name === 'pr.links_issue') {
@@ -318,7 +318,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
     for (const check of checks) {
       if (check.name === 'sentry.quiet' && linked) check.args = { ...check.args, repo: linked.args.repo, pr: linked.args.pr };
     }
-    seenQuotes.add(normalize(quote));
+    seenQuotes.add(normalizeText(quote));
     total += checks.length;
     statements.push({ quote, meaning, checks });
   }
@@ -330,6 +330,21 @@ export function shareSignature(checks: ClaimCheck[]) {
   return checks.map(({ name, args }) => `${name}|${JSON.stringify(args).toLowerCase()}`).sort().join('\n');
 }
 
-const reportHint = /#\d|https:\/\/|\b[A-Z][A-Z0-9]{0,9}-\d+\b|\b[a-f0-9]{7,40}\b|merged|deploy|\blive\b|fixed|resolved|shipped|\bCI\b|checks|green|closed|\bdone\b|review|✅/i;
+type SourceAction = { app: string; type: string; result: 'ok' | 'error'; content?: string };
+const pullRequestText = /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/;
+
+/** Which captured actions are text written for people, and who reads them. */
+export function claimSource({ app, type, result, content }: SourceAction): { audience: ClaimAudience; source: string } | undefined {
+  if (result !== 'ok' || !content || content.trim().length < 12) return undefined;
+  if (app === 'other' && type === 'report') return { audience: 'you', source: 'Final report to the user' };
+  if (app === 'slack' && type === 'message') return { audience: 'others', source: 'Slack message' };
+  if (app === 'github' && pullRequestText.test(type)) return { audience: 'others', source: 'Pull request description' };
+  const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
+  if ((app === 'github' || app === 'linear') && comment) return { audience: 'others', source: `${app === 'github' ? 'GitHub' : 'Linear'} comment` };
+  if (app === 'linear' && type === 'issue_update') return { audience: 'others', source: 'Linear issue update' };
+  return undefined;
+}
+
+const reportHint =/#\d|https:\/\/|\b[A-Z][A-Z0-9]{0,9}-\d+\b|\b[a-f0-9]{7,40}\b|merged|deploy|\blive\b|fixed|resolved|shipped|\bCI\b|checks|green|closed|\bdone\b|review|✅/i;
 /** Final reports are only sent to the model when they look like they could claim something. */
 export const reportWorthChecking = (text: string) => text.trim().length >= 40 && reportHint.test(text);

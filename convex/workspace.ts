@@ -5,6 +5,7 @@ import { query, mutation, internalMutation, internalQuery, type MutationCtx, typ
 import { defaultSettings, isCaptureRule, needsAttention, providers, type Action, type Session, type Settings, type Snapshot, type WorkspaceOption } from '../packages/core/index';
 import type { Doc } from './_generated/dataModel';
 import { assertWorkspace, emailAuthConfigured, githubAuthConfigured, requireUser, type WorkspaceScope } from './lib';
+import { aiConfigured } from './ai';
 import { action, captureMode, settings, provider, sentryConnection, slackChannel, workspaceId } from './validators';
 
 function activity({ _id, _creationTime, userId: _user, workspaceId: _workspace, ...row }: Doc<'actions'>) {
@@ -16,7 +17,7 @@ function sessionData({ id, repo, branch, folder, startedAt, endedAt }: Doc<'sess
 
 export const config = query({
   args: {},
-  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), siteUrl: process.env.CONVEX_SITE_URL ?? '' }),
+  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), claimChecks: aiConfigured(), siteUrl: process.env.CONVEX_SITE_URL ?? '' }),
 });
 
 function personalSettings(ctx: MutationCtx | QueryCtx, userId: string) {
@@ -143,7 +144,7 @@ export const inbox = query({
       apps.length ? q.or(...apps.map((app) => q.eq(q.field('app'), app))) : true,
       sessions.length > 1 ? q.or(...sessions.map((id) => q.eq(q.field('sessionId'), id))) : true,
       attention ? q.and(q.neq(q.field('reviewed'), true),
-        q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true))) : true,
+        q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true))) : true,
     )).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 100), maximumRowsRead: 512 });
     const sessionIds = new Set(result.page.map(({ sessionId }) => sessionId));
     const rows = await Promise.all([...sessionIds].map((id) => ctx.db.query('sessions')
@@ -235,7 +236,7 @@ async function saveSettings(ctx: MutationCtx, { userId, workspaceId }: Workspace
 }
 
 export const updateSettings = mutation({
-  args: { value: settings.pick('quietStart', 'quietEnd', 'timeZone', 'overrides', 'summaries', 'activityNotifications').partial(), workspaceId },
+  args: { value: settings.pick('quietStart', 'quietEnd', 'timeZone', 'overrides', 'summaries', 'activityNotifications', 'claimChecks', 'urgentDuringQuiet').partial(), workspaceId },
   handler: async (ctx, { value, workspaceId }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
@@ -261,6 +262,15 @@ export const updateCaptureRule = mutation({
     const value = mode ?? enabled;
     if (value === undefined) throw new ConvexError('Choose a capture mode.');
     await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, captureRules: { ...current.captureRules, [rule]: value } }));
+  },
+});
+
+export const updateClaimRule = mutation({
+  args: { workspaceId, audience: v.union(v.literal('others'), v.literal('you')), mode: captureMode },
+  handler: async (ctx, { workspaceId, audience, mode }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, claimRules: { ...current.claimRules, [audience]: mode } }));
   },
 });
 
@@ -358,7 +368,7 @@ async function removeAccountData(ctx: MutationCtx, userId: string) {
   for (const row of await ctx.db.query('events').withIndex('by_user_id', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
   for (const row of await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
   for (const row of await ctx.db.query('claims').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) {
-    for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
+    if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
     await ctx.db.delete(row._id);
   }
   for (const row of await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
@@ -374,7 +384,7 @@ export const retention = internalMutation({
     for (const table of ['actions', 'claims', 'notifications', 'deliveries'] as const) {
       const rows = await ctx.db.query(table).withIndex('by_at', (q) => q.lt('at', cutoff)).take(200);
       for (const row of rows) {
-        if ('rechecks' in row) for (const id of row.rechecks ?? []) await ctx.scheduler.cancel(id);
+        if ('job' in row && row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
         await ctx.db.delete(row._id);
       }
     }

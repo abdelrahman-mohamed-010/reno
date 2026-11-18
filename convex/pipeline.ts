@@ -1,7 +1,11 @@
 import { v, type Infer } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import { attentionReason, defaultSettings, redact, slackActivityDestination, slackDestination, type Action, type Settings } from '../packages/core/index';
+import {
+  attentionReason, checkLabel, claimAlarm, correction, defaultSettings, redact, slackActivityDestination, slackDestination,
+  type Action, type ClaimCheck, type Settings,
+} from '../packages/core/index';
+import type { Doc } from './_generated/dataModel';
 import { decrypt } from './lib';
 import { sendSlack, SlackRateLimit } from './sources';
 import { workspaceId } from './validators';
@@ -11,7 +15,7 @@ const scope = { userId: v.string(), workspaceId };
 const destination = v.object({ kind: v.union(v.literal('dm'), v.literal('channel')), id: v.string() });
 const notification = v.union(
   v.object({ ...scope, kind: v.literal('summary'), sessionId: v.string() }),
-  v.object({ ...scope, kind: v.union(v.literal('activity'), v.literal('sentry')), id: v.string(), destination }),
+  v.object({ ...scope, kind: v.union(v.literal('activity'), v.literal('sentry'), v.literal('claim')), id: v.string(), destination }),
 );
 type Notification = Infer<typeof notification>;
 
@@ -35,6 +39,32 @@ export const reserveNotification = internalMutation({
     const existing = await ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', args.userId).eq('key', args.key)).unique();
     if (existing) return null;
     return await ctx.db.insert('notifications', { ...args, at: Date.now() });
+  },
+});
+
+export const saveDelivery = internalMutation({
+  args: { reservation: v.id('notifications'), target: v.string(), channel: v.string(), ts: v.optional(v.string()) },
+  handler: async (ctx, { reservation, target, channel, ts }) => {
+    if (await ctx.db.get('notifications', reservation)) await ctx.db.patch('notifications', reservation, { target, channel, ts });
+  },
+});
+
+export const claimContext = internalQuery({
+  args: { ...scope, id: v.string() },
+  handler: async (ctx, { userId, workspaceId, id }) => {
+    const claim = await ctx.db.query('claims').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    if (!claim || claim.workspaceId !== workspaceId) return null;
+    const [item, config, workspace, thread] = await Promise.all([
+      ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique(),
+      ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique(),
+      workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
+      ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId).eq('key', `activity:${claim.actionId}`)).unique(),
+    ]);
+    if (!item || item.workspaceId !== workspaceId) return null;
+    return {
+      claim, item, settings: config?.settings ?? defaultSettings, name: workspace?.name ?? config?.personalName ?? 'Personal',
+      thread: thread?.channel && thread.ts && thread.target ? { target: thread.target, channel: thread.channel, ts: thread.ts } : undefined,
+    };
   },
 });
 
@@ -74,8 +104,35 @@ function summaryText(actions: Action[]) {
   return total ? `${total} actions reached shared tools (${appCounts}).` : 'No actions reached shared tools in this session.';
 }
 
+function claimText(name: string, claim: Doc<'claims'>, item: Doc<'actions'>) {
+  const heading = claim.state === 'broke_later' ? 'A claim stopped holding' : 'A claim isn’t true';
+  const where = claim.audience === 'you' ? 'In the final report to you' : `In ${item.destination ? `${item.title} · ${item.destination}` : item.title}`;
+  const failed = claim.checks.filter((check) => check.state === 'fails').map((check) => `• ${check.note ?? checkLabel(check as ClaimCheck)}`);
+  const unchecked = claim.checks.filter((check) => check.state === 'unavailable').length;
+  const fix = correction(claim.checks as ClaimCheck[]);
+  return [
+    `${name} · ${heading}`, where, `“${claim.quote}”`, ...failed,
+    ...(unchecked ? [`${unchecked} other part${unchecked === 1 ? '' : 's'} couldn’t be checked.`] : []),
+    ...(fix && claim.audience === 'others' ? [`Suggested correction: ${fix}`] : []),
+  ].join('\n');
+}
+
 async function notificationContent(ctx: ActionCtx, job: Notification) {
   const { userId, workspaceId } = job;
+  if (job.kind === 'claim') {
+    const context = await ctx.runQuery(internal.pipeline.claimContext, { userId, workspaceId, id: job.id });
+    if (!context || !claimAlarm(context.claim.state)) return undefined;
+    const target = slackDestination(context.settings);
+    if (!target || target.id !== job.destination.id || target.kind !== job.destination.kind) return undefined;
+    // Repeats of the same statement in a session share one alert per state.
+    return {
+      settings: context.settings, target, text: claimText(context.name, context.claim, context.item),
+      path: `/actions/${encodeURIComponent(context.item.id)}`, key: `claim:${context.claim.shareKey}:${context.claim.state}`,
+      // Reply under the item's earlier notification only when it went to the same destination.
+      thread: context.thread?.target === target.id ? { channel: context.thread.channel, ts: context.thread.ts } : undefined,
+      urgent: context.claim.audience === 'others' && context.settings.urgentDuringQuiet !== false,
+    };
+  }
   if (job.kind === 'summary') {
     const { session, actions, settings } = await ctx.runQuery(internal.capture.context, { userId, workspaceId, sessionId: job.sessionId });
     const target = slackDestination(settings);
@@ -98,17 +155,20 @@ async function deliver(ctx: ActionCtx, job: Notification, attempt = 0): Promise<
   const content = await notificationContent(ctx, job);
   if (!content) return;
   const { settings, target, key, text, path } = content;
+  const thread = 'thread' in content ? content.thread : undefined;
+  const urgent = 'urgent' in content && content.urgent;
   const { userId, workspaceId } = job;
   const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'slack' });
   if (!connection) return;
-  if (quiet(settings)) {
+  if (quiet(settings) && !urgent) {
     await ctx.scheduler.runAfter(30 * minute, internal.pipeline.deliverNotification, { notification: job, attempt });
     return;
   }
   const reservation = await ctx.runMutation(internal.pipeline.reserveNotification, { userId, key });
   if (!reservation) return;
   try {
-    await sendSlack(await decrypt(connection.encryptedToken), target, redact(text).slice(0, 2800), renoLink(path, workspaceId));
+    const sent = await sendSlack(await decrypt(connection.encryptedToken), target, redact(text).slice(0, 2800), renoLink(path, workspaceId), thread);
+    await ctx.runMutation(internal.pipeline.saveDelivery, { reservation, target: target.id, channel: sent.channel, ts: sent.ts });
   } catch (error) {
     if (error instanceof SlackRateLimit && attempt < 5) {
       const delay = Math.max(error.delay, 1_000 * 2 ** attempt) + Math.floor(Math.random() * 1_000);

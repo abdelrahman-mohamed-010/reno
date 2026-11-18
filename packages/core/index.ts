@@ -1,7 +1,8 @@
 import type { Capture, Refs } from './capture-schema';
 import { shellWrite } from './shell';
 import type { FolderStatus } from './folders';
-import type { CaptureRules } from './capture-rules';
+import type { CaptureMode, CaptureRules } from './capture-rules';
+import type { ClaimState } from './claims';
 import { commentOperation } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
@@ -11,6 +12,7 @@ export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captur
 export * from './notifications';
 export { commentOperation, commentLocation, type CommentSource } from './comments';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
+export * from './claims';
 
 export const providers = ['slack', 'linear', 'github', 'vercel', 'sentry'] as const;
 export type Provider = typeof providers[number];
@@ -27,7 +29,9 @@ export type Action = ActionData & {
   id: string; sessionId: string; at: number; tool: string; result: 'ok' | 'error';
   content?: string; error?: string; refs: Refs; reviewed?: boolean;
   sentryOutcome?: SentryOutcome; reviewRequested?: boolean;
+  claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
 };
+export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {
   id: string; repo?: string; branch?: string; folder?: string; machineLabel?: string; startedAt: number; endedAt?: number;
 };
@@ -41,6 +45,7 @@ export type Settings = {
   summaries: boolean; quietStart: string; quietEnd: string;
   timeZone?: string; slackUser: string; slackRecipientName?: string; captureRules?: CaptureRules;
   slackChannel?: SlackChannel; activityNotifications?: ActivityNotifications;
+  claimChecks?: boolean; urgentDuringQuiet?: boolean; claimRules?: ClaimRules;
   overrides: { pattern: string; mode: 'show' | 'hide' }[];
 };
 export const defaultSettings: Settings = {

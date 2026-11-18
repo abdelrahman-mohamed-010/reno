@@ -304,16 +304,19 @@ async function slackNotificationChannel(token: string, destination: SlackDestina
   }
 }
 
-export async function sendSlack(token: string, destination: SlackDestination, text: string, url?: string) {
-  const channel = await slackNotificationChannel(token, destination);
+/** Sends a notification and returns where it landed, so later updates can reply in its thread. */
+export async function sendSlack(token: string, destination: SlackDestination, text: string, url?: string, thread?: { channel: string; ts: string }) {
+  const channel = thread?.channel ?? await slackNotificationChannel(token, destination);
   const blocks: unknown[] = [{ type: 'section', text: { type: 'plain_text', text: text.slice(0, 2800) } }];
   if (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open in Reno' }, url }] });
   // A timed-out write may still have reached Slack, so don't retry the send.
   const response = await fetch('https://slack.com/api/chat.postMessage', {
     method: 'POST', redirect: 'error', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channel, text, blocks, mrkdwn: false, unfurl_links: false, unfurl_media: false }), signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({ channel, text, blocks, mrkdwn: false, unfurl_links: false, unfurl_media: false, ...(thread && { thread_ts: thread.ts }) }),
+    signal: AbortSignal.timeout(8000),
   });
   if (response.status === 429) throw new SlackRateLimit(response.headers.get('Retry-After'));
   if (!response.ok) throw new SourceError(response.status, null);
-  z.object({ ok: z.literal(true) }).parse(await response.json());
+  const sent = z.object({ ok: z.literal(true), ts: z.string().optional() }).parse(await response.json());
+  return { channel, ts: sent.ts };
 }
