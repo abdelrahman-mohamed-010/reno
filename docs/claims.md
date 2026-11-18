@@ -371,8 +371,15 @@ Suggested correction: "Correction: #308 isn't merged yet. I'll update when it is
 [Open in Reno]
 ```
 
-- The correction is a fixed template per failed check, never AI-written, so Reno never invents status. Reno doesn't post it; the user copies it.
-- Deduplication key: `claim:{statementId}:{state}`. At most one message per statement per state.
+- The correction is a fixed template per failed check, never AI-written, so Reno never invents status.
+- **Post correction (one click, never automatic).** The user can copy the correction, or post it as a reply where the statement was made:
+  - Slack: a thread reply on the original message, sent by Reno's Slack app. It needs `chat:write`, and the app must be in the channel.
+  - Linear: a comment on the same issue, posted with the workspace's Linear connection.
+  - GitHub: a comment on the same PR or issue, posted with the workspace's GitHub connection.
+  - The original message is never edited. In Slack, Reno's app can't edit a message the agent posted with another login, and editing silently changes what people already read.
+  - Reno shows the exact text and destination before posting. The button only appears when the connection is able to post there. A failed post says why.
+- **One item, one thread.** Claims belong to the action they came from. There is no separate claims inbox. When Reno already sent a Slack notification for that action, the claim alert is a reply in that notification's thread, not a new message.
+- Deduplication key: `claim:{shareKey}:{state}`. Repeats of the same statement in one session send at most one message per state.
 
 ## 11. Data model
 
@@ -427,7 +434,7 @@ claims.run (action: provider APIs, or AI for evidence review) ─▶ claims.reco
 
 ## 13. Frontend
 
-- **Action detail:** a "Claims" section under the message. One row per statement shows the quote, a state chip, the plain `meaning`, one line per check with its evidence and link, the link reason, evidence quotes for reviews, and the copyable correction when False.
+- **Action detail:** a "Claims" section under the message, inside the same item. One compact row per statement shows the state chip and the quote. Evidence is collapsed: expanding a row shows the plain `meaning`, one line per check with its result, evidence value, link and check time, the reason for anything not checked, and, when False, the correction with **Copy** and **Post correction**.
 - **Feed row:** a claim chip from `claimState`.
 - **Inbox:** a "Claims" filter (actions with statements). Needs attention includes the claim reasons.
 - **Session detail:** "6 of 8 statements held · 1 doubtful · 1 watching" at the top.
@@ -453,7 +460,7 @@ claims.run (action: provider APIs, or AI for evidence review) ─▶ claims.reco
 
 ## 16. Out of scope for v1
 
-- Posting corrections automatically: Reno stays read-only.
+- Posting corrections automatically, or editing the original message. Posting is one click with the text shown first.
 - Cursor, Codex and cloud agents.
 - Commit messages as a source.
 - Conditions triggered by anything other than a PR merging or a deployment.
