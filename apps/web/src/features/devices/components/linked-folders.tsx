@@ -19,7 +19,7 @@ export function LinkedFolders({ folders, machines, workspaceId, onError, toast }
   const { active, open, device, selected, conflict, pending, submit, setOpen, clearConflict, changeDevice, begin, moveFolder, unlinkFolder } =
     useFolderLinks({ folders, machines, workspaceId, onError, toast });
   return <SettingsGroup title="Linked folders"
-    description="Claude Code activity under a linked folder goes to this workspace. Linking a parent folder also covers its subfolders.">
+    description="Agent activity under a linked folder goes to this workspace. Linking a parent folder also covers its subfolders.">
     {folders.map((folder) => {
       const machine = machines.find(({ id }) => id === folder.machineId);
       const badge = machine?.revokedAt ? { label: 'Device revoked', tone: 'mute' as const } : folderState[folder.status];
@@ -36,7 +36,7 @@ export function LinkedFolders({ folders, machines, workspaceId, onError, toast }
         : <Button asChild><Link to={workspaceHref('/onboarding', workspaceId)}>Link a device first</Link></Button>}
     </div>
     {open && <Modal open onOpenChange={(next) => { if (!pending) setOpen(next); }} title="Link folder"
-      description="Copy the parent folder’s full path on the device where Claude Code runs.">
+      description="Copy the parent folder’s full path on the device where your agent runs.">
       <Form onSubmit={submit}>
         <Select label="Device" value={device} onChange={changeDevice} options={active.map(({ id, label }) => ({ value: id, label }))}/>
         <Field label="Folder path" required><Input name="path" autoComplete="off" readOnly={pending} maxLength={1202} placeholder="C:\Users\you\Desktop\Example" onChange={clearConflict}/></Field>
@@ -50,7 +50,7 @@ export function LinkedFolders({ folders, machines, workspaceId, onError, toast }
             <Button variant="primary" disabled={pending} onClick={moveFolder}>{pending ? 'Moving…' : 'Move to this workspace'}</Button>
           </FormActions>
         </> : <>
-          <p>Start or resume Claude Code on the selected device to check the link.</p>
+          <p>Start or resume Claude Code or Cursor on the selected device to check the link.</p>
           <FormActions><Button type="submit" variant="primary" disabled={pending || !selected}>{pending ? 'Saving…' : 'Link folder'}</Button></FormActions>
         </>}
       </Form>

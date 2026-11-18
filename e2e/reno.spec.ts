@@ -266,7 +266,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('button', { name: 'Create workspace' }).click();
     await expect(page).toHaveURL(/\/settings\?workspace=/);
     await expect(page.getByRole('button', { name: `Switch workspace, ${name}` })).toBeVisible();
-    await page.getByRole('link', { name: 'Link Claude Code' }).click();
+    await page.getByRole('link', { name: 'Link agents' }).click();
     await expect(page.getByRole('heading', { name: '1 device linked to your account' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Linked devices' }).getByRole('listitem')).toHaveCount(1);
     await expect(page.getByRole('heading', { name: `Link a folder in ${name}` })).toBeVisible();
@@ -292,7 +292,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.goto('/');
     await register(page);
     const setup = await setupCommand();
-    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup])).resolves.toContain('Installed hooks in 2 settings file(s). Cursor’s agent is captured too.');
+    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup])).resolves.toMatch(/Claude Code: hooks installed in 2 settings file\(s\)\.\r?\nCursor: hooks installed/);
     // Cursor's own hooks sit next to the user's, and only run for shell and MCP calls.
     const cursorConfig = JSON.parse(readFileSync(cursorHooks, 'utf8'));
     expect(cursorConfig.version).toBe(1);
@@ -336,7 +336,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
       tool_input: { channel: '#reno-test', text: 'The weekly note is ready.' }, tool_response: { ok: true, channel: 'C012345', ts: '12345678.000001' },
     };
     await expect(page.getByText('Linked', { exact: true })).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('link', { name: 'Link Claude Code' }).click();
+    await page.getByRole('link', { name: 'Link agents' }).click();
     await expect(page.getByRole('heading', { name: 'Folders linked in Sample Beta' })).toBeVisible();
     await page.getByRole('link', { name: 'All actions' }).click();
     await page.getByRole('button', { name: 'Session filter' }).click();

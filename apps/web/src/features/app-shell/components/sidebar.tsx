@@ -19,12 +19,14 @@ const settingsSections = [
   { value: settingsRoutes.integrations, label: 'Integrations', icon: 'plug' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 
-function NavItem({ href, icon, logo, children, count, hot }: {
-  href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean;
+function NavItem({ href, icon, logo, children, count, hot, trailing }: {
+  href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean; trailing?: string[];
 }) {
   return <NavLink end className={`navItem ${hot ? 'hot' : ''}`} to={href}>
     {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
     <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
+    {/* Logos sit where counts do, so labels stay aligned with every other row. */}
+    {trailing && <span className="navLogos" aria-hidden>{trailing.map((name) => <Logo key={name} name={name} size={13}/>)}</span>}
   </NavLink>;
 }
 
@@ -75,11 +77,11 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <NavItem href={pageUrl(routes.all)} icon="layers" count={overview?.partial ? `${total}+` : total}>All actions</NavItem>
       <div className="navLabel">Setup</div>
       <SettingsMenu active={inSettings}/>
-      <NavItem href={pageUrl(routes.onboarding)} logo="claude">Link Claude Code</NavItem>
+      <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor']}>Link agents</NavItem>
     </nav>
     {!collectorLinked && <div className="collectorCard">
       <div><StatusDot/><strong>Collector disconnected</strong></div>
-      <p>Link Claude Code to capture activity.</p>
+      <p>Link Claude Code or Cursor to capture activity.</p>
     </div>}
     <div className="mt-(--space-4) shrink-0 border-t border-line pt-(--space-2)">
       <AccountMenu user={snapshot.user} toast={toast}/>

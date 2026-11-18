@@ -89,8 +89,13 @@ function updateCursorHooks(add: boolean) {
   }
 }
 
-const cursorNote = (result: ReturnType<typeof updateCursorHooks>) =>
-  result === 'installed' || result === 'unchanged' ? ' Cursor’s agent is captured too.' : '';
+/** One line per agent, so it is clear what this device captures. */
+function agentReport(claudeFiles: number, cursor: ReturnType<typeof updateCursorHooks>) {
+  const cursorLine = cursor === 'installed' || cursor === 'unchanged' ? 'Cursor: hooks installed in ~/.cursor/hooks.json.'
+    : cursor === 'not-installed' ? 'Cursor: not found on this device. Run the setup command again after installing it.'
+      : 'Cursor: not set up (see the message above). Claude Code capture is unaffected.';
+  return `Claude Code: hooks installed in ${claudeFiles} settings file(s).\n${cursorLine}`;
+}
 
 function atomicWrite(path: string, contents: string | Buffer) {
   const temp = `${path}.reno-${process.pid}`;
@@ -212,7 +217,8 @@ async function init(args: string[]) {
     throw new Error('Could not install Reno hooks or store the credential in your OS keychain.');
   }
   kick();
-  console.log(`Reno is linked to Claude Code. Installed hooks in ${hookProfiles.length} settings file(s).${cursorNote(updateCursorHooks(true))}`);
+  console.log(`Reno is linked.
+${agentReport(hookProfiles.length, updateCursorHooks(true))}`);
 }
 
 function installForProfiles(current: z.infer<typeof errors>) {
@@ -222,7 +228,8 @@ function installForProfiles(current: z.infer<typeof errors>) {
   const hookProfiles = [...new Set([...current.hookProfiles, ...paths])];
   atomicWrite(configFile, JSON.stringify({ url: current.url, hookCommand: command, hookProfiles }));
   kick();
-  console.log(`Reno repaired the Claude Code hooks in ${paths.length} settings file(s). The existing machine link is active.${cursorNote(updateCursorHooks(true))}`);
+  console.log(`Reno updated this device. The existing machine link is active.
+${agentReport(paths.length, updateCursorHooks(true))}`);
 }
 
 async function repair() {

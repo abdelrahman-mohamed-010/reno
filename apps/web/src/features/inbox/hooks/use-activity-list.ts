@@ -19,7 +19,7 @@ export function useActivityList({ feed, filtered, attention }: { feed: Feed; fil
   const today = new Date().toDateString();
   const groups = [...byDay].map(([day, rows]) => ({ day, rows, title: day === today ? 'Today' : dateOf(rows[0].item.at) }));
 
-  const emptyAction = !filtered && total === 0 && !collectorLinked ? { href: routes.onboarding, label: 'Link Claude Code' }
+  const emptyAction = !filtered && total === 0 && !collectorLinked ? { href: routes.onboarding, label: 'Link agents' }
     : !filtered && total === 0 && !snapshot.folders.length ? { href: settingsRoutes.devices, label: 'Link a folder' }
       : attention && total > 0 ? { href: routes.all, label: 'View all actions' } : undefined;
 
@@ -28,7 +28,7 @@ export function useActivityList({ feed, filtered, attention }: { feed: Feed; fil
     empty: groups.length === 0 && feed.status === 'Exhausted' ? {
       title: filtered ? 'No matching activity' : attention ? 'You’re caught up' : 'No actions yet',
       description: filtered ? 'Change the search or clear your filters.' : attention ? 'Actions that need a closer look appear here.'
-        : 'New actions appear here when Claude Code uses a tracked tool in a linked folder.',
+        : 'New actions appear here when your agent uses a tracked tool in a linked folder.',
       action: emptyAction && { ...emptyAction, href: workspaceHref(emptyAction.href, workspaceId) },
     } : undefined,
   };
