@@ -11,7 +11,7 @@ import { redact } from '../core/index';
 import { captureSchema } from '../core/capture-schema';
 import { folderRoute } from '../core/folders';
 import { credential } from './credential';
-import { enrich, hookNames, normalize } from './hooks';
+import { cursorHookNames, enrich, hookNames, isCursorPayload, normalize, normalizeCursor } from './hooks';
 import { configuredClaudeProfiles } from './editor-profiles';
 import { inspectFolders, resolveFolder } from './folder-routing';
 
@@ -47,6 +47,50 @@ function ownsHook(entry: Record<string, unknown>, previous?: string) {
     : value.match(/^'[^']+\/node' '([^']+)' capture$/)?.[1];
   return Boolean(legacy && /[\\/](?:agent-review\.mjs|reno[\\/]packages[\\/]cli[\\/]dist[\\/]cli\.mjs)$/i.test(legacy));
 }
+
+// Cursor's own agent: user-level hooks in ~/.cursor/hooks.json. See https://cursor.com/docs/agent/hooks.
+const cursorHooksFile = join(homedir(), '.cursor', 'hooks.json');
+const cursorCommand = `${command} --cursor`;
+// Matchers keep the hook off file reads and edits: only shell and MCP calls can act outside the machine.
+const cursorMatchers: Partial<Record<typeof cursorHookNames[number], string>> = { postToolUse: '^Shell$', postToolUseFailure: '^(Shell|MCP:.*)$' };
+const ownsCursorHook = (entry: Record<string, unknown>) => typeof entry.command === 'string' &&
+  /agent-review\.mjs['"]? capture\b/.test(entry.command) && / --cursor$/.test(entry.command);
+
+/** Adds or removes Reno's Cursor hooks. Cursor support is optional: problems here never block Claude Code. */
+function updateCursorHooks(add: boolean) {
+  if (add && !existsSync(join(homedir(), '.cursor'))) return 'not-installed';
+  const original = existsSync(cursorHooksFile) ? readFileSync(cursorHooksFile, 'utf8') : null;
+  if (!add && original === null) return 'unchanged';
+  try {
+    const bom = original?.startsWith('﻿') ? '﻿' : '';
+    const initial = original?.slice(bom.length) ?? '{}\n';
+    const issues: ParseError[] = [];
+    const settings = readObject(parse(initial, issues, { allowTrailingComma: true }) ?? {});
+    if (issues.length) throw new Error('invalid JSON');
+    const hooks = settings.hooks ? readObject(settings.hooks) : {};
+    const format = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: initial.includes('\r\n') ? '\r\n' : '\n' } };
+    let document = initial;
+    if (add && settings.version === undefined) document = applyEdits(document, modify(document, ['version'], 1, format));
+    for (const event of cursorHookNames) {
+      const entries = z.array(z.unknown()).parse(hooks[event] ?? []);
+      const rest = entries.filter((entry) => !ownsCursorHook(readObject(entry)));
+      const matcher = cursorMatchers[event];
+      const next = add ? [...rest, { command: cursorCommand, timeout: 10, ...(matcher && { matcher }) }] : rest;
+      if (JSON.stringify(entries) === JSON.stringify(next)) continue;
+      document = applyEdits(document, modify(document, ['hooks', event], next.length || add ? next : undefined, format));
+    }
+    if (document === initial) return 'unchanged';
+    mkdirSync(resolve(cursorHooksFile, '..'), { recursive: true });
+    atomicWrite(cursorHooksFile, bom + document);
+    return add ? 'installed' : 'removed';
+  } catch {
+    console.error(`Reno couldn’t update ${cursorHooksFile}. Claude Code capture still works; fix that file and run setup again to add Cursor.`);
+    return 'failed';
+  }
+}
+
+const cursorNote = (result: ReturnType<typeof updateCursorHooks>) =>
+  result === 'installed' || result === 'unchanged' ? ' Cursor’s agent is captured too.' : '';
 
 function atomicWrite(path: string, contents: string | Buffer) {
   const temp = `${path}.reno-${process.pid}`;
@@ -168,7 +212,7 @@ async function init(args: string[]) {
     throw new Error('Could not install Reno hooks or store the credential in your OS keychain.');
   }
   kick();
-  console.log(`Reno is linked to Claude Code. Installed hooks in ${hookProfiles.length} settings file(s).`);
+  console.log(`Reno is linked to Claude Code. Installed hooks in ${hookProfiles.length} settings file(s).${cursorNote(updateCursorHooks(true))}`);
 }
 
 function installForProfiles(current: z.infer<typeof errors>) {
@@ -178,7 +222,7 @@ function installForProfiles(current: z.infer<typeof errors>) {
   const hookProfiles = [...new Set([...current.hookProfiles, ...paths])];
   atomicWrite(configFile, JSON.stringify({ url: current.url, hookCommand: command, hookProfiles }));
   kick();
-  console.log(`Reno repaired the Claude Code hooks in ${paths.length} settings file(s). The existing machine link is active.`);
+  console.log(`Reno repaired the Claude Code hooks in ${paths.length} settings file(s). The existing machine link is active.${cursorNote(updateCursorHooks(true))}`);
 }
 
 async function repair() {
@@ -197,7 +241,13 @@ async function capture() {
     input += chunk;
     if (input.length > 2_000_000) return;
   }
-  const parsed = normalize(JSON.parse(input));
+  const payload: unknown = JSON.parse(input);
+  const fromCursorHook = process.argv.includes('--cursor');
+  if (fromCursorHook) process.stdout.write('{}');
+  // Cursor also runs Claude Code's hooks, with Cursor-shaped input. Only Reno's own Cursor hook records those,
+  // so an action is never captured twice.
+  if (isCursorPayload(payload) && !fromCursorHook) return;
+  const parsed = isCursorPayload(payload) ? normalizeCursor(payload) : normalize(payload);
   if (!parsed) return;
   mkdirSync(queue, { recursive: true, mode: 0o700 });
   const path = join(queue, `${parsed.record.at}-${parsed.record.id}-${process.pid}.json`);
@@ -299,6 +349,7 @@ async function main() {
     await post(current.url, '/machine/logout', tokenStore.get());
     const paths = [...new Set([...current.hookProfiles, ...configuredClaudeProfiles()])];
     updateHooks(paths, false, current.hookCommand);
+    updateCursorHooks(false);
     tokenStore.remove();
     unlinkSync(configFile);
     for (const file of readdirSync(queue).filter((name) => /^\d+-[a-f0-9]{64}-\d+\.json$/.test(name))) unlinkSync(join(queue, file));

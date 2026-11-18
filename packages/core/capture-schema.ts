@@ -20,5 +20,7 @@ export const captureSchema = z.object({
   result: z.enum(['ok', 'error']).optional(), content: z.string().max(5000).optional(),
   destination: z.string().max(180).optional(), error: z.string().max(500).optional(),
   refs: refsSchema.default({}),
+  // Which agent acted. Absent means Claude Code.
+  agent: z.enum(['cursor']).optional(),
 });
 export type Capture = z.infer<typeof captureSchema>;

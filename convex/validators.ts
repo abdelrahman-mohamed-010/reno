@@ -20,7 +20,7 @@ export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: t
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
-  error: text, result: v.optional(result), refs,
+  error: text, result: v.optional(result), refs, agent: v.optional(v.literal('cursor')),
 });
 // Retired claims feature. Its rows stay valid until the 7-day retention removes them; nothing writes them now.
 const legacyVerdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
@@ -44,6 +44,7 @@ export const action = v.object({
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
   slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
   undone: v.optional(v.object({ at: v.number(), note: text })),
+  agent: v.optional(v.literal('cursor')),
 });
 export const claimCheck = v.object({
   name: v.string(),

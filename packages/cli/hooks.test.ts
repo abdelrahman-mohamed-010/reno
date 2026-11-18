@@ -199,3 +199,64 @@ describe('Linear issue text', () => {
     expect(record.content).toBe('Open onboarding to all companies\n\nFixed in #314, merged.');
   });
 });
+
+describe('Cursor’s agent', async () => {
+  const { isCursorPayload, normalizeCursor } = await import('./hooks');
+  const common = { conversation_id: 'conv-1', generation_id: 'gen-1', cursor_version: '3.1.0', workspace_roots: ['/work/acme'] };
+  const shellName = process.platform === 'win32' ? 'PowerShell' : 'Bash';
+
+  it('tells Cursor payloads apart from Claude Code ones', () => {
+    expect(isCursorPayload({ ...common, hook_event_name: 'postToolUse' })).toBe(true);
+    expect(isCursorPayload({ hook_event_name: 'PostToolUse', session_id: 's' })).toBe(false);
+  });
+
+  it('records a shell push with its exit code, as Cursor’s agent', () => {
+    const record = normalizeCursor({ ...common, hook_event_name: 'postToolUse', tool_name: 'Shell', tool_use_id: 't1', cwd: '/work/acme',
+      tool_input: { command: 'git push origin main' }, tool_output: JSON.stringify({ exitCode: 0, stdout: 'done' }) })!.record;
+    expect(record).toMatchObject({ agent: 'cursor', sessionId: 'conv-1', tool: shellName, result: 'ok', command: 'git push' });
+    expect(classify(record)).toMatchObject({ app: 'github', type: 'push' });
+  });
+
+  it('marks a rejected shell command as failed from its exit code', () => {
+    const record = normalizeCursor({ ...common, hook_event_name: 'postToolUse', tool_name: 'Shell', tool_use_id: 't2',
+      tool_input: { command: 'git push' }, tool_output: JSON.stringify({ exitCode: 1, stdout: 'rejected' }) })!.record;
+    expect(record.result).toBe('error');
+  });
+
+  it('takes MCP calls from afterMCPExecution, which names the server', () => {
+    const record = normalizeCursor({ ...common, hook_event_name: 'afterMCPExecution', tool_name: 'slack_send_message', mcp_server_name: 'Slack',
+      tool_input: JSON.stringify({ channel_id: 'C1', message: 'Merged #42.' }), result_json: JSON.stringify({ content: [{ type: 'text', text: '{"ok":true,"ts":"1.2"}' }] }) })!.record;
+    expect(record).toMatchObject({ agent: 'cursor', tool: 'mcp__slack__slack_send_message', content: 'Merged #42.', refs: { messageId: '1.2' } });
+    expect(classify(record)).toMatchObject({ app: 'slack', type: 'message' });
+  });
+
+  it('records an MCP error result as a failed attempt', () => {
+    const record = normalizeCursor({ ...common, hook_event_name: 'afterMCPExecution', tool_name: 'save_comment', mcp_server_name: 'Linear',
+      tool_input: { issueId: 'ENG-1', body: 'Done.' }, result_json: JSON.stringify({ isError: true, content: [{ type: 'text', text: 'forbidden' }] }) })!.record;
+    expect(record.result).toBe('error');
+    expect(classify(record)).toMatchObject({ app: 'linear' });
+  });
+
+  it('skips postToolUse for MCP and local tools, so nothing is recorded twice', () => {
+    expect(normalizeCursor({ ...common, hook_event_name: 'postToolUse', tool_name: 'MCP:slack_send_message', tool_use_id: 'x', tool_output: '{}' })).toBeNull();
+    expect(normalizeCursor({ ...common, hook_event_name: 'postToolUse', tool_name: 'Read', tool_use_id: 'y', tool_output: '{}' })).toBeNull();
+  });
+
+  it('records a failed MCP call only when the tool name says which app it was', () => {
+    expect(normalizeCursor({ ...common, hook_event_name: 'postToolUseFailure', tool_name: 'MCP:slack_send_message', tool_use_id: 'f1',
+      tool_input: { channel_id: 'C1', message: 'Hi' }, error_message: 'timeout' })!.record).toMatchObject({ result: 'error', agent: 'cursor' });
+    expect(normalizeCursor({ ...common, hook_event_name: 'postToolUseFailure', tool_name: 'MCP:save_comment', tool_use_id: 'f2', error_message: 'timeout' })).toBeNull();
+  });
+
+  it('starts and ends sessions from the conversation', () => {
+    expect(normalizeCursor({ ...common, hook_event_name: 'sessionStart' })!.record).toMatchObject({ kind: 'start', sessionId: 'conv-1', agent: 'cursor' });
+    expect(normalizeCursor({ ...common, hook_event_name: 'sessionEnd' })!.record).toMatchObject({ kind: 'end' });
+  });
+
+  it('gives two different MCP calls in one turn different IDs, and a repeat the same ID', () => {
+    const call = (message: string) => normalizeCursor({ ...common, hook_event_name: 'afterMCPExecution', tool_name: 'slack_send_message', mcp_server_name: 'slack',
+      tool_input: { channel_id: 'C1', message }, result_json: '{"content":[]}' })!.record.id;
+    expect(call('one')).not.toBe(call('two'));
+    expect(call('one')).toBe(call('one'));
+  });
+});

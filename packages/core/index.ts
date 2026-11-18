@@ -33,6 +33,7 @@ export type Action = ActionData & {
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
   slackNames?: { channel?: string; people: { id: string; name: string }[] };
   undone?: { at: number; note?: string };
+  agent?: 'cursor';
 };
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {

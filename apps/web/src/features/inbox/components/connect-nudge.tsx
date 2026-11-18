@@ -4,7 +4,8 @@ import { providerNames, type Action, type Provider } from '@reno/core';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 
-// Only what Reno actually does once connected. No promises the product doesn't keep.
+// Only what Reno actually does once connected. No promises the product doesn't keep. Sentry isn't listed: its
+// own check section already asks to connect. The button says "Open Integrations" so it never repeats a section's own button.
 const unlocks: Partial<Record<Provider, string[]>> = {
   github: [
     'Check what the agent says about pull requests, CI and reviews against GitHub itself',
@@ -20,7 +21,6 @@ const unlocks: Partial<Record<Provider, string[]>> = {
     'See channel and people names instead of IDs like C0ACMEENG01',
     'Get an alert in Slack the moment a claim the agent made isn’t true',
   ],
-  sentry: ['Find out if an error the agent marked as fixed comes back'],
 };
 
 export function ConnectNudge({ item }: { item: Action }) {
@@ -36,7 +36,7 @@ export function ConnectNudge({ item }: { item: Action }) {
         {list.map((line) => <li key={line} className="flex items-start gap-2"><span className="mt-0.5 shrink-0 text-ok" aria-hidden><Icon name="check" size={14}/></span>{line}</li>)}
       </ul>
       <p className="text-ink-3">Read-only checks use the connection you give Reno. Nothing is posted or deleted without your click.</p>
-      <div><Button asChild size="sm" variant="primary"><Link to={workspaceHref(settingsRoutes.integrations, workspaceId)}>Connect {name}</Link></Button></div>
+      <div><Button asChild size="sm" variant="primary"><Link to={workspaceHref(settingsRoutes.integrations, workspaceId)}>Open Integrations</Link></Button></div>
     </div>
   </ActivitySection>;
 }
