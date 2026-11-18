@@ -5,6 +5,7 @@ import { api, internal } from './_generated/api';
 import { decrypt, encrypt, requireUser } from './lib';
 import { provider, sentryConnection, workspaceId } from './validators';
 import { probeSentry } from './sentry';
+import { findGithubComment, locatable } from './locate';
 import { commentOperation, providerNames, redact, type CommentSource, type Provider, type SentryConnection,
   type SlackChannel, type SlackChannelPage, type SlackDestination, type SlackDirectoryPage, type SlackMember } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../packages/core/comments';
@@ -105,6 +106,16 @@ export const loadComment = action({
     const linearTarget = item.app === 'linear' ? linearCommentLocation(item.refs.url) : undefined;
     const linearId = linearCommentId(item.refs.commentId) ?? linearCommentId(linearTarget?.id);
     const linearHash = linearTarget?.id;
+    // No link was captured: find the comment on GitHub by author, time and pull request, and keep it on the action.
+    if (item.app === 'github' && !githubTarget?.id && locatable(item)) {
+      const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'github' });
+      if (!connection) throw new ConvexError('Connect GitHub in this workspace to find the comment.');
+      const found = await findGithubComment(await decrypt(connection.encryptedToken), item);
+      if (found === 'ambiguous') throw new ConvexError('More than one comment from your account was posted there at that time, so Reno won’t guess which one.');
+      if (found === 'none') throw new ConvexError('Reno couldn’t find a comment from your account on GitHub from that time. It may have been deleted.');
+      await ctx.runMutation(internal.locate.save, { userId, workspaceId, actionId: item.id, ...found });
+      return { body: found.body ?? '', url: found.url, author: found.author };
+    }
     if (item.app === 'github' ? !githubTarget?.id : !linearId && !linearHash) throw new ConvexError('Reno needs an exact comment reference.');
 
     const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: item.app });

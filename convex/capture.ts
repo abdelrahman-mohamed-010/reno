@@ -5,6 +5,7 @@ import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivit
 import { randomToken, requireUser, sha256 } from './lib';
 import { capture, workspaceId } from './validators';
 import { queueClaims } from './claims';
+import { locatable } from './locate';
 
 export const pairCode = action({
   args: {},
@@ -121,6 +122,11 @@ export const ingest = internalMutation({
       if (needsNames && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique()) {
         await ctx.scheduler.runAfter(0, internal.sources.resolveSlackNames, { userId, workspaceId, actionId: action.id });
+      }
+      // A GitHub comment captured without its link is looked up on GitHub, so its text and Undo still work.
+      if (locatable(action) && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique()) {
+        await ctx.scheduler.runAfter(5_000, internal.locate.locateGithubComment, { userId, workspaceId, actionId: action.id });
       }
       const destination = slackActivityDestination(settings, action);
       if (destination) {
