@@ -1,6 +1,7 @@
 @import "./primitives/styles.css";
 @import "./components/shell.css";
 @import "./components/inbox.css";
+@import "./components/markdown.css";
 @import "./components/settings.css";
 @import "./components/onboarding.css";
 @import "./components/responsive.css";

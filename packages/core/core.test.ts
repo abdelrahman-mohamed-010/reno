@@ -67,3 +67,13 @@ describe('display titles', () => {
     expect(displayTitle({ app: 'slack', title: 'Sent a message in #eng' })).toBe('Sent a message in #eng');
   });
 });
+
+describe('Slack formatting as Markdown', () => {
+  it('converts bold, strike, links and mentions, and leaves code alone', async () => {
+    const { slackToMarkdown } = await import('./notifications');
+    expect(slackToMarkdown('<@U0ACMEDEV01> *merged* ~not~ <https://x.dev/a|the PR>', [{ id: 'U0ACMEDEV01', name: 'Jordan' }]))
+      .toBe('@Jordan **merged** ~~not~~ [the PR](https://x.dev/a)');
+    expect(slackToMarkdown('run `a *b* c` and\n```\n*keep*\n```')).toBe('run `a *b* c` and\n```\n*keep*\n```');
+    expect(slackToMarkdown('2 * 3 * 4 and *bold*.')).toBe('2 * 3 * 4 and **bold**.');
+  });
+});
