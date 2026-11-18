@@ -266,11 +266,11 @@ export const updateCaptureRule = mutation({
 });
 
 export const updateClaimRule = mutation({
-  args: { workspaceId, audience: v.union(v.literal('others'), v.literal('you')), mode: captureMode },
-  handler: async (ctx, { workspaceId, audience, mode }) => {
+  args: { workspaceId, mode: captureMode },
+  handler: async (ctx, { workspaceId, mode }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
-    await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, claimRules: { ...current.claimRules, [audience]: mode } }));
+    await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, claimRule: mode }));
   },
 });
 

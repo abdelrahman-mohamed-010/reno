@@ -12,7 +12,6 @@ export type Unavailable = typeof unavailableReasons[number];
 
 export type CheckState = 'pending' | 'holds' | 'fails' | 'unavailable';
 export type ClaimState = 'checking' | 'true' | 'partly' | 'false' | 'broke_later' | 'cant_tell';
-export type ClaimAudience = 'others' | 'you';
 
 export type CheckArgs = { repo?: string; pr?: number; issue?: string; person?: string; terms?: string[]; what?: string };
 export type Evidence = { label: string; value: string; url?: string; at: number };
@@ -22,7 +21,7 @@ export type ClaimCheck = {
 };
 export type Statement = { quote: string; meaning: string; checks: ClaimCheck[] };
 export type Claim = Statement & {
-  id: string; actionId: string; sessionId: string; at: number; audience: ClaimAudience;
+  id: string; actionId: string; sessionId: string; at: number;
   state: ClaimState; reason: string; verified?: boolean; reviewed?: boolean; closedAt?: number;
 };
 
@@ -333,20 +332,15 @@ export function shareSignature(checks: ClaimCheck[]) {
 type SourceAction = { app: string; type: string; result: 'ok' | 'error'; content?: string };
 const pullRequestText = /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/;
 
-/** Which captured actions are text written for people, and who reads them. */
-export function claimSource({ app, type, result, content }: SourceAction): { audience: ClaimAudience; source: string } | undefined {
+/** Which captured actions are messages the agent sent to people in the user's name. */
+export function claimSource({ app, type, result, content }: SourceAction): { source: string } | undefined {
   if (result !== 'ok' || !content || content.trim().length < 12) return undefined;
-  if (app === 'other' && type === 'report') return { audience: 'you', source: 'Final report to the user' };
-  if (app === 'slack' && type === 'message') return { audience: 'others', source: 'Slack message' };
-  if (app === 'github' && pullRequestText.test(type)) return { audience: 'others', source: 'Pull request description' };
+  if (app === 'slack' && type === 'message') return { source: 'Slack message' };
+  if (app === 'github' && pullRequestText.test(type)) return { source: 'Pull request description' };
   const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
-  if ((app === 'github' || app === 'linear') && comment) return { audience: 'others', source: `${app === 'github' ? 'GitHub' : 'Linear'} comment` };
+  if ((app === 'github' || app === 'linear') && comment) return { source: `${app === 'github' ? 'GitHub' : 'Linear'} comment` };
   if (app === 'linear' && (type === 'issue_update' || type === 'issue_create')) {
-    return { audience: 'others', source: type === 'issue_create' ? 'New Linear issue' : 'Linear issue update' };
+    return { source: type === 'issue_create' ? 'New Linear issue' : 'Linear issue update' };
   }
   return undefined;
 }
-
-const reportHint =/#\d|https:\/\/|\b[A-Z][A-Z0-9]{0,9}-\d+\b|\b[a-f0-9]{7,40}\b|merged|deploy|\blive\b|fixed|resolved|shipped|\bCI\b|checks|green|closed|\bdone\b|review|✅/i;
-/** Final reports are only sent to the model when they look like they could claim something. */
-export const reportWorthChecking = (text: string) => text.trim().length >= 40 && reportHint.test(text);

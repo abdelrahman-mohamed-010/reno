@@ -7,12 +7,12 @@ import { captureSchema, refsSchema } from '../core/capture-schema';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../core/comments';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
 
-export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'SessionEnd'] as const;
+export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SessionEnd'] as const;
 const hook = z.object({
   hook_event_name: z.enum(hookNames), session_id: z.string().min(1).max(180),
   cwd: z.string().optional(), tool_name: z.string().max(180).optional(), tool_use_id: z.string().optional(),
   tool_input: z.record(z.string(), z.unknown()).optional(), tool_response: z.unknown().optional(),
-  error: z.string().optional(), last_assistant_message: z.string().optional(),
+  error: z.string().optional(),
 });
 
 function shellArgs(source: string) {
@@ -177,13 +177,6 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const tool = parsed.data.tool_name;
   const input = parsed.data.tool_input ?? {};
   const response = resultPayload(parsed.data.tool_response);
-  if (event === 'Stop') {
-    // Only the agent's final message for the turn is sent. Reno checks it for claims and keeps it only if it has some.
-    const content = text(parsed.data.last_assistant_message, 5000);
-    if (!content?.trim()) return null;
-    const id = createHash('sha256').update(JSON.stringify([session_id, event, content])).digest('hex');
-    return { record: captureSchema.parse(clean({ id, sessionId: session_id, at, kind: 'report', content, refs: {} })), cwd };
-  }
   const kind = event === 'SessionStart' ? 'start' : event === 'SessionEnd' ? 'end' : 'tool';
   const id = createHash('sha256').update(JSON.stringify([
     session_id, event, parsed.data.tool_use_id ?? (kind === 'tool' ? input : event),

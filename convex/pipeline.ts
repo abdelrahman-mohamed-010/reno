@@ -2,7 +2,7 @@ import { v, type Infer } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import {
-  attentionReason, checkLabel, claimAlarm, correction, defaultSettings, redact, slackActivityDestination, slackDestination,
+  attentionReason, checkLabel, claimAlarm, correction, defaultSettings, displayTitle, redact, slackActivityDestination, slackDestination,
   type Action, type ClaimCheck, type Settings,
 } from '../packages/core/index';
 import type { Doc } from './_generated/dataModel';
@@ -106,14 +106,14 @@ function summaryText(actions: Action[]) {
 
 function claimText(name: string, claim: Doc<'statements'>, item: Doc<'actions'>) {
   const heading = claim.state === 'broke_later' ? 'A claim stopped holding' : 'A claim isn’t true';
-  const where = claim.audience === 'you' ? 'In the final report to you' : `In ${item.destination ? `${item.title} · ${item.destination}` : item.title}`;
+  const where = `In ${item.destination ? `${displayTitle(item)} · ${item.destination}` : displayTitle(item)}`;
   const failed = claim.checks.filter((check) => check.state === 'fails').map((check) => `• ${check.note ?? checkLabel(check as ClaimCheck)}`);
   const unchecked = claim.checks.filter((check) => check.state === 'unavailable').length;
   const fix = correction(claim.checks as ClaimCheck[]);
   return [
     `${name} · ${heading}`, where, `“${claim.quote}”`, ...failed,
     ...(unchecked ? [`${unchecked} other part${unchecked === 1 ? '' : 's'} couldn’t be checked.`] : []),
-    ...(fix && claim.audience === 'others' ? [`Suggested correction: ${fix}`] : []),
+    ...(fix ? [`Suggested correction: ${fix}`] : []),
   ].join('\n');
 }
 
@@ -130,7 +130,7 @@ async function notificationContent(ctx: ActionCtx, job: Notification) {
       path: `/actions/${encodeURIComponent(context.item.id)}`, key: `claim:${context.claim.shareKey}:${context.claim.state}`,
       // Reply under the item's earlier notification only when it went to the same destination.
       thread: context.thread?.target === target.id ? { channel: context.thread.channel, ts: context.thread.ts } : undefined,
-      urgent: context.claim.audience === 'others' && context.settings.urgentDuringQuiet !== false,
+      urgent: context.settings.urgentDuringQuiet !== false,
     };
   }
   if (job.kind === 'summary') {

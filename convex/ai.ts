@@ -69,7 +69,7 @@ const schema = {
 };
 
 export type ExtractionInput = {
-  source: string; audience: 'others' | 'you'; destination?: string; text: string;
+  source: string; destination?: string; text: string;
   session: { repo?: string; branch?: string; pullRequests: string[]; issues: string[]; sentryIssues: string[] };
 };
 

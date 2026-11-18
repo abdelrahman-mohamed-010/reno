@@ -42,11 +42,11 @@ function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
         <Button size="sm" onClick={() => state.copy(claim.id, claim.correction!)}>
           <Icon name="copy" size={13}/>{state.copied === claim.id ? 'Copied' : 'Copy'}
         </Button>
-        {claim.audience === 'others' && (claim.posted
+        {claim.posted
           ? <span className="text-ink-3">Posted {checkedAt(claim.posted.at)}{claim.posted.url && <> · <a className="underline" href={claim.posted.url} target="_blank" rel="noreferrer">Open</a></>}</span>
           : state.canPost && <Button size="sm" variant="primary" disabled={state.posting === claim.id} onClick={() => state.postCorrection(claim.id)}>
             {state.posting === claim.id ? 'Posting…' : state.postTarget}
-          </Button>)}
+          </Button>}
       </div>
       {state.failedFor === claim.id && <FormError>{state.postError}</FormError>}
     </div>}

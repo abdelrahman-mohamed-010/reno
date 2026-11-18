@@ -72,7 +72,8 @@ export const ingest = internalMutation({
     const link = linkId && await ctx.db.get('folderLinks', linkId);
     if (!link || link.userId !== userId || link.machineId !== machine._id || link.status !== 'linked' ||
         incoming.at < link.createdAt || incoming.at < (machine.folderRemovedAt ?? 0)) return 'unlinked';
-    if (incoming.kind === 'stop') return 'accepted'; // Older collectors still report their final response.
+    // Older collectors still send the agent's final message. Only what it sends to people is recorded.
+    if (incoming.kind === 'stop' || incoming.kind === 'report') return 'accepted';
     const workspaceId = link.workspaceId;
     const workspace = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
     const settings = workspace?.settings ?? defaultSettings;
@@ -131,10 +132,6 @@ export const ingest = internalMutation({
     await ctx.db.insert('events', {
       userId, workspaceId, id: record.id, capture: { ...record, command: undefined, content: undefined }, processed: true,
     });
-    // The final message is kept only in the extraction job. It is stored only if it contains claims.
-    if (record.kind === 'report' && record.content) {
-      await queueClaims(ctx, settings, { userId, workspaceId, report: { id: record.id, sessionId: record.sessionId, at: record.at, text: record.content } });
-    }
     if (record.kind === 'end' && settings.summaries && slackDestination(settings)) {
       await ctx.scheduler.runAfter(10_000, internal.pipeline.notify, { userId, workspaceId, sessionId: record.sessionId });
     }
