@@ -3,36 +3,17 @@
   <desc id="description">Claude Code and Cursor are connected to a local collector that captures actions from linked folders and redacts known secrets. Convex stores the actions. GitHub, Linear, and Sentry feed evidence into claim checks. The Reno Inbox shows the action, evidence, and suggested corrections.</desc>
   <defs>
     <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" class="grid-dot"/></pattern>
-    <radialGradient id="warm" cx="0" cy=".72" r=".74"><stop class="warm" offset="0"/><stop class="warm" offset="1" stop-opacity="0"/></radialGradient>
-    <radialGradient id="cool" cx=".61" cy=".05" r=".64"><stop class="cool" offset="0"/><stop class="cool" offset="1" stop-opacity="0"/></radialGradient>
-    <clipPath id="frame"><rect width="412" height="752" rx="19"/></clipPath>
+    <clipPath id="frame"><rect width="412" height="752" rx="6"/></clipPath>
     <marker id="arrow-activity" viewBox="0 0 10 12" markerWidth="10" markerHeight="12" refX="8.8" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 2 8 6 2 10" class="head activity"/></marker>
     <marker id="arrow-evidence" viewBox="0 0 10 12" markerWidth="10" markerHeight="12" refX="8.8" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 2 8 6 2 10" class="head evidence"/></marker>
     <style>
-      svg {
-        --board:#f7f8fb; --grid:#aeb8cc; --frame:#e0e5ef; --zone:#fbfcff; --zone-line:#c8d0e1;
-        --warm:#faeadf; --cool:#e5f1ed; --ink:#1b2334; --muted:#49566c; --node:#fff; --line:#d8dfee;
-        --shadow:#a3acc738; --flow:#5157c0; --evidence:#167967;
-        --claude-bg:#fff0e8; --claude-line:#efc6b6; --cursor-bg:#fff; --cursor-line:#d8dfee;
-        --github-bg:#fff; --github-line:#d8dfee; --linear-bg:#eeeffc; --linear-line:#d5d7f5;
-        --sentry-bg:#f6effe; --sentry-line:#e0d2f2; --backend:#f6faff; --backend-line:#bfcae7;
-        --inbox:#f3f3ff; --inbox-line:#bfc3f2; --alert-bg:#fce6e8; --alert-ink:#9a2938;
-      }
+      svg { --board:#eef0f3; --grid:#aeb2ba; --frame:#e1e4e9; --zone:#f8f9fa; --zone-line:#aeb2ba; --ink:#15171c; --muted:#4b505a; --node:#fff; --line:#e1e4e9; --line-2:#eceef1; --flow:#2f45e8; --evidence:#126c41; --inbox-cap:#aeb2ba; --inbox-header:#f8f9fa; --alert-bg:#fcebec; --alert-ink:#bd3036; --alert-line:#f3c4c6; }
       @media(prefers-color-scheme: dark) {
-        svg {
-          --board:#171921; --grid:#4c5772; --frame:#363d4f; --zone:#1b2030; --zone-line:#424d66;
-          --warm:#322522; --cool:#202f34; --ink:#f2f3fc; --muted:#b6c1d8; --node:#232838; --line:#444e66;
-          --shadow:#070a1275; --flow:#a9adff; --evidence:#7be0c3;
-          --claude-bg:#3c2a26; --claude-line:#8d5a47; --cursor-bg:#242838; --cursor-line:#535c75;
-          --github-bg:#242838; --github-line:#535c75; --linear-bg:#2f3350; --linear-line:#595f83;
-          --sentry-bg:#322841; --sentry-line:#63517b; --backend:#242b3d; --backend-line:#526385;
-          --inbox:#2b2d4c; --inbox-line:#686eaf; --alert-bg:#542e39; --alert-ink:#ffbbc0;
-        }
+        svg { --board:#121419; --grid:#5a606c; --frame:#2a2e37; --zone:#1d2027; --zone-line:#5a606c; --ink:#eceef2; --muted:#b4b9c3; --node:#181b21; --line:#2a2e37; --line-2:#23272f; --flow:#98a4ff; --evidence:#4cc38a; --inbox-cap:#5a606c; --inbox-header:#1d2027; --alert-bg:#3a1c1f; --alert-ink:#f78387; --alert-line:#5e2a2e; }
         .mono { filter:invert(1); }
         .sentry-logo { filter:brightness(1.3); }
       }
-      .grid-dot { fill:var(--grid); opacity:.53; }
-      .warm { stop-color:var(--warm); } .cool { stop-color:var(--cool); }
+      .grid-dot { fill:var(--grid); opacity:.33; }
       .frame { fill:none; stroke:var(--frame); }
       .zone { fill:var(--zone); fill-opacity:.73; stroke:var(--zone-line); stroke-width:1.4; stroke-dasharray:5 6; }
       .wire,.head { fill:none; stroke-width:2.3; stroke-linecap:round; stroke-linejoin:round; }
@@ -40,20 +21,14 @@
       .wire.evidence { stroke-width:1.8; stroke-dasharray:4 5; }
       .junction.activity { fill:var(--flow); } .junction.evidence { fill:var(--evidence); }
       .port { fill:var(--node); stroke-width:2; }
-      .node-shadow { fill:var(--shadow); }
-      .badge,.node { fill:var(--node); stroke:var(--line); stroke-width:1.3; }
-      .claude { fill:var(--claude-bg); stroke:var(--claude-line); }
-      .cursor { fill:var(--cursor-bg); stroke:var(--cursor-line); }
-      .github { fill:var(--github-bg); stroke:var(--github-line); }
-      .linear { fill:var(--linear-bg); stroke:var(--linear-line); }
-      .sentry { fill:var(--sentry-bg); stroke:var(--sentry-line); }
-      .backend { fill:var(--backend); stroke:var(--backend-line); }
-      .inbox { fill:var(--inbox); stroke:var(--inbox-line); }
-      .divider { stroke:var(--inbox-line); stroke-opacity:.76; }
-      .alert { fill:var(--alert-bg); } .alert-dot { fill:var(--alert-ink); }
-      text { font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; fill:var(--ink); }
-      .title { font-size:20px; font-weight:740; letter-spacing:-.35px; }
-      .provider { font-size:15px; font-weight:690; letter-spacing:-.12px; }
+      .badge,.node { fill:var(--node); stroke:var(--line); stroke-width:1; }
+      .inbox-head { fill:var(--inbox-header); }
+      .inbox-cap { stroke:var(--inbox-cap); stroke-width:2.5; stroke-linecap:round; }
+      .divider { stroke:var(--line-2); }
+      .alert { fill:var(--alert-bg); stroke:var(--alert-line); } .alert-dot { fill:var(--alert-ink); }
+      text { font-family:"Schibsted Grotesk",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; fill:var(--ink); }
+      .title { font-size:19px; font-weight:650; letter-spacing:-.35px; }
+      .provider { font-size:15px; font-weight:600; letter-spacing:-.12px; }
       .body { font-size:14px; fill:var(--muted); }
       .group-label { font-size:12px; font-weight:740; letter-spacing:1.2px; fill:var(--muted); }
       .edge-label { font-size:13px; font-weight:620; fill:var(--flow); }
@@ -63,12 +38,10 @@
   </defs>
   <g clip-path="url(#frame)">
     <rect width="412" height="752" fill="var(--board)"/>
-    <rect width="412" height="752" fill="url(#warm)"/>
-    <rect width="412" height="752" fill="url(#cool)"/>
     <rect width="412" height="752" fill="url(#grid)"/>
   </g>
-  <rect x=".5" y=".5" width="411" height="751" rx="19" class="frame"/>
-  <rect x="28" y="23" width="356" height="255" rx="16" class="zone"/>
+  <rect x=".5" y=".5" width="411" height="751" rx="6" class="frame"/>
+  <rect x="28" y="23" width="356" height="255" rx="6" class="zone"/>
   <text x="206" y="48" text-anchor="middle" class="group-label">ON YOUR MACHINE</text>
   <path class="wire activity" d="M125 151C132 163 181 153 206 171"/>
   <path class="wire activity" d="M287 151C280 163 231 153 206 171"/>
@@ -83,32 +56,28 @@
   <circle cx="206" cy="171" r="3.5" class="junction activity"/>
   <circle cx="206" cy="455" r="3.5" class="junction evidence"/>
   <g>
-    <circle cx="125" cy="91" r="32" class="node-shadow"/>
-    <circle cx="125" cy="88" r="32" class="badge claude"/>
+    <rect x="93" y="56" width="64" height="64" rx="4" class="badge"/>
     <svg x="110" y="73" width="30" height="30" viewBox="0 0 248 248" fill="none" class="logo">
       <path d="M52.4285 162.873L98.7844 136.879L99.5485 134.602L98.7844 133.334H96.4921L88.7237 132.862L62.2346 132.153L39.3113 131.207L17.0249 130.026L11.4214 128.844L6.2 121.873L6.7094 118.447L11.4214 115.257L18.171 115.847L33.0711 116.911L55.485 118.447L71.6586 119.392L95.728 121.873H99.5485L100.058 120.337L98.7844 119.392L97.7656 118.447L74.5877 102.732L49.4995 86.1905L36.3823 76.62L29.3779 71.7757L25.8121 67.2858L24.2839 57.3608L30.6515 50.2716L39.3113 50.8623L41.4763 51.4531L50.2636 58.1879L68.9842 72.7209L93.4357 90.6804L97.0015 93.6343L98.4374 92.6652L98.6571 91.9801L97.0015 89.2625L83.757 65.2772L69.621 40.8192L63.2534 30.6579L61.5978 24.632C60.9565 22.1032 60.579 20.0111 60.579 17.4246L67.8381 7.49965L71.9133 6.19995L81.7193 7.49965L85.7946 11.0443L91.9074 24.9865L101.714 46.8451L116.996 76.62L121.453 85.4816L123.873 93.6343L124.764 96.1155H126.292V94.6976L127.566 77.9197L129.858 57.3608L132.15 30.8942L132.915 23.4505L136.608 14.4708L143.994 9.62643L149.725 12.344L154.437 19.0788L153.8 23.4505L150.998 41.6463L145.522 70.1215L141.957 89.2625H143.994L146.414 86.7813L156.093 74.0206L172.266 53.698L179.398 45.6635L187.803 36.802L193.152 32.5484H203.34L210.726 43.6549L207.415 55.1159L196.972 68.3492L188.312 79.5739L175.896 96.2095L168.191 109.585L168.882 110.689L170.738 110.53L198.755 104.504L213.91 101.787L231.994 98.7149L240.144 102.496L241.036 106.395L237.852 114.311L218.495 119.037L195.826 123.645L162.07 131.592L161.696 131.893L162.137 132.547L177.36 133.925L183.855 134.279H199.774L229.447 136.524L237.215 141.605L241.8 147.867L241.036 152.711L229.065 158.737L213.019 154.956L175.45 145.977L162.587 142.787H160.805V143.85L171.502 154.366L191.242 172.089L215.82 195.011L217.094 200.682L213.91 205.172L210.599 204.699L188.949 188.394L180.544 181.069L161.696 165.118H160.422V166.772L164.752 173.152L187.803 207.771L188.949 218.405L187.294 221.832L181.308 223.959L174.813 222.777L161.187 203.754L147.305 182.486L136.098 163.345L134.745 164.2L128.075 235.42L125.019 239.082L117.887 241.8L111.902 237.31L108.718 229.984L111.902 215.452L115.722 196.547L118.779 181.541L121.58 162.873L123.291 156.636L123.14 156.219L121.773 156.449L107.699 175.752L86.304 204.699L69.3663 222.777L65.291 224.431L58.2867 220.768L58.9235 214.27L62.8713 208.48L86.304 178.705L100.44 160.155L109.551 149.507L109.462 147.967L108.959 147.924L46.6977 188.512L35.6182 189.93L30.7788 185.44L31.4156 178.115L33.7079 175.752L52.4285 162.873Z" fill="#D97757"/>
     </svg>
     <text x="125" y="141" text-anchor="middle" class="provider">Claude Code</text>
   </g>
   <g>
-    <circle cx="287" cy="91" r="32" class="node-shadow"/>
-    <circle cx="287" cy="88" r="32" class="badge cursor"/>
+    <rect x="255" y="56" width="64" height="64" rx="4" class="badge"/>
     <svg x="269.5" y="70.5" width="35" height="35" viewBox="635 335 330 330" fill="none" class="logo mono">
       <path fill="#26251E" d="M924.213 422.328L806.122 354.147C802.329 351.956 797.653 351.956 793.861 354.147L675.775 422.328C672.588 424.17 670.617 427.572 670.617 431.257V568.738C670.617 572.423 672.583 575.829 675.775 577.667L793.866 645.847C797.659 648.038 802.335 648.038 806.127 645.847L924.218 577.667C927.405 575.824 929.376 572.423 929.376 568.738V431.257C929.376 427.572 927.41 424.165 924.218 422.328H924.213ZM916.799 436.768L802.801 634.219C802.029 635.547 799.994 635.006 799.994 633.463V504.178C799.994 501.596 798.612 499.207 796.373 497.906L684.41 433.265C683.081 432.494 683.622 430.459 685.165 430.459H913.162C916.398 430.459 918.422 433.967 916.805 436.774H916.799V436.768Z"/>
     </svg>
     <text x="287" y="141" text-anchor="middle" class="provider">Cursor</text>
   </g>
   <g>
-    <circle cx="109" cy="366" r="29" class="node-shadow"/>
-    <circle cx="109" cy="363" r="29" class="badge github"/>
+    <rect x="80" y="334" width="58" height="58" rx="4" class="badge"/>
     <svg x="94" y="348" width="30" height="30" viewBox="0 0 32 32" fill="none" class="logo mono">
       <path fill-rule="evenodd" clip-rule="evenodd" d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z" fill="#24292E"/>
     </svg>
     <text x="109" y="413" text-anchor="middle" class="provider">GitHub</text>
   </g>
   <g>
-    <circle cx="206" cy="366" r="29" class="node-shadow"/>
-    <circle cx="206" cy="363" r="29" class="badge linear"/>
+    <rect x="177" y="334" width="58" height="58" rx="4" class="badge"/>
     <svg x="191" y="348" width="30" height="30" viewBox="0 0 100 100" fill="#222326" class="logo mono">
       <path
     d="M1.22541 61.5228c-.2225-.9485.90748-1.5459 1.59638-.857L39.3342 97.1782c.6889.6889.0915 1.8189-.857 1.5964C20.0515 94.4522 5.54779 79.9485 1.22541 61.5228ZM.00189135 46.8891c-.01764375.2833.08887215.5599.28957165.7606L52.3503 99.7085c.2007.2007.4773.3075.7606.2896 2.3692-.1476 4.6938-.46 6.9624-.9259.7645-.157 1.0301-1.0963.4782-1.6481L2.57595 39.4485c-.55186-.5519-1.49117-.2863-1.648174.4782-.465915 2.2686-.77832 4.5932-.92588465 6.9624ZM4.21093 29.7054c-.16649.3738-.08169.8106.20765 1.1l64.77602 64.776c.2894.2894.7262.3742 1.1.2077 1.7861-.7956 3.5171-1.6927 5.1855-2.684.5521-.328.6373-1.0867.1832-1.5407L8.43566 24.3367c-.45409-.4541-1.21271-.3689-1.54074.1832-.99132 1.6684-1.88843 3.3994-2.68399 5.1855ZM12.6587 18.074c-.3701-.3701-.393-.9637-.0443-1.3541C21.7795 6.45931 35.1114 0 49.9519 0 77.5927 0 100 22.4073 100 50.0481c0 14.8405-6.4593 28.1724-16.7199 37.3375-.3903.3487-.984.3258-1.3542-.0443L12.6587 18.074Z"
@@ -117,30 +86,31 @@
     <text x="206" y="413" text-anchor="middle" class="provider">Linear</text>
   </g>
   <g>
-    <circle cx="303" cy="366" r="29" class="node-shadow"/>
-    <circle cx="303" cy="363" r="29" class="badge sentry"/>
+    <rect x="274" y="334" width="58" height="58" rx="4" class="badge"/>
     <svg x="288" y="348" width="30" height="30" viewBox="0 0 16 16" fill="none" class="logo">
       <path fill="#6C5FC7" d="M8 0.67C8.26 0.67 8.52 0.74 8.74 0.88C8.97 1.01 9.15 1.2 9.28 1.43L15.8 13.05C15.93 13.28 16 13.54 16 13.81C16 14.01 15.96 14.21 15.89 14.39L15.81 14.59C15.68 14.82 15.5 15.01 15.27 15.14C15.05 15.28 14.79 15.35 14.53 15.35H13V14.08H14.53C14.57 14.08 14.61 14.07 14.65 14.05C14.69 14.03 14.72 14 14.74 13.96C14.76 13.92 14.78 13.88 14.78 13.84C14.78 13.79 14.76 13.75 14.74 13.71L8.22 2.08C8.2 2.04 8.17 2.01 8.13 1.99C8.09 1.97 8.05 1.96 8.01 1.96C7.97 1.96 7.93 1.97 7.89 1.99C7.85 2.01 7.82 2.04 7.8 2.08L6.3 4.75C7.83 5.78 9.1 7.15 10 8.75C11.01 10.57 11.53 12.62 11.52 14.7V15.3H7.58V14.67C7.59 13.3 7.24 11.95 6.58 10.75C6.02 9.75 5.25 8.89 4.32 8.22L3.58 9.54C4.29 10.08 4.88 10.76 5.31 11.54C5.85 12.51 6.13 13.59 6.13 14.7V15.33H1.48C1.22 15.33 0.96 15.26 0.74 15.13C0.51 14.99 0.33 14.8 0.2 14.57C0.07 14.34 -0 14.08 -0 13.81C-0 13.54 0.07 13.28 0.2 13.05L1.14 11.37C1.53 11.51 1.9 11.73 2.21 12L1.27 13.68C1.25 13.72 1.24 13.76 1.24 13.81C1.24 13.85 1.25 13.89 1.27 13.93C1.29 13.97 1.32 14 1.36 14.02C1.4 14.04 1.44 14.05 1.48 14.05H4.86C4.76 13.29 4.49 12.55 4.08 11.91C3.66 11.26 3.1 10.72 2.44 10.32L1.91 10L3.88 6.5L4.41 6.81C5.76 7.62 6.88 8.77 7.65 10.15C8.32 11.35 8.72 12.69 8.81 14.06H10.29C10.19 12.42 9.72 10.82 8.92 9.39C8.03 7.78 6.73 6.44 5.15 5.5L4.61 5.18L6.72 1.43C6.85 1.2 7.03 1.01 7.26 0.88C7.48 0.74 7.74 0.67 8 0.67Z"/>
     </svg>
     <text x="303" y="413" text-anchor="middle" class="provider">Sentry</text>
   </g>
   <g>
-    <rect x="87" y="188" width="238" height="86" rx="16" class="node-shadow"/><rect x="87" y="185" width="238" height="86" rx="16" class="node"/>
+    <rect x="87" y="185" width="238" height="86" rx="4" class="node"/>
     <text x="106" y="216" text-anchor="start" class="title">Local collector</text>
     <text x="106" y="240" text-anchor="start" class="body">Linked folders only</text>
     <text x="106" y="260" text-anchor="start" class="body">Redacts known secrets</text>
   </g>
   <g>
-    <rect x="69" y="475" width="274" height="91" rx="16" class="node-shadow"/><rect x="69" y="472" width="274" height="91" rx="16" class="node backend"/>
+    <rect x="69" y="472" width="274" height="91" rx="4" class="node backend"/>
     <text x="88" y="503" text-anchor="start" class="title">Store &amp; verify</text>
     <text x="88" y="527" text-anchor="start" class="body">Convex backend</text>
     <text x="88" y="547" text-anchor="start" class="body">Checks claims against evidence</text>
   </g>
   <g>
-    <rect x="69" y="600" width="274" height="139" rx="16" class="node-shadow"/><rect x="69" y="596" width="274" height="139" rx="16" class="node inbox"/>
+    <rect x="69" y="596" width="274" height="139" rx="4" class="node inbox"/>
+    <path class="inbox-head" d="M70 601Q70 597 74 597H338Q342 597 342 601V639H70Z"/>
+    <path class="inbox-cap" d="M73 597.5H339"/>
     <text x="88" y="626" text-anchor="start" class="title">Reno Inbox</text>
     <path class="divider" d="M69 639h274"/>
-    <rect x="88" y="652" width="112" height="23" rx="11.5" class="alert"/>
+    <rect x="88" y="652" width="108" height="22" rx="3" class="alert"/>
     <circle cx="98.5" cy="663.5" r="2.5" class="alert-dot"/>
     <text x="106" y="667" text-anchor="start" class="alert-label">Needs attention</text>
     <text x="88" y="697" text-anchor="start" class="example">PR #310 is still open</text>
