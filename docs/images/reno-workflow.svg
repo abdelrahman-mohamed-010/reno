@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="304" viewBox="0 0 1152 304" role="img" aria-labelledby="heading description">
+  <title id="heading">How Reno captures activity and checks claims</title>
+  <desc id="description">Claude Code and Cursor send shell and MCP actions from linked folders to the local Reno collector. It redacts known secrets before sending activity to Convex. Reno checks claims against GitHub, Linear and Sentry. The Reno Inbox shows actions, evidence and suggested corrections.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M1.5 1.5 6 4 1.5 6.5" fill="none" stroke="var(--edge)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></marker>
+    <style>
+      svg { --surface:#f3f5f8; --card:#fff; --line:#dfe3eb; --ink:#15171c; --muted:#525b6b; --tint:#edf0ff; --brand:#2f45e8; --edge:#707d92; --mark:#15171c; --mark-ink:#fff; --accent-line:#bdc7fa; --accent-card:#f9faff; }
+      @media(prefers-color-scheme: dark) {
+        svg { --surface:#121419; --card:#191c23; --line:#343842; --ink:#eceef3; --muted:#b1b9c6; --tint:#272f56; --brand:#adb9ff; --edge:#a5adc0; --mark:#e9ebf2; --mark-ink:#171920; --accent-line:#5e6ab2; --accent-card:#1c2033; }
+        .mono-logo { filter: invert(1); }
+      }
+      .surface { fill:var(--surface); stroke:var(--line); }
+      .card,.pill { fill:var(--card); stroke:var(--line); }
+      .accent { fill:var(--accent-card); stroke:var(--accent-line); }
+      .icon-tile { fill:var(--tint); }
+      .stage-icon { stroke:var(--brand); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+      .mark-tile { fill:var(--mark); }
+      .edge { stroke:var(--edge); stroke-width:1.6; fill:none; stroke-linecap:round; }
+      .evidence-edge { stroke-dasharray:3 4; }
+      text { font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+      .label { font-size:21px; font-weight:700; fill:var(--ink); letter-spacing:-.4px; }
+      .body { font-size:15px; fill:var(--muted); }
+      .brand { font-size:14px; font-weight:650; fill:var(--ink); }
+      .caption { font-size:12px; font-weight:700; letter-spacing:.8px; fill:var(--muted); }
+    </style>
+  </defs>
+  <rect class="surface" x=".5" y=".5" width="1151" height="303" rx="16"/>
+  <rect class="card" x="24" y="25" width="246" height="164" rx="12"/>
+  <rect class="card" x="310" y="25" width="246" height="164" rx="12"/>
+  <rect class="card" x="596" y="25" width="246" height="164" rx="12"/>
+  <rect class="card accent" x="882" y="25" width="246" height="164" rx="12"/>
+  <path class="edge" d="M279 107L301 107" marker-end="url(#arrow)"/>
+  <path class="edge" d="M565 107L587 107" marker-end="url(#arrow)"/>
+  <path class="edge" d="M851 107L873 107" marker-end="url(#arrow)"/>
+  <text class="label" x="44" y="58">AI agents</text>
+  <rect class="pill" x="44" y="75" width="134" height="32" rx="7"/><svg x="54" y="82" width="18" height="18" viewBox="0 0 248 248" fill="none"><path d="M52.4285 162.873L98.7844 136.879L99.5485 134.602L98.7844 133.334H96.4921L88.7237 132.862L62.2346 132.153L39.3113 131.207L17.0249 130.026L11.4214 128.844L6.2 121.873L6.7094 118.447L11.4214 115.257L18.171 115.847L33.0711 116.911L55.485 118.447L71.6586 119.392L95.728 121.873H99.5485L100.058 120.337L98.7844 119.392L97.7656 118.447L74.5877 102.732L49.4995 86.1905L36.3823 76.62L29.3779 71.7757L25.8121 67.2858L24.2839 57.3608L30.6515 50.2716L39.3113 50.8623L41.4763 51.4531L50.2636 58.1879L68.9842 72.7209L93.4357 90.6804L97.0015 93.6343L98.4374 92.6652L98.6571 91.9801L97.0015 89.2625L83.757 65.2772L69.621 40.8192L63.2534 30.6579L61.5978 24.632C60.9565 22.1032 60.579 20.0111 60.579 17.4246L67.8381 7.49965L71.9133 6.19995L81.7193 7.49965L85.7946 11.0443L91.9074 24.9865L101.714 46.8451L116.996 76.62L121.453 85.4816L123.873 93.6343L124.764 96.1155H126.292V94.6976L127.566 77.9197L129.858 57.3608L132.15 30.8942L132.915 23.4505L136.608 14.4708L143.994 9.62643L149.725 12.344L154.437 19.0788L153.8 23.4505L150.998 41.6463L145.522 70.1215L141.957 89.2625H143.994L146.414 86.7813L156.093 74.0206L172.266 53.698L179.398 45.6635L187.803 36.802L193.152 32.5484H203.34L210.726 43.6549L207.415 55.1159L196.972 68.3492L188.312 79.5739L175.896 96.2095L168.191 109.585L168.882 110.689L170.738 110.53L198.755 104.504L213.91 101.787L231.994 98.7149L240.144 102.496L241.036 106.395L237.852 114.311L218.495 119.037L195.826 123.645L162.07 131.592L161.696 131.893L162.137 132.547L177.36 133.925L183.855 134.279H199.774L229.447 136.524L237.215 141.605L241.8 147.867L241.036 152.711L229.065 158.737L213.019 154.956L175.45 145.977L162.587 142.787H160.805V143.85L171.502 154.366L191.242 172.089L215.82 195.011L217.094 200.682L213.91 205.172L210.599 204.699L188.949 188.394L180.544 181.069L161.696 165.118H160.422V166.772L164.752 173.152L187.803 207.771L188.949 218.405L187.294 221.832L181.308 223.959L174.813 222.777L161.187 203.754L147.305 182.486L136.098 163.345L134.745 164.2L128.075 235.42L125.019 239.082L117.887 241.8L111.902 237.31L108.718 229.984L111.902 215.452L115.722 196.547L118.779 181.541L121.58 162.873L123.291 156.636L123.14 156.219L121.773 156.449L107.699 175.752L86.304 204.699L69.3663 222.777L65.291 224.431L58.2867 220.768L58.9235 214.27L62.8713 208.48L86.304 178.705L100.44 160.155L109.551 149.507L109.462 147.967L108.959 147.924L46.6977 188.512L35.6182 189.93L30.7788 185.44L31.4156 178.115L33.7079 175.752L52.4285 162.873Z" fill="#D97757"/></svg><text class="brand" x="81" y="97">Claude Code</text>
+  <rect class="pill" x="44" y="113" width="134" height="32" rx="7"/><svg class="mono-logo" x="54" y="120" width="18" height="18" viewBox="635 335 330 330" fill="none"><path fill="#26251E" d="M924.213 422.328L806.122 354.147C802.329 351.956 797.653 351.956 793.861 354.147L675.775 422.328C672.588 424.17 670.617 427.572 670.617 431.257V568.738C670.617 572.423 672.583 575.829 675.775 577.667L793.866 645.847C797.659 648.038 802.335 648.038 806.127 645.847L924.218 577.667C927.405 575.824 929.376 572.423 929.376 568.738V431.257C929.376 427.572 927.41 424.165 924.218 422.328H924.213ZM916.799 436.768L802.801 634.219C802.029 635.547 799.994 635.006 799.994 633.463V504.178C799.994 501.596 798.612 499.207 796.373 497.906L684.41 433.265C683.081 432.494 683.622 430.459 685.165 430.459H913.162C916.398 430.459 918.422 433.967 916.805 436.774H916.799V436.768Z"/></svg><text class="brand" x="81" y="135">Cursor</text>
+  <text class="body" x="44" y="170">Shell and MCP tool calls</text>
+  <rect class="icon-tile" x="330" y="43" width="40" height="40" rx="10"/>
+    <svg x="339" y="52" width="22" height="22" viewBox="0 0 24 24" fill="none" class="stage-icon"><rect x="3.5" y="4.5" width="17" height="12" rx="1.8"/><path d="M2 19.5h20m-13-8.5h6m-3-3v6"/></svg>
+  <text class="label" x="330" y="112">Local collector</text>
+  <text class="body" x="330" y="139">Records from linked folders</text>
+  <text class="body" x="330" y="161">and redacts known secrets.</text>
+  <rect class="icon-tile" x="616" y="43" width="40" height="40" rx="10"/>
+    <svg x="625" y="52" width="22" height="22" viewBox="0 0 24 24" fill="none" class="stage-icon"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.65 3.35 3 7.5 3s7.5-1.35 7.5-3V6m-15 6v6c0 1.65 3.35 3 7.5 3s7.5-1.35 7.5-3v-6"/></svg>
+  <text class="label" x="616" y="112">Reno backend</text>
+  <text class="body" x="616" y="139">Stores actions in Convex</text>
+  <text class="body" x="616" y="161">and checks claims.</text>
+  <rect class="mark-tile" x="902" y="43" width="40" height="40" rx="10"/>
+    <svg x="910" y="51" width="24" height="24" viewBox="0 0 14 14"><path d="M2.5 11V2.5h5.7M5.1 7.4 7 9.3l4.6-4.6" fill="none" stroke="var(--mark-ink)" stroke-width="1.65"/><path d="M10.3 10.2h2.3v2.3h-2.3z" fill="#efa22a"/></svg>
+  <text class="label" x="902" y="112">Reno Inbox</text>
+  <text class="body" x="902" y="139">Review the action, evidence</text>
+  <text class="body" x="902" y="161">and suggested corrections.</text>
+  <path class="edge evidence-edge" d="M719 217L719 196" marker-end="url(#arrow)"/>
+  <rect class="card" x="541" y="224" width="356" height="59" rx="12"/>
+  <text class="caption" x="557" y="247">EVIDENCE SOURCES</text>
+  <svg class="mono-logo" x="557" y="255" width="17" height="17" viewBox="0 0 32 32" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z" fill="#24292E"/></svg><text class="brand" x="583" y="270">GitHub</text>
+  <svg class="mono-logo" x="657" y="255" width="17" height="17" viewBox="0 0 100 100" fill="#222326"><path
+    d="M1.22541 61.5228c-.2225-.9485.90748-1.5459 1.59638-.857L39.3342 97.1782c.6889.6889.0915 1.8189-.857 1.5964C20.0515 94.4522 5.54779 79.9485 1.22541 61.5228ZM.00189135 46.8891c-.01764375.2833.08887215.5599.28957165.7606L52.3503 99.7085c.2007.2007.4773.3075.7606.2896 2.3692-.1476 4.6938-.46 6.9624-.9259.7645-.157 1.0301-1.0963.4782-1.6481L2.57595 39.4485c-.55186-.5519-1.49117-.2863-1.648174.4782-.465915 2.2686-.77832 4.5932-.92588465 6.9624ZM4.21093 29.7054c-.16649.3738-.08169.8106.20765 1.1l64.77602 64.776c.2894.2894.7262.3742 1.1.2077 1.7861-.7956 3.5171-1.6927 5.1855-2.684.5521-.328.6373-1.0867.1832-1.5407L8.43566 24.3367c-.45409-.4541-1.21271-.3689-1.54074.1832-.99132 1.6684-1.88843 3.3994-2.68399 5.1855ZM12.6587 18.074c-.3701-.3701-.393-.9637-.0443-1.3541C21.7795 6.45931 35.1114 0 49.9519 0 77.5927 0 100 22.4073 100 50.0481c0 14.8405-6.4593 28.1724-16.7199 37.3375-.3903.3487-.984.3258-1.3542-.0443L12.6587 18.074Z"
+  /></svg><text class="brand" x="683" y="270">Linear</text>
+  <svg x="754" y="255" width="17" height="17" viewBox="0 0 16 16" fill="none"><path fill="#6C5FC7" d="M8 0.67C8.26 0.67 8.52 0.74 8.74 0.88C8.97 1.01 9.15 1.2 9.28 1.43L15.8 13.05C15.93 13.28 16 13.54 16 13.81C16 14.01 15.96 14.21 15.89 14.39L15.81 14.59C15.68 14.82 15.5 15.01 15.27 15.14C15.05 15.28 14.79 15.35 14.53 15.35H13V14.08H14.53C14.57 14.08 14.61 14.07 14.65 14.05C14.69 14.03 14.72 14 14.74 13.96C14.76 13.92 14.78 13.88 14.78 13.84C14.78 13.79 14.76 13.75 14.74 13.71L8.22 2.08C8.2 2.04 8.17 2.01 8.13 1.99C8.09 1.97 8.05 1.96 8.01 1.96C7.97 1.96 7.93 1.97 7.89 1.99C7.85 2.01 7.82 2.04 7.8 2.08L6.3 4.75C7.83 5.78 9.1 7.15 10 8.75C11.01 10.57 11.53 12.62 11.52 14.7V15.3H7.58V14.67C7.59 13.3 7.24 11.95 6.58 10.75C6.02 9.75 5.25 8.89 4.32 8.22L3.58 9.54C4.29 10.08 4.88 10.76 5.31 11.54C5.85 12.51 6.13 13.59 6.13 14.7V15.33H1.48C1.22 15.33 0.96 15.26 0.74 15.13C0.51 14.99 0.33 14.8 0.2 14.57C0.07 14.34 -0 14.08 -0 13.81C-0 13.54 0.07 13.28 0.2 13.05L1.14 11.37C1.53 11.51 1.9 11.73 2.21 12L1.27 13.68C1.25 13.72 1.24 13.76 1.24 13.81C1.24 13.85 1.25 13.89 1.27 13.93C1.29 13.97 1.32 14 1.36 14.02C1.4 14.04 1.44 14.05 1.48 14.05H4.86C4.76 13.29 4.49 12.55 4.08 11.91C3.66 11.26 3.1 10.72 2.44 10.32L1.91 10L3.88 6.5L4.41 6.81C5.76 7.62 6.88 8.77 7.65 10.15C8.32 11.35 8.72 12.69 8.81 14.06H10.29C10.19 12.42 9.72 10.82 8.92 9.39C8.03 7.78 6.73 6.44 5.15 5.5L4.61 5.18L6.72 1.43C6.85 1.2 7.03 1.01 7.26 0.88C7.48 0.74 7.74 0.67 8 0.67Z"/></svg><text class="brand" x="780" y="270">Sentry</text>
+</svg>

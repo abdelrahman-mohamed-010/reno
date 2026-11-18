@@ -8,6 +8,11 @@
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
 </p>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-inbox-dark.png">
+  <img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. A Slack message claims PR #310 merged. GitHub shows it is still open, and Reno offers a correction.">
+</picture>
+
 ---
 
 Claude Code and Cursor now comment on pull requests, post in Slack and close Linear tickets **as you**. To everyone else, it looks like you did it. Reno is the record you check afterwards.
@@ -39,11 +44,10 @@ Open http://127.0.0.1:5173, create an account, choose **Link agents** and run th
 
 ## How it works
 
-```
-Claude Code / Cursor ──hooks──▶ collector (your machine) ──▶ Reno backend (Convex) ──▶ web app
-                                 redacts secrets,               checks claims against
-                                 only linked folders            GitHub, Linear, Sentry
-```
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/images/reno-workflow-mobile.svg">
+  <img src="docs/images/reno-workflow.svg" alt="Claude Code and Cursor send tool actions to a local collector that redacts known secrets. The Reno backend stores activity in Convex and checks claims against GitHub, Linear and Sentry. The Inbox shows actions, evidence and suggested corrections.">
+</picture>
 
 The collector is a small program the setup command installs. It listens to your agents' hooks, keeps only shell and MCP actions in folders you linked, redacts known secret formats, and sends them to your Reno. It never reads your code or your conversations with the agent.
 
