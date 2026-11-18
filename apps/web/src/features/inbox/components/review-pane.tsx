@@ -3,7 +3,7 @@ import {
   ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IdentityTag, Kbd,
   MessageBody, MessageSurface,
 } from '@reno/ui';
-import { displayTitle, type Action, type Session } from '@reno/core';
+import { agentName, displayTitle, type Action, type Session } from '@reno/core';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
 import { SentryCheck } from './sentry-check';
@@ -12,7 +12,7 @@ import { ConnectNudge } from './connect-nudge';
 import { UndoButton, useUndoStatus } from './undo-button';
 import type { Id } from '@/lib/convex';
 
-const claude = { name: 'Claude Code', service: 'claude' };
+const authorOf = (item: Action) => ({ name: agentName(item), service: item.agent ?? 'claude' });
 
 function CapturedAction({ item, workspaceId, place, failed }: { item: Action; workspaceId?: Id<'workspaces'>; place: string; failed: boolean }) {
   const undo = useUndoStatus(item, workspaceId);
@@ -44,7 +44,7 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
   const review = useReviewPane(item, session);
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
-      author={claude} failed={review.failed} facts={review.facts} date={review.date} time={review.time} source={review.source}
+      author={authorOf(item)} failed={review.failed} facts={review.facts} date={review.date} time={review.time} source={review.source}
       identity={sessionHref
         ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}>{review.session.label}</Link></IdentityTag>
         : <IdentityTag {...review.session}/>}
@@ -64,7 +64,7 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
         : item.content && <ActivitySection title={review.contentTitle} detail={item.tool}>
           <MessageSurface service={item.app} destination={review.place}
             badge={item.refs.messageId ? 'Message captured' : undefined}>
-            <MessageBody service={claude.service} author={claude.name} time={review.time}>{review.content}</MessageBody>
+            <MessageBody service={authorOf(item).service} author={authorOf(item).name} time={review.time}>{review.content}</MessageBody>
           </MessageSurface>
         </ActivitySection>}
       <ClaimsSection item={item} workspaceId={review.workspaceId}/>

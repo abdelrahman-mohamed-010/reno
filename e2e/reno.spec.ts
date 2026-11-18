@@ -232,6 +232,9 @@ test('installs with npx across Claude profiles and routes activity to the right 
   ]}, null, 2)}`);
   writeFileSync(cursorSettings, '// Keep this Cursor setting\n{"theme":"light"}\n');
   writeFileSync(settingsFile, JSON.stringify({ theme: 'dark', hooks: { PostToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'existing hook' }] }] } }));
+  const cursorHooks = join(sandbox, '.cursor', 'hooks.json');
+  mkdirSync(dirname(cursorHooks));
+  writeFileSync(cursorHooks, JSON.stringify({ version: 1, hooks: { afterFileEdit: [{ command: './format.sh' }] } }));
   const installed = join(collector, 'agent-review.mjs');
   const env = {
     ...process.env, USERPROFILE: sandbox, HOME: sandbox, APPDATA: roaming, CLAUDE_CONFIG_DIR: '',
@@ -289,7 +292,15 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.goto('/');
     await register(page);
     const setup = await setupCommand();
-    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup])).resolves.toContain('Installed hooks in 2 settings file(s)');
+    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup])).resolves.toContain('Installed hooks in 2 settings file(s). Cursor’s agent is captured too.');
+    // Cursor's own hooks sit next to the user's, and only run for shell and MCP calls.
+    const cursorConfig = JSON.parse(readFileSync(cursorHooks, 'utf8'));
+    expect(cursorConfig.version).toBe(1);
+    expect(cursorConfig.hooks.afterFileEdit).toEqual([{ command: './format.sh' }]);
+    expect(cursorConfig.hooks.postToolUse).toEqual([{ command: expect.stringMatching(/ --cursor$/), timeout: 10, matcher: '^Shell$' }]);
+    expect(Object.keys(cursorConfig.hooks).sort()).toEqual(['afterFileEdit', 'afterMCPExecution', 'postToolUse', 'postToolUseFailure', 'sessionEnd', 'sessionStart']);
+    const cursorCommand: string = cursorConfig.hooks.afterMCPExecution[0].command;
+    expect(cursorCommand).toContain(installed);
     await expect(page.getByRole('heading', { name: '1 device linked to your account' })).toBeVisible();
     await expect(page.locator('.collectorCard')).toHaveCount(0);
     expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');
@@ -344,6 +355,16 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByRole('heading', { name: 'Post to Slack · #reno-test' })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(1);
     await expect(page.getByText('/private/example.txt')).toHaveCount(0);
+    // Cursor's agent: its own hook records the call. The same call arriving through the imported Claude hook is ignored.
+    // It reuses the test's session ID so the session filters checked below still see one Project Alpha session.
+    const cursorCall = { hook_event_name: 'afterMCPExecution', conversation_id: 'e2e-session', generation_id: 'g1', cursor_version: '3.1.0',
+      workspace_roots: [firstFolder], tool_name: 'slack_send_message', mcp_server_name: 'Slack',
+      tool_input: JSON.stringify({ channel: '#cursor-test', text: 'Sent from Cursor.' }), result_json: JSON.stringify({ ok: true, channel: 'C012345', ts: '12345678.000002' }) };
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command], cursorCall);
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cursorCommand], cursorCall);
+    await expect(page.getByRole('button', { name: /Sent a message in #cursor-test/ })).toHaveCount(1, { timeout: 15_000 });
+    await page.getByRole('button', { name: /Sent a message in #cursor-test/ }).click();
+    await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Cursor', { exact: true }).first()).toBeVisible();
     await page.getByRole('button', { name: /Mark reviewed/ }).click();
     await expect(page.getByRole('button', { name: /Unmark reviewed/ })).toBeVisible();
     const githubCommentUrl = 'https://github.com/example/fixture/pull/12#issuecomment-4100';
@@ -460,6 +481,8 @@ test('installs with npx across Claude profiles and routes activity to the right 
     expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');
     expect(readFileSync(settingsFile, 'utf8')).not.toContain('agent-review.mjs');
     expect(readFileSync(cursorSettings, 'utf8')).not.toContain('agent-review.mjs');
+    // Logout removes Reno's Cursor hooks and keeps the user's own.
+    expect(JSON.parse(readFileSync(cursorHooks, 'utf8'))).toEqual({ version: 1, hooks: { afterFileEdit: [{ command: './format.sh' }] } });
   } finally {
     const relativeSandbox = relative(resolve(tmpdir()), resolve(sandbox));
     if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true });

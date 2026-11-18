@@ -270,3 +270,74 @@ export function enrich(capture: Capture, cwd?: string): Capture {
     refs: { ...reference, repo: repoName, url: reference.url ?? fallback, commit: reference.commit ?? (/^[a-f0-9]{40}$/i.test(commit ?? '') ? commit : undefined) },
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Cursor's own agent. Cursor's hooks (https://cursor.com/docs/agent/hooks) are translated into the Claude Code
+// shape above, so every rule (classification, redaction, comments, Sentry) is shared.
+
+export const cursorHookNames = ['sessionStart', 'sessionEnd', 'postToolUse', 'postToolUseFailure', 'afterMCPExecution'] as const;
+const cursorHook = z.object({
+  hook_event_name: z.enum(cursorHookNames), conversation_id: z.string().min(1).max(180), cursor_version: z.string().optional(),
+  generation_id: z.string().max(180).optional(), workspace_roots: z.array(z.string()).optional(), cwd: z.string().optional(),
+  tool_name: z.string().max(180).optional(), tool_input: z.unknown().optional(), tool_use_id: z.string().max(180).optional(),
+  tool_output: z.string().optional(), error_message: z.string().optional(),
+  mcp_server_name: z.string().max(120).optional(), result_json: z.string().optional(),
+});
+
+/** True when the payload came from Cursor, whichever config file invoked the hook. */
+export const isCursorPayload = (payload: unknown) => Boolean(payload && typeof payload === 'object' && ('cursor_version' in payload || 'conversation_id' in payload));
+
+const jsonValue = (value: unknown) => {
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { return value; }
+};
+const providerName = /(?:^|[^a-z])(slack|linear|github|vercel|sentry)(?:$|[^a-z])/i;
+const mcpPart = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+
+export function normalizeCursor(payload: unknown, at = Date.now()) {
+  const parsed = cursorHook.safeParse(payload);
+  if (!parsed.success) return null;
+  const event = parsed.data;
+  const cwd = event.cwd ?? event.workspace_roots?.[0];
+  const session = { session_id: event.conversation_id, cwd };
+  const shell = process.platform === 'win32' ? 'PowerShell' : 'Bash';
+  const input = jsonValue(event.tool_input);
+  const command = input && typeof input === 'object' && typeof (input as { command?: unknown }).command === 'string'
+    ? { command: (input as { command: string }).command } : undefined;
+  let translated: Record<string, unknown> | undefined;
+
+  switch (event.hook_event_name) {
+    case 'sessionStart': translated = { ...session, hook_event_name: 'SessionStart' }; break;
+    case 'sessionEnd': translated = { ...session, hook_event_name: 'SessionEnd' }; break;
+    case 'postToolUse':
+      // MCP calls are taken from afterMCPExecution, which names the server. Other tools don't act outside the machine.
+      if (event.tool_name !== 'Shell' || !command) return null;
+      translated = { ...session, hook_event_name: 'PostToolUse', tool_name: shell, tool_use_id: event.tool_use_id, tool_input: command,
+        tool_response: jsonValue(event.tool_output) };
+      break;
+    case 'postToolUseFailure': {
+      if (event.tool_name === 'Shell' && command) {
+        translated = { ...session, hook_event_name: 'PostToolUseFailure', tool_name: shell, tool_use_id: event.tool_use_id, tool_input: command, error: event.error_message };
+        break;
+      }
+      // A failed MCP call here doesn't say which server it was. Record it only when the tool name itself says.
+      const tool = /^MCP:(.+)$/.exec(event.tool_name ?? '')?.[1];
+      const app = tool && providerName.exec(tool)?.[1];
+      if (!tool || !app) return null;
+      translated = { ...session, hook_event_name: 'PostToolUseFailure', tool_name: `mcp__${app.toLowerCase()}__${mcpPart(tool)}`,
+        tool_use_id: event.tool_use_id, tool_input: input && typeof input === 'object' ? input : {}, error: event.error_message };
+      break;
+    }
+    case 'afterMCPExecution': {
+      if (!event.mcp_server_name || !event.tool_name) return null;
+      const name = `mcp__${mcpPart(event.mcp_server_name)}__${mcpPart(event.tool_name.replace(/^MCP:/, ''))}`;
+      // afterMCPExecution has no tool_use_id. The turn, tool and exact input identify the call.
+      const id = createHash('sha256').update(JSON.stringify([event.generation_id, name, input, event.result_json?.slice(0, 2000)])).digest('hex');
+      translated = { ...session, hook_event_name: 'PostToolUse', tool_name: name, tool_use_id: id,
+        tool_input: input && typeof input === 'object' ? input : {}, tool_response: jsonValue(event.result_json) };
+      break;
+    }
+  }
+  const result = normalize(translated, at);
+  return result && { ...result, record: { ...result.record, agent: 'cursor' as const } };
+}

@@ -1,4 +1,4 @@
-import { commentLocation, commentOperation, providerNames, sentryIssueLocation, slackId, slackReadable, type Action, type Session } from '@reno/core';
+import { agentName, commentLocation, commentOperation, providerNames, sentryIssueLocation, slackId, slackReadable, type Action, type Session } from '@reno/core';
 import { activityTime, dateOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
 import { glyph, sessionLabel } from '../lib/session';
@@ -26,7 +26,7 @@ export function useReviewPane(item?: Action, session?: Session) {
   const { snapshot, workspaceId } = useWorkspace();
   if (!item) return undefined;
 
-  const app = item.app === 'other' ? 'Claude Code' : providerNames[item.app];
+  const app = item.app === 'other' ? agentName(item) : providerNames[item.app];
   const failed = item.result === 'error';
   const isComment = Boolean(commentOperation(item));
   const slackMessage = item.type === 'message' && item.app === 'slack';

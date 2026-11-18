@@ -55,3 +55,6 @@ export function displayTitle({ app, title }: Pick<Action, 'app' | 'title'>) {
   return title.replace(/^(Sent a message|Tried to post) in ([CDG][A-Z0-9]{7,})$/, (_, verb: string) =>
     verb === 'Sent a message' ? 'Sent a Slack message' : 'Tried to send a Slack message');
 }
+
+/** The agent that took the action, as shown to people. */
+export const agentName = ({ agent }: Pick<Action, 'agent'>) => agent === 'cursor' ? 'Cursor' : 'Claude Code';

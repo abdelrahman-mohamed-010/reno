@@ -111,7 +111,7 @@ export const ingest = internalMutation({
     const action: Action | undefined = summary && record.tool ? {
       ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
       result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,
-      reviewRequested: mode === 'attention' ? true : undefined,
+      reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
     } : undefined;
     if (action) {
       await ctx.db.insert('actions', { ...action, userId, workspaceId });

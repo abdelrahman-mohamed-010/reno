@@ -15,6 +15,10 @@ Open [Reno](http://127.0.0.1:5173) and choose **Create an account**. The launche
 
 To link Claude Code, choose **Copy setup command** in Reno and paste it into a terminal on the device you want to link. The command uses `npx` and requires Node.js 22.18 or newer. It installs a persistent collector under your user account and adds hooks to the Claude profiles it discovers. Run a fresh setup command on an existing device to upgrade its collector.
 
+### Cursor's agent
+
+When Cursor is installed, the same setup command also adds Reno to `~/.cursor/hooks.json` (next to any hooks you already have), so actions by Cursor's own agent are captured and shown as **Cursor**. Reno only runs for shell and MCP calls, never for file reads or edits. Cursor also runs Claude Code's hooks by default; Reno ignores those calls, so nothing is recorded twice. A failed MCP call is recorded only when its tool name names the app, because Cursor doesn't report the server for failures. `logout` removes Reno's Cursor hooks and keeps yours.
+
 Open the workspace menu at the top of the sidebar and choose **New workspace**. To link a folder, open **Settings → Devices → Link folder**. Select a device and paste the full path, for example using **Copy as path** in Windows Explorer. Start or resume Claude Code on that device to confirm the link. Use a parent folder to cover its subfolders. If two linked folders overlap, the most specific folder wins. Activity from unmatched folders is ignored.
 
 Each workspace has its own sessions, actions, integrations, and capture settings. Earlier activity and settings are available in **Personal**. Run setup once per device and link each device’s local folders to the appropriate workspace in Reno.
