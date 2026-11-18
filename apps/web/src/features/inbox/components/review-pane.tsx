@@ -64,7 +64,7 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
         : item.content && <ActivitySection title={review.contentTitle} detail={item.tool}>
           <MessageSurface service={item.app} destination={review.place}
             badge={item.refs.messageId ? 'Message captured' : undefined}>
-            <MessageBody service={authorOf(item).service} author={authorOf(item).name} time={review.time}>{review.content}</MessageBody>
+            <MessageBody service={authorOf(item).service} author={item.refs.author ?? 'You'} via={authorOf(item).name} time={review.time}>{review.content}</MessageBody>
           </MessageSurface>
         </ActivitySection>}
       <ClaimsSection item={item} workspaceId={review.workspaceId}/>
