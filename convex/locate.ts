@@ -38,6 +38,27 @@ export function locatable(item: { app: string; type: string; result: string; ref
   return { repo: item.refs.repo, number };
 }
 
+/** A posted GitHub comment whose exact link was captured but not its text (the agent used --body-file, for example). */
+export function needsText(item: { app: string; type: string; result: string; content?: string; refs: { url?: string } }) {
+  if (item.app !== 'github' || item.result !== 'ok' || item.content || commentOperation({ app: 'github', type: item.type }) !== 'post') return undefined;
+  const location = githubCommentLocation(item.refs.url);
+  return location?.id ? location : undefined;
+}
+
+/** Any follow-up GitHub can fill in after capture: the comment's link, its text, or both. */
+export const followUp = (item: Parameters<typeof locatable>[0] & { content?: string }) => Boolean(locatable(item) || needsText(item));
+
+/** The text of a GitHub comment Reno has the exact link for, as GitHub shows it now. */
+export async function fetchGithubCommentText(token: string, location: NonNullable<ReturnType<typeof needsText>>): Promise<Located | 'none'> {
+  const route = location.kind === 'review' ? 'pulls' : 'issues';
+  const repo = location.repo.split('/').map(encodeURIComponent).join('/');
+  const row = comment.parse(await github(`repos/${repo}/${route}/comments/${location.id}`, token));
+  const found = githubCommentLocation(row.html_url);
+  // The answer must be the same comment in the same place, or nothing is stored.
+  if (!found?.id || found.id !== location.id || found.repo.toLowerCase() !== location.repo.toLowerCase() || found.number !== location.number) return 'none';
+  return { url: found.url, commentId: found.id, body: redact(row.body ?? '').slice(0, 5000), author: (row.user?.login ?? '').slice(0, 100) };
+}
+
 export async function findGithubComment(token: string, item: { at: number; content?: string; refs: { url?: string; repo?: string; pr?: number; issue?: string }; app: string; type: string; result: string }):
   Promise<Located | 'none' | 'ambiguous'> {
   const target = locatable(item);
@@ -63,7 +84,7 @@ export const target = internalQuery({
   args: { userId: v.string(), workspaceId, actionId: v.string() },
   handler: async (ctx, { userId, workspaceId, actionId }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId || !locatable(item)) return null;
+    if (!item || item.workspaceId !== workspaceId || !followUp(item)) return null;
     const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
     return connection ? { item, connection: { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } } : null;
@@ -74,9 +95,9 @@ export const save = internalMutation({
   args: { userId: v.string(), workspaceId, actionId: v.string(), url: v.string(), commentId: v.string(), body: v.optional(v.string()), author: v.string() },
   handler: async (ctx, { userId, workspaceId, actionId, url, commentId, body, author }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId || !locatable(item)) return;
+    if (!item || item.workspaceId !== workspaceId || !followUp(item)) return;
     const content = !item.content && body ? body : undefined;
-    await ctx.db.patch(item._id, { refs: { ...item.refs, url, commentId, author }, ...(content && { content }) });
+    await ctx.db.patch(item._id, { refs: { ...item.refs, url, commentId, ...(author && { author }) }, ...(content && { content }) });
     // The text arrived late, so check its claims now, exactly as if it had come with the action.
     if (content) {
       const config = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
@@ -92,7 +113,10 @@ export const locateGithubComment = internalAction({
     const data = await ctx.runQuery(internal.locate.target, args);
     if (!data) return;
     try {
-      const found = await findGithubComment(await githubAccess(data.connection, locatable(data.item)!.repo, 'read'), data.item);
+      const known = needsText(data.item);
+      const repo = known?.repo ?? locatable(data.item)!.repo;
+      const token = await githubAccess(data.connection, repo, 'read');
+      const found = known ? await fetchGithubCommentText(token, known) : await findGithubComment(token, data.item);
       if (typeof found === 'object') await ctx.runMutation(internal.locate.save, { ...args, ...found });
     } catch { /* Left as captured. "Find on GitHub" on the item can try again. */ }
   },

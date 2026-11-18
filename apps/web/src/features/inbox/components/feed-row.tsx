@@ -1,5 +1,5 @@
 import { ActivityRow, Chip } from '@reno/ui';
-import { claimAlarm, claimNotes, displayTitle, needsAttention, slackReadable, type Action, type Session } from '@reno/core';
+import { claimAlarm, claimNotes, displayTitle, needsAttention, plainPreview, slackToMarkdown, type Action, type Session } from '@reno/core';
 import { activityTime } from '@/lib/format';
 import { glyph } from '../lib/session';
 import { claimIcon, claimLabel, claimTone } from '../lib/claims';
@@ -13,5 +13,5 @@ export function FeedRow({ item, session, active, onClick }: { item: Action; sess
         : claim || (item.claimNote === claimNotes.none ? <Chip tone="mute">No claims</Chip> : <Chip>Captured</Chip>);
   return <ActivityRow id={`feed-${item.id}`} active={active} onClick={onClick} service={item.app} title={displayTitle(item)}
     unread={needsAttention(item)} time={activityTime(item.at)} initial={glyph(session)}
-    preview={(item.app === 'slack' && item.content ? slackReadable(item.content, item.slackNames?.people) : item.content) ?? item.error ?? item.destination} status={status}/>;
+    preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination} status={status}/>;
 }

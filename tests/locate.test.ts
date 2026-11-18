@@ -55,3 +55,32 @@ describe('finding a GitHub comment without its link', () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe('filling in the text of a linked comment', async () => {
+  const { fetchGithubCommentText, needsText } = await import('../convex/locate');
+  const linked = { app: 'github', type: 'comment', result: 'ok', refs: { url: 'https://github.com/Generation-Marketing/flair-frontend/pull/314#issuecomment-6985103763' } };
+
+  it('fetches the posted text when the agent used --body-file', async () => {
+    const location = needsText(linked)!;
+    const calls = github([]);
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      calls.push(input);
+      return Response.json({ id: 6985103763, body: '**Thanks**, addressed in 159a922.', user: { login: 'abdelrahman-mohamed-010' }, created_at: new Date(at).toISOString(),
+        html_url: 'https://github.com/Generation-Marketing/flair-frontend/pull/314#issuecomment-6985103763' });
+    }));
+    expect(await fetchGithubCommentText('token', location)).toMatchObject({ commentId: '6985103763', body: '**Thanks**, addressed in 159a922.' });
+    expect(calls[0]).toBe('https://api.github.com/repos/Generation-Marketing/flair-frontend/issues/comments/6985103763');
+  });
+
+  it('stores nothing when GitHub answers with a different comment', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 1, body: 'x', created_at: new Date(at).toISOString(),
+      html_url: 'https://github.com/other/repo/pull/9#issuecomment-1' })));
+    expect(await fetchGithubCommentText('token', needsText(linked)!)).toBe('none');
+  });
+
+  it('only applies to posted comments with a link and no text', () => {
+    expect(needsText({ ...linked, content: 'Already here' })).toBeUndefined();
+    expect(needsText({ ...linked, type: 'comment_edit' })).toBeUndefined();
+    expect(needsText({ ...linked, refs: { url: 'https://github.com/a/b/pull/1' } })).toBeUndefined();
+  });
+});

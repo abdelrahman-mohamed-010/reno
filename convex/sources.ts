@@ -147,7 +147,12 @@ export const loadComment = action({
         const location = githubCommentLocation(row.html_url);
         if (location?.id !== githubTarget.id || location.kind !== githubTarget.kind || location.number !== githubTarget.number ||
             location.repo.toLowerCase() !== githubTarget.repo.toLowerCase()) throw new Error('Comment reference changed');
-        return { body: redact(row.body).slice(0, 5000), url: location.url, author: boundedText(row.user?.login) };
+        const body = redact(row.body).slice(0, 5000);
+        // Keep what was loaded, so the text, its claims and Undo stay without loading again.
+        if (!item.content && location.id) {
+          await ctx.runMutation(internal.locate.save, { userId, workspaceId, actionId: item.id, url: location.url, commentId: location.id, body, author: boundedText(row.user?.login) ?? '' });
+        }
+        return { body, url: location.url, author: boundedText(row.user?.login) };
       }
       const statement = `query RenoComment($id: String, $hash: String) {
         comment(id: $id, hash: $hash) { id body url user { name } issue { id identifier } }
