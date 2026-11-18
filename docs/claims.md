@@ -63,7 +63,7 @@ Commit messages are left out of v1. Their claims are covered by the PR that cont
 
 - PR create and edit: capture `--title`, `--body` and `--body-file` for `gh pr create` / `gh pr edit`, and `title` / `body` for GitHub MCP `create_pull_request` / `update_pull_request`. Record the returned PR number and URL.
 - Issue create: the same for `gh issue create` and MCP `create_issue`.
-- `--body-file`: read the file the agent pointed at, up to 5,000 characters, after redaction. Skip anything that isn't a regular file under 64 KB. The agent wrote the file to publish it, so this adds no new exposure.
+- `--body-file` is never read, the same rule Reno already applies to comments. Claude Code usually passes the body inline (`--body "$(cat <<'EOF' … EOF)"`), which is captured.
 - Linear `update_issue` / `save_issue`: record the requested state in `refs.state`.
 - Slack: record Slack user IDs that are mentioned (`<@U123>`) so the model can resolve "@Fahad" without guessing.
 - Stop hook: install it again, but send only `last_assistant_message` (5,000 characters, redacted) with a new `kind: 'report'`. Old collectors that still send `kind: 'stop'` keep being dropped.
@@ -383,10 +383,10 @@ Suggested correction: "Correction: #308 isn't merged yet. I'll update when it is
 
 ## 11. Data model
 
-New table `claims` (it replaces the old, unused shape):
+New table `statements`. The old `claims` table stays unchanged until its rows expire, because Convex rejects a schema that existing rows do not match:
 
 ```
-claims: {
+statements: {
   userId, workspaceId, id, actionId, sessionId, at,
   kind: 'claim' | 'condition' | 'correction',
   quote, meaning, audience: 'others' | 'you',
@@ -409,7 +409,7 @@ indexes: by_user_id, by_user_action, by_user_workspace_at, by_user_session, by_u
 - New capture rule `claude_report` ("Final reports to you"). Report actions are only saved when they contain at least one statement, so a plain final message never shows in the inbox.
 - Settings gain `claimChecks?: boolean`, `claimRules?: { others: CaptureMode; you: CaptureMode }` and `urgentDuringQuiet?: boolean`.
 - Removed now: the stub functions in `convex/pipeline.ts`, the old `claim`, `verdict`, `claimType` and `evidence` validators, the `deliveries` table, and the unused `rateLimiter` and `actionRetrier` components. The `claimChecks` workpool stays and caps AI and provider calls at 10 at a time.
-- **Deploy note:** the new `claims` schema only deploys if the existing `claims` table is empty. Retention removed old rows after 7 days, but check the Convex dashboard before deploying.
+- No deploy step is needed: the new table sits beside the old one.
 
 ## 12. Pipeline
 

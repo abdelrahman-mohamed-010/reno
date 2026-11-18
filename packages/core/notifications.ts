@@ -48,3 +48,10 @@ export function slackReadable(text: string, people: { id: string; name: string }
     .replace(/<(https?:\/\/[^|>\s]+)\|([^>]{1,200})>/g, '$2 ($1)')
     .replace(/<(https?:\/\/[^>\s]+)>/g, '$1');
 }
+
+/** Titles saved before Slack names were resolved can end in a bare channel ID. Show them as a plain Slack message. */
+export function displayTitle({ app, title }: Pick<Action, 'app' | 'title'>) {
+  if (app !== 'slack') return title;
+  return title.replace(/^(Sent a message|Tried to post) in ([CDG][A-Z0-9]{7,})$/, (_, verb: string) =>
+    verb === 'Sent a message' ? 'Sent a Slack message' : 'Tried to send a Slack message');
+}

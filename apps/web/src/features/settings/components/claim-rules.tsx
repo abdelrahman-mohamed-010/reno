@@ -26,7 +26,7 @@ export function ClaimRules(scope: WorkspacePageProps) {
         : <Select label="Claims to you" value={rules.mode('you')} options={claimModes} onChange={(mode) => rules.setMode('you', mode)}/>}
     </SettingRow>
     <SettingRow label="Urgent alerts during quiet hours" description="Send a Slack alert right away when a claim to other people isn’t true, even in quiet hours.">
-      <Switch label="Urgent alerts during quiet hours" checked={rules.urgent} disabled={off} onChange={rules.setUrgent}/>
+      <Switch label="Urgent alerts during quiet hours" checked={rules.urgent && !off} disabled={off} onChange={rules.setUrgent}/>
     </SettingRow>
   </SettingsGroup>;
 }

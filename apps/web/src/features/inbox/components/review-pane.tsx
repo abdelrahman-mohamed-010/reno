@@ -3,7 +3,7 @@ import {
   ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IdentityTag, Kbd,
   MessageBody, MessageSurface,
 } from '@reno/ui';
-import type { Action, Session } from '@reno/core';
+import { displayTitle, type Action, type Session } from '@reno/core';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
 import { SentryCheck } from './sentry-check';
@@ -53,7 +53,7 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
       <ActivitySection title="Captured action">
         <DataList items={[
           { label: 'Tool', value: <Code>{item.tool}</Code> },
-          { label: 'Destination', value: review.place },
+          { label: 'Destination', value: review.placeDetail },
           { label: 'Result', value: review.failed ? 'Failed' : 'Succeeded' },
         ]}/>
       </ActivitySection>
@@ -61,7 +61,7 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
     : loading ? <Empty icon="clock" title="Loading activity">Getting the latest workspace results.</Empty>
       : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;
 
-  return <ActivityDetail title={viewTitle} current={item && { service: item.app, title: item.title }}
+  return <ActivityDetail title={viewTitle} current={item && { service: item.app, title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack}>
     {body}
   </ActivityDetail>;

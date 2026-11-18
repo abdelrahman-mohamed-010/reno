@@ -24,3 +24,9 @@ Without Vercel checks, "the fix went live" is the PR merge time. When the statem
 - `deploy.ready` (Vercel) and `pr.touches`.
 - Corrections taken back by the agent, and PR-body edits closing earlier statements.
 - Branch lookup for statements that name no PR. v1 links only from the text and the session.
+
+## Built differently from the full design
+
+- Claims are stored in a new `statements` table. The retired `claims` table keeps its old shape until its rows expire.
+- `--body-file` is never read, as for comments. Inline bodies, including heredocs, are captured.
+- No session summary line yet ("6 of 8 statements held"). Each item shows its own summary in the Claims section.

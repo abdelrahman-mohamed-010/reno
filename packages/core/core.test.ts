@@ -58,3 +58,12 @@ describe('Slack text', () => {
     expect(slackReadable('<@U07P0DK8JMT> hi')).toBe('@U07P0DK8JMT hi');
   });
 });
+
+describe('display titles', () => {
+  it('hides a bare Slack channel ID from older titles', async () => {
+    const { displayTitle } = await import('./notifications');
+    expect(displayTitle({ app: 'slack', title: 'Sent a message in C09A2NT2SHH' })).toBe('Sent a Slack message');
+    expect(displayTitle({ app: 'slack', title: 'Tried to post in C09A2NT2SHH' })).toBe('Tried to send a Slack message');
+    expect(displayTitle({ app: 'slack', title: 'Sent a message in #eng' })).toBe('Sent a message in #eng');
+  });
+});
