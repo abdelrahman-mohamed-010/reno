@@ -17,6 +17,7 @@ import type * as crons from "../crons.js";
 import type * as folders from "../folders.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
+import type * as locate from "../locate.js";
 import type * as pipeline from "../pipeline.js";
 import type * as sentry from "../sentry.js";
 import type * as sources from "../sources.js";
@@ -40,6 +41,7 @@ declare const fullApi: ApiFromModules<{
   folders: typeof folders;
   http: typeof http;
   lib: typeof lib;
+  locate: typeof locate;
   pipeline: typeof pipeline;
   sentry: typeof sentry;
   sources: typeof sources;

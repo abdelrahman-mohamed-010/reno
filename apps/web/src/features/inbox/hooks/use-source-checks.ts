@@ -16,8 +16,11 @@ export function useCommentSource(item: Action, workspaceId?: Id<'workspaces'>) {
   const location = commentLocation(item);
   const captured = item.content || undefined;
   const body = captured ?? source?.body;
+  // Without a captured link, Reno can still find a GitHub comment by author, time and pull request.
+  const findable = item.app === 'github' && item.result === 'ok' && operation === 'post' && !location.id && Boolean(item.refs.repo)
+    && Boolean(item.refs.pr ?? /^#d+$/.test(item.refs.issue ?? ''));
   const canLoad = item.result === 'ok' && (operation === 'post' || operation === 'edit')
-    && Boolean(location.id) && (!captured || !location.direct) && !source;
+    && (Boolean(location.id) || findable) && (!captured || !location.direct) && !source;
   const heading = item.result === 'error' ? 'Attempted comment'
     : operation === 'draft' ? 'Draft comment'
     : !captured && source ? `Current comment on ${app}` : 'Captured comment';
@@ -25,7 +28,7 @@ export function useCommentSource(item: Action, workspaceId?: Id<'workspaces'>) {
   const placeholder = operation === 'delete' && item.result === 'ok'
     ? 'The tool reported a comment deletion.' : 'Comment text was unavailable in the captured output.';
   return {
-    app, author, loading, heading, body, placeholder, canLoad,
+    app, author, loading, heading, body, placeholder, canLoad, loadLabel: findable ? `Find on ${app}` : `Load from ${app}`,
     fetchComment: () => fetchComment(),
     error: error && readableError(error, `Reno couldn’t load this comment from ${app}.`),
     sourceUrl: !location.direct ? source?.url : undefined,

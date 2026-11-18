@@ -366,7 +366,7 @@ export type ClaimCheckOffer = { label: 'Check claims' | 'Try again' | 'Check aga
 export function claimCheckOffer(item: { claimCount?: number; claimNote?: string }, checks?: { unavailable?: Unavailable }[]): ClaimCheckOffer | undefined {
   if (item.claimNote === claimNotes.checking) return undefined;
   if (!item.claimCount) {
-    if (!item.claimNote) return { label: 'Check claims', why: 'This message was captured before claim checks were on.' };
+    if (!item.claimNote) return { label: 'Check claims', why: 'Reno hasn’t checked this message yet.' };
     if (item.claimNote === claimNotes.none) return undefined;
     return { label: 'Try again', why: item.claimNote };
   }
