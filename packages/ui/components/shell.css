@@ -102,6 +102,7 @@
 }
 .navCount {
   @apply ml-auto;
+  @apply mr-0.5;
   @apply shrink-0;
   @apply text-ink-3;
   @apply text-[length:var(--text-xs)];

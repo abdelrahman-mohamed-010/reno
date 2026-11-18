@@ -252,11 +252,9 @@
   @apply w-[26px];
 }
 .detailScroll {
-  @apply [padding:22px_var(--space-11)_60px];
+  @apply p-(--space-8);
 }
 .reviewCard {
-  @apply max-w-[800px];
-  @apply my-0 mx-auto;
   @apply [border:1px_solid_var(--line)];
   @apply [border-top:3px_solid_var(--ink-4)];
   @apply rounded-(--radius-card);

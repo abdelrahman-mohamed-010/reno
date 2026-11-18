@@ -90,7 +90,7 @@
   @apply px-(--space-6);
 }
 .detailScroll {
-  @apply [padding:var(--space-6)_var(--space-5)_var(--space-11)];
+  @apply p-(--space-5);
 }
 .reviewBody, .reviewMeta, .reviewFooter {
   @apply px-(--space-5);
