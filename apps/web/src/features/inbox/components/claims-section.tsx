@@ -69,14 +69,19 @@ function ClaimRow({ claim, state }: { claim: Claim; state: ClaimsState }) {
 
 export function ClaimsSection({ item, workspaceId }: { item: Action; workspaceId?: Id<'workspaces'> }) {
   const state = useClaims(item, workspaceId);
-  if (!state.checked && !state.canCheck) return null;
+  if (!state.visible) return null;
   return <ActivitySection title="Claims" detail={state.summary}>
-    {!state.checked && <p className="text-ink-3">Not checked yet. This message was captured before claim checks were on.</p>}
-    {state.note && !item.claimCount && <p className="text-ink-3">{state.note}</p>}
+    {state.status === 'none' && <div className="flex flex-wrap items-center gap-2">
+      <Chip tone="mute" icon="check">No claims</Chip>
+      <span className="text-ink-3">Nothing in this message states a fact Reno can check, such as a merge, CI result or issue status.</span>
+    </div>}
+    {state.status === 'checking' && <Chip tone="mute" icon="clock">Checking claims…</Chip>}
+    {state.status === 'failed' && <p className="text-ink-3">{state.note}</p>}
     {state.loading && <p className="text-ink-3">Loading claims…</p>}
     {state.claims && <div className="grid gap-2">{state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state}/>)}</div>}
-    {state.canCheck && <div className="mt-2"><Button size="sm" onClick={state.check}>
-      <Icon name="refresh" size={13}/>{state.checked ? 'Check again' : 'Check claims'}
-    </Button></div>}
+    {state.offer && <div className="mt-2 flex flex-wrap items-center gap-2">
+      <Button size="sm" onClick={state.check}><Icon name="refresh" size={13}/>{state.offer.label}</Button>
+      <span className="text-ink-3">{state.offer.why}</span>
+    </div>}
   </ActivitySection>;
 }

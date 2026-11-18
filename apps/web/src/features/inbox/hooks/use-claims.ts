@@ -1,7 +1,7 @@
 import { useAction, useMutation as useConvexMutation, useQuery } from 'convex/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { claimSource, type Action } from '@reno/core';
+import { claimCheckOffer, claimNotes, claimSource, type Action } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
@@ -15,20 +15,26 @@ export function useClaims(item: Action, workspaceId?: Id<'workspaces'>) {
   const claims = useQuery(api.claims.forAction, item.claimCount ? { workspaceId, actionId: item.id } : 'skip');
   const post = useAction(api.claims.postCorrection);
   const recheck = useConvexMutation(api.claims.recheck);
-  const checking = item.claimNote === 'Checking claims…';
   const [copied, setCopied] = useState<string>();
   const posting = useMutation({ mutationFn: (id: string) => post({ workspaceId, id }) });
   const connected = (provider: string) => snapshot.integrations.some((row) => row.provider === provider && row.connected);
+  const eligible = Boolean(snapshot.settings.claimChecks && claimSource(item));
+  // While results load, offer nothing rather than a button that might disappear.
+  const offer = eligible && !(item.claimCount && claims === undefined)
+    ? claimCheckOffer(item, claims?.flatMap(({ checks }) => checks)) : undefined;
+  const status = item.claimNote === claimNotes.checking ? 'checking' as const
+    : !item.claimCount && item.claimNote === claimNotes.none ? 'none' as const
+      : !item.claimCount && item.claimNote ? 'failed' as const
+        : item.claimCount ? 'checked' as const : 'unchecked' as const;
   return {
     claims,
     loading: Boolean(item.claimCount) && claims === undefined,
-    // Messages the agent sent can be checked (again) when claim checks are on.
-    canCheck: Boolean(snapshot.settings.claimChecks && claimSource(item)) && !checking,
-    checking,
-    checked: Boolean(item.claimCount || item.claimNote),
+    status,
+    visible: status !== 'unchecked' || eligible,
+    offer,
     check: () => void recheck({ workspaceId, actionId: item.id }).catch((error) => toast(readableError(error, 'Reno couldn’t start the check.'))),
     summary: claims && claimSummary(claims.map(({ state }) => state)),
-    note: item.claimNote,
+    note: status === 'failed' ? item.claimNote : undefined,
     connectHref: workspaceHref(settingsRoutes.integrations, workspaceId),
     canPost: postable.has(item.app) && connected(item.app),
     postTarget: item.app === 'slack' ? 'Reply in the Slack thread' : item.app === 'github' ? 'Comment on GitHub' : 'Comment on Linear',
