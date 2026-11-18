@@ -8,7 +8,7 @@ import { internalAction, internalMutation, internalQuery } from './_generated/se
 import { internal } from './_generated/api';
 import { commentOperation, defaultSettings, redact } from '../packages/core/index';
 import { githubCommentLocation } from '../packages/core/comments';
-import { decrypt } from './lib';
+import { githubAccess } from './githubApp';
 import { workspaceId } from './validators';
 import { queueClaims } from './claims';
 
@@ -66,7 +66,7 @@ export const target = internalQuery({
     if (!item || item.workspaceId !== workspaceId || !locatable(item)) return null;
     const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
-    return connection ? { item, token: connection.encryptedToken } : null;
+    return connection ? { item, connection: { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } } : null;
   },
 });
 
@@ -92,7 +92,7 @@ export const locateGithubComment = internalAction({
     const data = await ctx.runQuery(internal.locate.target, args);
     if (!data) return;
     try {
-      const found = await findGithubComment(await decrypt(data.token), data.item);
+      const found = await findGithubComment(await githubAccess(data.connection, locatable(data.item)!.repo, 'read'), data.item);
       if (typeof found === 'object') await ctx.runMutation(internal.locate.save, { ...args, ...found });
     } catch { /* Left as captured. "Find on GitHub" on the item can try again. */ }
   },

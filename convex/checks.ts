@@ -1,9 +1,11 @@
 // Deterministic claim checks against provider APIs. No AI here: see docs/claims.md, section 4.
 import type { CheckResult, ClaimCheck, Evidence, SentryConnection } from '../packages/core/index';
+import { ConvexError } from 'convex/values';
 import { checkIssue, SentryReadError } from './sentry';
 
 export type Connections = {
-  github?: string;
+  /** A read-only token for one repository: a narrowed GitHub App token, or the personal token. */
+  github?: (repo: string) => Promise<string>;
   linear?: string;
   sentry?: { connection: SentryConnection; token: string };
 };
@@ -35,6 +37,16 @@ const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 const repoPath = (repo: string) => repo.split('/').map(encodeURIComponent).join('/');
 
 const unavailable = (reason: NonNullable<CheckResult['unavailable']>, note: string): CheckResult => ({ state: 'unavailable', unavailable: reason, note, evidence: [] });
+
+/** The GitHub token for a repository, or the reason there isn't one (not connected, app not installed there). */
+async function githubToken(connections: Connections, repo: string): Promise<string | CheckResult> {
+  if (!connections.github) return unavailable('not_connected', 'GitHub isn’t connected in this workspace.');
+  try { return await connections.github(repo); }
+  catch (error) {
+    if (error instanceof ConvexError) return unavailable('no_access', String(error.data));
+    throw error;
+  }
+}
 const providerDown = (name: string) => unavailable('provider_error', `${name} didn’t respond. Reno will try again.`);
 
 function evidence(label: string, value: string, url?: string): Evidence {
@@ -165,8 +177,7 @@ async function addedLines(token: string, repo: string, pr: number) {
   return { lines, complete };
 }
 
-async function linksIssue(connections: Connections, repo: string, pr: number, item: Pull, issue: string): Promise<CheckResult> {
-  const token = connections.github!;
+async function linksIssue(connections: Connections, token: string, repo: string, pr: number, item: Pull, issue: string): Promise<CheckResult> {
   const key = issue.toLowerCase();
   const head = text(record(item.head).ref) ?? '';
   const places = [['title', text(item.title)], ['description', text(item.body)], ['branch', head]] as const;
@@ -190,8 +201,9 @@ async function linksIssue(connections: Connections, repo: string, pr: number, it
 async function runPullCheck(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
   const { repo, pr } = check.args;
   if (!repo || !pr) return unavailable('not_linked', 'Reno couldn’t tell which pull request this is about.');
-  const token = connections.github;
-  if (!token) return unavailable('not_connected', 'GitHub isn’t connected in this workspace.');
+  const access = await githubToken(connections, repo);
+  if (typeof access !== 'string') return access;
+  const token = access;
   const loaded = await pull(token, repo, pr);
   // A pull request that doesn't exist fails every claim about it, not only pr.exists.
   if ('result' in loaded) return loaded.result;
@@ -244,7 +256,7 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
       if (!latest.size) return { state: 'fails', note: `#${pr} has no reviews yet.`, evidence: [evidence('Review', 'No reviews', url)] };
       return unavailable('not_linked', `Reno couldn’t match “${person}” to a reviewer on #${pr}.`);
     }
-    case 'pr.links_issue': return linksIssue(connections, repo, pr, item, check.args.issue ?? '');
+    case 'pr.links_issue': return linksIssue(connections, token, repo, pr, item, check.args.issue ?? '');
     case 'pr.diff_contains': {
       const terms = check.args.terms ?? [];
       const { lines, complete } = await addedLines(token, repo, pr);
@@ -270,8 +282,9 @@ async function issueDone(check: ClaimCheck, connections: Connections): Promise<C
   const issue = check.args.issue ?? '';
   const github = /^([\w.-]+\/[\w.-]+)#(\d+)$/i.exec(issue);
   if (github) {
-    if (!connections.github) return unavailable('not_connected', 'GitHub isn’t connected in this workspace.');
-    const reply = await call(`https://api.github.com/repos/${repoPath(github[1])}/issues/${github[2]}`, connections.github);
+    const access = await githubToken(connections, github[1]);
+    if (typeof access !== 'string') return access;
+    const reply = await call(`https://api.github.com/repos/${repoPath(github[1])}/issues/${github[2]}`, access);
     if (reply.status !== 200) return reply.status === 401 || reply.status === 403 || reply.status === 404
       ? unavailable('no_access', `The connected GitHub account can’t see ${issue}.`) : providerDown('GitHub');
     const body = record(reply.body);
@@ -307,7 +320,9 @@ async function sentryQuiet(check: ClaimCheck, connections: Connections, statemen
   const { repo, pr } = check.args;
   if (repo && pr) {
     if (!connections.github) return unavailable('not_connected', `GitHub isn’t connected, so Reno can’t tell when #${pr} merged.`);
-    const loaded = await pull(connections.github, repo, pr);
+    const access = await githubToken(connections, repo);
+    if (typeof access !== 'string') return access;
+    const loaded = await pull(access, repo, pr);
     if ('result' in loaded) return loaded.result.state === 'fails' ? unavailable('not_linked', loaded.result.note ?? '') : loaded.result;
     const mergedAt = Date.parse(text(loaded.pull.merged_at) ?? '');
     if (!Number.isFinite(mergedAt)) {

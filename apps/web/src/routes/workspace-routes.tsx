@@ -4,7 +4,7 @@ import { Button, Empty } from '@reno/ui';
 import { WorkspacePage } from '@/features/app-shell';
 import { DevicesSettings, Onboarding } from '@/features/devices';
 import { ActionPage, InboxPage } from '@/features/inbox';
-import { Integrations } from '@/features/integrations';
+import { GithubCallbackPage, GithubSetupPage, Integrations } from '@/features/integrations';
 import { NotificationSettings, RulesPage } from '@/features/settings';
 import { WorkspaceProfile } from '@/features/workspaces';
 import { routes, sessionUrl, settingsRoutes, workspaceHref } from '@/lib/routing';
@@ -65,6 +65,8 @@ export function WorkspaceRoutes({ shell }: { shell: ReactElement }) {
       <Route path="/sessions" element={<WorkspaceRedirect to={routes.all}/>}/>
       <Route path="/sessions/:sessionId" element={<SessionRedirect/>}/>
       <Route path="/rules" element={<WorkspaceRedirect to={settingsRoutes.rules}/>}/>
+      <Route path="/integrations/github/setup" element={<GithubSetupPage/>}/>
+      <Route path="/integrations/github/callback" element={<GithubCallbackPage/>}/>
       <Route path="/integrations" element={<WorkspaceRedirect to={settingsRoutes.integrations}/>}/>
       <Route path="/settings/account" element={<WorkspaceRedirect to={settingsRoutes.profile}/>}/>
       <Route element={<SettingsPageOutlet/>}>
