@@ -33,7 +33,7 @@ Reno extracts:
 | 3 | "round 7 note (403 on refetch) is pinned in #309" | `pr.open` #309, then `pr.addresses` #309 with "a 403 on refetch is handled" | Data, then evidence review |
 | 4 | "Export carries the list's order total (ENG-1387): #310" | `pr.links_issue` #310 ↔ ENG-1387, then `pr.addresses` #310 with "export uses the list's order total" | Data, then evidence review |
 | 5 | "Report reads orders_paid and orders_refunded (ENG-1388): #311" | `pr.links_issue` #311 ↔ ENG-1388, `pr.diff_contains` #311 ["orders_paid", "orders_refunded"] | Data |
-| 6 | "#310 and #311 are on you for review" (to Dana) | `pr.review_requested` #310 and #311 from "Sam Rivera" | Data |
+| 6 | "#310 and #311 are on you for review" (to Sam) | `pr.review_requested` #310 and #311 from "Sam Rivera" | Data |
 | 7 | "#311 adds the split to the report footer" | `pr.addresses` #311 with "the report footer shows the split" | Evidence review |
 | 8 | "needs a look from Mike before it merges" | **Watch:** if #311 merges, `pr.approved_by` "Mike" must hold at merge time | Data, when the event happens |
 

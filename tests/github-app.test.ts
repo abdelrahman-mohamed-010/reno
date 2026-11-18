@@ -64,11 +64,11 @@ describe('tokens per call', () => {
     app();
     const calls = github(({ url }) => url.endsWith('/installation') ? Response.json({ id: 7, repository_selection: 'selected' })
       : Response.json({ token: 'ghs_short' }, { status: 201 }));
-    await expect(installationToken(installations, 'acme/mobile', 'read')).resolves.toBe('ghs_short');
+    await expect(installationToken(installations, 'acme/api', 'read')).resolves.toBe('ghs_short');
     expect(calls[1]).toMatchObject({ method: 'POST', url: 'https://api.github.com/app/installations/7/access_tokens',
-      body: { repositories: ['mobile'], permissions: { metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read', statuses: 'read' } } });
+      body: { repositories: ['api'], permissions: { metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read', statuses: 'read' } } });
     expect(calls[0].auth).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
-    await installationToken(installations, 'acme/mobile', 'write');
+    await installationToken(installations, 'acme/api', 'write');
     expect(calls[3].body).toMatchObject({ permissions: { metadata: 'read', pull_requests: 'write', issues: 'write' } });
     expect(calls[3].body?.permissions).not.toHaveProperty('checks');
   });

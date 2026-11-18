@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { ConvexHttpClient } from 'convex/browser';
 import { createServer } from 'vite';
 import { api } from '../convex/_generated/api';
+import { authKeys, encryptionKey, envFile } from './secrets';
 
 const convexCli = resolve('node_modules/convex/bin/main.js');
 const env = { ...process.env, CONVEX_AGENT_MODE: 'anonymous' };
@@ -55,10 +55,7 @@ try {
   mkdirSync('.reno', { recursive: true, mode: 0o700 });
   const keysPath = resolve('.reno/auth.env');
   if (!existsSync(keysPath)) {
-    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const privateKey = String(pair.privateKey.export({ type: 'pkcs8', format: 'pem' })).trim().replaceAll('\n', ' ');
-    const jwks = JSON.stringify({ keys: [{ use: 'sig', ...pair.publicKey.export({ format: 'jwk' }) }] });
-    writeFileSync(keysPath, `JWT_PRIVATE_KEY='${privateKey}'\nJWKS='${jwks}'\nRENO_ENCRYPTION_KEY=${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
+    writeFileSync(keysPath, `${envFile({ ...authKeys(), RENO_ENCRYPTION_KEY: encryptionKey() })}\n`, { mode: 0o600, flag: 'wx' });
   }
   const origin = `http://127.0.0.1:${port}`;
   const privateEnv = resolve(`.reno/convex-${process.pid}.env`);
@@ -66,7 +63,7 @@ try {
     ...readEnv(keysPath),
     SITE_URL: origin,
   };
-  writeFileSync(privateEnv, Object.entries(values).map(([name, value]) => `${name}='${value}'`).join('\n'), { mode: 0o600, flag: 'wx' });
+  writeFileSync(privateEnv, envFile(values), { mode: 0o600, flag: 'wx' });
   try { await run(['env', 'set', '--force', '--from-file', privateEnv]); }
   finally { unlinkSync(privateEnv); }
   process.env.VITE_CONVEX_URL = convexUrl;

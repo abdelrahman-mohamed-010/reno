@@ -13,7 +13,7 @@ function github(comments: unknown[]) {
   const calls: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     calls.push(input);
-    return input.endsWith('/user') ? Response.json({ login: 'Abdelrahman-Mohamed-010' }) : Response.json(comments);
+    return input.endsWith('/user') ? Response.json({ login: 'Jo-Dev' }) : Response.json(comments);
   }));
   return calls;
 }
@@ -22,9 +22,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('finding a GitHub comment without its link', () => {
   it('finds the one comment by the connected account, posted at the captured time', async () => {
-    const calls = github([comment(1, 'dana-qa', 2_000), comment(2, 'abdelrahman-mohamed-010', 4_000), comment(3, 'abdelrahman-mohamed-010', -20 * 60_000)]);
+    const calls = github([comment(1, 'sam-rivera', 2_000), comment(2, 'jo-dev', 4_000), comment(3, 'jo-dev', -20 * 60_000)]);
     const found = await findGithubComment('token', item);
-    expect(found).toMatchObject({ commentId: '2', author: 'abdelrahman-mohamed-010', body: 'Updated the export.',
+    expect(found).toMatchObject({ commentId: '2', author: 'jo-dev', body: 'Updated the export.',
       url: 'https://github.com/acme/web/pull/315#issuecomment-2' });
     expect(calls[1]).toContain('/repos/acme/web/issues/315/comments?since=');
     // Once found, the comment can be undone.
@@ -32,18 +32,18 @@ describe('finding a GitHub comment without its link', () => {
   });
 
   it('won’t guess between two comments from the same account at that time', async () => {
-    github([comment(1, 'abdelrahman-mohamed-010', 1_000), comment(2, 'abdelrahman-mohamed-010', 30_000)]);
+    github([comment(1, 'jo-dev', 1_000), comment(2, 'jo-dev', 30_000)]);
     expect(await findGithubComment('token', item)).toBe('ambiguous');
   });
 
   it('uses the captured text to tell them apart, and refuses a different text', async () => {
-    github([comment(1, 'abdelrahman-mohamed-010', 1_000, 'First'), comment(2, 'abdelrahman-mohamed-010', 30_000, 'Second')]);
+    github([comment(1, 'jo-dev', 1_000, 'First'), comment(2, 'jo-dev', 30_000, 'Second')]);
     expect(await findGithubComment('token', { ...item, content: 'Second' })).toMatchObject({ commentId: '2' });
     expect(await findGithubComment('token', { ...item, content: 'Third' })).toBe('none');
   });
 
   it('finds nothing from other people or outside the time window', async () => {
-    github([comment(1, 'dana-qa', 1_000), comment(2, 'abdelrahman-mohamed-010', 10 * 60_000)]);
+    github([comment(1, 'sam-rivera', 1_000), comment(2, 'jo-dev', 10 * 60_000)]);
     expect(await findGithubComment('token', item)).toBe('none');
   });
 
@@ -65,7 +65,7 @@ describe('filling in the text of a linked comment', async () => {
     const calls = github([]);
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       calls.push(input);
-      return Response.json({ id: 6985103763, body: '**Thanks**, addressed in 159a922.', user: { login: 'abdelrahman-mohamed-010' }, created_at: new Date(at).toISOString(),
+      return Response.json({ id: 6985103763, body: '**Thanks**, addressed in 159a922.', user: { login: 'jo-dev' }, created_at: new Date(at).toISOString(),
         html_url: 'https://github.com/acme/web/pull/314#issuecomment-6985103763' });
     }));
     expect(await fetchGithubCommentText('token', location)).toMatchObject({ commentId: '6985103763', body: '**Thanks**, addressed in 159a922.' });

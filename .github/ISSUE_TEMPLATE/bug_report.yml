@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in Reno doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Please remove tokens, emails and private repository names before posting.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Link Claude Code to a folder
+        2. Ask the agent to comment on a pull request
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where are you running Reno?
+      options:
+        - The hosted Reno app
+        - My own deployment (Vercel + Convex)
+        - Locally with pnpm dev
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code
+        - Cursor's agent
+        - Not related to an agent
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Your OS, Node.js version and collector version (`pnpm collect status`).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      render: text

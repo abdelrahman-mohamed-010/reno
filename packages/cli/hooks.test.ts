@@ -263,10 +263,10 @@ describe('Cursor’s agent', async () => {
 
 describe('pull request identity', () => {
   it('keeps the repo and number of the pull request gh printed, even when it is not the working folder’s repo', () => {
-    const record = captureShell('Bash', 'gh pr create --repo acme/mobile --title "Checkout switch" --body "ENG-1463"', {
-      stdout: 'https://github.com/acme/mobile/pull/2170\n',
+    const record = captureShell('Bash', 'gh pr create --repo acme/api --title "Checkout switch" --body "ENG-1463"', {
+      stdout: 'https://github.com/acme/api/pull/2170\n',
     });
-    expect(record.refs).toMatchObject({ repo: 'acme/mobile', pr: 2170 });
+    expect(record.refs).toMatchObject({ repo: 'acme/api', pr: 2170 });
     expect(classify(record)).toMatchObject({ type: 'pr_open', destination: 'PR #2170' });
   });
 
