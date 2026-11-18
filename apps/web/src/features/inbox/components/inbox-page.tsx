@@ -5,7 +5,8 @@ import { sessionUrl, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useInbox } from '../hooks/use-inbox';
 import { ActivityList } from './activity-list';
-import { AppFilter, SessionFilter } from './feed-filters';
+import { AdvancedFilters, AppFilter, SessionFilter } from './feed-filters';
+import { useReviewLayout } from '../hooks/use-review-layout';
 import { InboxLayout } from './inbox-layout';
 import { ReviewPane } from './review-pane';
 
@@ -13,14 +14,15 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const { workspaceId, snapshot } = useWorkspace();
   const { openNavigation, closeDetail } = useShell();
   const compact = useCompactLayout();
-  const { feed, filterKey, apps, sessions, filtered, changeFilters, selected, pageIndex, loadingSelection, selectItem,
+  const layout = useReviewLayout();
+  const { feed, filterKey, apps, sessions, advanced, filtered, changeFilters, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     move, markSelected, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
   const exhausted = feed.status === 'Exhausted';
 
-  return <InboxLayout compact={compact}
+  return <InboxLayout compact={compact} expanded={layout.expanded} listPanel={layout.listPanel} onListResize={layout.resizeList}
     list={<section className="inbox" aria-label={viewTitle}>
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
@@ -33,6 +35,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
       <div className="filters">
         <AppFilter selected={apps} onChange={(next) => changeFilters('app', next)}/>
         <SessionFilter selected={sessions} onChange={(next) => changeFilters('session', next)} workspaceId={workspaceId}/>
+        <AdvancedFilters values={advanced} onChange={changeFilters} onClear={clearAdvancedFilters}/>
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
       </div>
       <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} attention={attention}/>
@@ -41,5 +44,6 @@ export function InboxPage({ attention }: { attention: boolean }) {
     detail={<ReviewPane item={selected?.item} session={selected?.session} loading={loadingSelection || feed.status === 'LoadingFirstPage'}
       viewTitle={viewTitle} total={pageIndex < 0 ? 1 : count} index={Math.max(0, pageIndex)}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
-      onMove={move} onBack={closeDetail} onReview={markSelected}/>}/>;
+      onMove={move} onBack={closeDetail} onReview={markSelected}
+      expanded={!compact && layout.expanded} onExpand={compact ? undefined : layout.toggle}/>}/>;
 }

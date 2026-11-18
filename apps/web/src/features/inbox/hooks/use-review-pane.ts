@@ -2,6 +2,8 @@ import { agentName, commentLocation, commentOperation, providerNames, sentryIssu
 import { activityTime, dateOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
 import { glyph, sessionLabel } from '../lib/session';
+import { useActionClaims } from './use-claims';
+import { useSlackNames } from './use-source-checks';
 
 function sourceLink(value?: string) {
   try {
@@ -24,6 +26,9 @@ function actionSource(item: Action, app: string, isComment: boolean) {
 
 export function useReviewPane(item?: Action, session?: Session) {
   const { snapshot, workspaceId } = useWorkspace();
+  const claims = useActionClaims(item, workspaceId);
+  const connection = snapshot.integrations.find(({ provider }) => provider === item?.app);
+  const slackNames = useSlackNames(item, connection, workspaceId);
   if (!item) return undefined;
 
   const app = item.app === 'other' ? agentName(item) : providerNames[item.app];
@@ -31,23 +36,22 @@ export function useReviewPane(item?: Action, session?: Session) {
   const isComment = Boolean(commentOperation(item));
   const slackMessage = item.type === 'message' && item.app === 'slack';
   // An unresolved Slack ID says what it is instead of standing alone.
-  const unresolved = item.app === 'slack' && item.destination && slackId.test(item.destination);
-  const place = unresolved ? `Slack channel ${item.destination}` : item.destination;
+  const destination = item.slackNames?.channel ?? slackNames.channel ?? item.destination;
+  const unresolved = item.app === 'slack' && slackId.test(destination);
+  const place = unresolved ? `${/^[DUW]/.test(destination) ? 'Slack DM' : 'Slack channel'} ${destination}` : destination;
   const facts = [
-    failed ? { icon: 'bad', label: 'Tool call returned an error' } as const
-      : { icon: 'check', label: 'Tool call succeeded' } as const,
     ...(item.refs.repo ? [{ icon: 'branch', label: item.refs.repo } as const] : []),
     ...(item.reviewRequested ? [{ icon: 'attention', label: 'Review requested by a capture rule' } as const] : []),
   ];
   return {
-    app, facts, failed, isComment, workspaceId,
+    app, claims, facts, failed, isComment, workspaceId,
     service: item.app,
     source: actionSource(item, app, isComment),
-    sourceConnected: snapshot.integrations.some(({ provider, connected }) => provider === item.app && connected),
+    sourceConnected: Boolean(connection?.connected),
     title: slackMessage ? (failed ? 'Attempted Slack post' : 'Post to Slack') : item.title,
     destination: place && (slackMessage || !item.title.includes(place)) ? place : undefined,
     place: place || app,
-    placeDetail: unresolved ? `${place} (connect Slack to show its name)` : place || app,
+    slackLookup: unresolved && connection?.connected ? slackNames : undefined,
     content: item.app === 'slack' && item.content ? slackToMarkdown(item.content, item.slackNames?.people) : item.content,
     contentTitle: slackMessage ? (failed ? 'Attempted message' : 'Message as sent') : 'Captured content',
     showSentryCheck: item.app === 'sentry' && item.type === 'issue_resolve' && !failed,

@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowUpRight, BookOpen, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown,
-  ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, ExternalLink,
+  ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
   FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Laptop, Layers, LayoutGrid, Link2, ListFilter, LogOut, Menu, MessageSquare, Moon, Plug, Plus, UserRound, Bell,
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal, TriangleAlert, X,
 } from 'lucide-react';
@@ -15,12 +15,13 @@ import vercelLogo from '../branding/vercel.svg';
 export const icons = {
   arrowLeft: ArrowLeft, arrow: ArrowUpRight, book: BookOpen, check: Check, checks: CheckCheck,
   down: ChevronDown, left: ChevronLeft, right: ChevronRight, up: ChevronUp, switcher: ChevronsUpDown, attention: TriangleAlert,
-  alert: CircleAlert, good: CircleCheck, help: CircleHelp, bad: CircleX, clock: Clock3, copy: Copy,
+  alert: CircleAlert, good: CircleCheck, help: CircleHelp, info: Info, bad: CircleX, clock: Clock3, copy: Copy,
   database: Database, external: ExternalLink, branch: GitBranch, pr: GitPullRequest, github: Github,
   inbox: Inbox, laptop: Laptop, layers: Layers, link: Link2, menu: Menu, message: MessageSquare, moon: Moon, plug: Plug, plus: Plus,
   user: UserRound, bell: Bell, folderOpen: FolderOpen, workspace: LayoutGrid, captureRules: ListFilter, logout: LogOut,
   quote: Quote, refresh: RefreshCw, search: Search, settings: Settings, shield: ShieldCheck,
   filters: SlidersHorizontal, sun: Sun, terminal: Terminal, x: X,
+  more: EllipsisVertical, maximize: Maximize2, minimize: Minimize2,
 };
 export type IconName = keyof typeof icons;
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {

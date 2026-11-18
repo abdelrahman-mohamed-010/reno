@@ -1,7 +1,7 @@
 import { forwardRef, useId, type ComponentPropsWithoutRef } from 'react';
 import { Select as SelectPrimitive, Switch as SwitchPrimitive } from 'radix-ui';
 import { Kbd } from './feedback';
-import { Fieldset, Label, useFieldControl } from './fields';
+import { Field, Label, useFieldControl } from './fields';
 import { Icon, Logo } from './icon';
 
 export const Input = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<'input'>>(function Input(props, ref) {
@@ -45,22 +45,8 @@ export function Select({ label, value, onChange, options, compact }: {
   </SelectPrimitive.Root>;
 }
 
-function clockOptions(count: number) {
-  return Array.from({ length: count }, (_, index) => {
-    const value = String(index).padStart(2, '0');
-    return { value, label: value };
-  });
-}
-const clockHours = clockOptions(24);
-const clockMinutes = clockOptions(60);
-
-export function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  const [hour, minute] = value.split(':');
-  return <Fieldset legend={label}>
-    <div className="flex items-center gap-1.5">
-      <Select label={`${label} hour`} value={hour} onChange={(next) => onChange(`${next}:${minute}`)} options={clockHours}/>
-      <span aria-hidden="true" className="text-ink-3">:</span>
-      <Select label={`${label} minute`} value={minute} onChange={(next) => onChange(`${hour}:${next}`)} options={clockMinutes}/>
-    </div>
-  </Fieldset>;
+export function TimeSelect({ label, value, onChange, disabled }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  return <Field label={label} disabled={disabled} required compact>
+    <Input type="time" value={value} onChange={(event) => onChange(event.currentTarget.value)}/>
+  </Field>;
 }

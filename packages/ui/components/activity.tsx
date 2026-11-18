@@ -25,10 +25,11 @@ export function IdentityTag({ label, initial, asChild, children }: {
   </Tag>;
 }
 
-export function ActivityDetail({ title, current, pagination, onBack, children }: {
+export function ActivityDetail({ title, current, pagination, toolbar, onBack, children }: {
   title: string;
   current?: { service: string; title: string };
   pagination?: { index: number; total: number; onMove: (amount: number) => void };
+  toolbar?: ReactNode;
   onBack: () => void;
   children: ReactNode;
 }) {
@@ -39,39 +40,41 @@ export function ActivityDetail({ title, current, pagination, onBack, children }:
         <span>{title}</span>
         {current && <><span className="crumbDivider">/</span><Logo name={current.service} size={13}/><strong>{current.title}</strong></>}
       </div>
-      {pagination && pagination.total > 1 && <div className="pager">
-        <span>{pagination.index + 1} / {pagination.total}</span>
-        <IconButton icon="up" label="Previous item" disabled={pagination.index === 0} onClick={() => pagination.onMove(-1)}/>
-        <IconButton icon="down" label="Next item" disabled={pagination.index >= pagination.total - 1} onClick={() => pagination.onMove(1)}/>
-      </div>}
+      <div className="ml-auto flex shrink-0 items-center">
+        {pagination && pagination.total > 1 && <div className="pager">
+          <span>{pagination.index + 1} / {pagination.total}</span>
+          <IconButton icon="up" label="Previous item" disabled={pagination.index === 0} onClick={() => pagination.onMove(-1)}/>
+          <IconButton icon="down" label="Next item" disabled={pagination.index >= pagination.total - 1} onClick={() => pagination.onMove(1)}/>
+        </div>}
+        {toolbar && <div className="detailTools">{toolbar}</div>}
+      </div>
     </header>
     {children}
   </section>;
 }
 
-export function ActivityCard({ service, title, destination, failed, author, identity, status, date, time, source, facts, actions, children }: {
-  service: string; title: string; destination?: string; failed?: boolean;
+export function ActivityCard({ service, title, destination, author, identity, status, date, time, source, facts, actions, children }: {
+  service: string; title: string; destination?: string;
   author: { name: string; service: string }; identity?: ReactNode; status: ReactNode;
   date: string; time: ActivityTime; source?: ActivitySource;
   facts: { icon: IconName; label: string }[];
   actions: ReactNode; children: ReactNode;
 }) {
   return <div className="detailScroll">
-    <article className={`reviewCard ${failed ? 'bad' : 'mute'}`}>
+    <article className="reviewCard">
       <header className="reviewMeta">
         <span className="agent"><Logo name={author.service} size={14}/>{author.name}</span>
         {identity}{status}
         <span className="reviewTime">{date}, <time dateTime={time.dateTime}>{time.text}</time></span>
-        {source && <ActivitySourceLink {...source} compact/>}
       </header>
       <div className="reviewBody">
         <h1 className="reviewTitle">
           <Logo name={service} size={18}/>{title}
           {destination && <><span className="titleDivider">·</span><span className="destination">{destination}</span></>}
         </h1>
-        <div className="reviewSub">
+        {facts.length > 0 && <div className="reviewSub">
           {facts.map(({ icon, label }) => <span key={icon}><Icon name={icon} size={13}/>{label}</span>)}
-        </div>
+        </div>}
         {children}
       </div>
       <footer className="reviewFooter">
@@ -94,7 +97,7 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
   unread: boolean; status: ReactNode; active: boolean;
 }) {
   return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active}>
-    <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={15}/>}/>
+    <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={18}/>}/>
     <span className="rowTitle">{unread && <i className="unreadDot" aria-hidden="true"/>}<span>{title}</span></span>
     <time dateTime={time.dateTime}>{time.text}</time>
     <span className="rowPreview"><b>{initial}</b><span>{preview}</span></span>

@@ -11,6 +11,22 @@
 .inboxFrame {
   @apply block;
 }
+.inboxListPane {
+  @apply grid size-full min-h-0;
+}
+.inboxListPane[data-expanded] {
+  @apply invisible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inboxSplit { view-transition-name: inbox-split; }
+  :root:has(.inboxSplit)::view-transition-group(root),
+  :root::view-transition-group(inbox-split) {
+    animation-duration: 160ms;
+    animation-timing-function: ease-out;
+  }
+  :root:has(.inboxSplit)::view-transition-old(root) { display: none; }
+  :root:has(.inboxSplit)::view-transition-new(root) { animation: none; }
+}
 .inbox, .detail {
   @apply flex;
   @apply flex-col;
@@ -103,12 +119,13 @@
   @apply [scrollbar-width:thin];
   @apply [scrollbar-color:transparent_transparent];
 }
-.feedList:hover, .detailScroll:hover, .pageScroll:hover, .nav:hover {
+.detailScroll:hover, .pageScroll:hover, .nav:hover {
   @apply [scrollbar-color:var(--ink-4)_transparent];
 }
 .feedList {
   @apply flex;
   @apply flex-col;
+  @apply [scrollbar-width:none];
 }
 .feedGroup h2 {
   @apply sticky;
@@ -131,26 +148,21 @@
   @apply grid;
   @apply justify-stretch;
   @apply [grid-template-columns:28px_minmax(0,_1fr)_auto];
-  @apply [grid-template-rows:20px_auto];
-  @apply min-h-[62px];
+  @apply grid-rows-[auto_auto] content-center;
+  /* Use a multiple of 4px so dividers render consistently at 125% and 175% scaling. */
+  @apply min-h-16;
   @apply w-full;
-  @apply [gap:var(--space-1)_var(--space-5)];
+  @apply gap-x-(--space-4) gap-y-0;
   @apply [padding:var(--space-4)_var(--space-7)_var(--space-4)_var(--space-8)];
   @apply border-0;
-  @apply [border-bottom:1px_solid_var(--line-2)];
   @apply rounded-none;
   @apply text-left;
 }
-.uiButton.feedRow[aria-pressed="true"] {
-  @apply bg-selected;
-  @apply text-ink;
+.feedRow + .feedRow::before {
+  @apply pointer-events-none absolute inset-x-0 top-0 h-px bg-line-2 [content:""];
 }
-.uiButton.feedRow[aria-pressed="true"]::before {
-  @apply absolute;
-  @apply [inset:0_auto_0_0];
-  @apply w-[2px];
-  @apply bg-brand;
-  @apply [content:""];
+.uiButton.feedRow[aria-pressed="true"] {
+  @apply bg-hover text-ink;
 }
 .uiButton.feedRow:focus-visible {
   @apply [outline-offset:-2px];
@@ -158,15 +170,7 @@
 }
 .appIcon {
   @apply [grid-row:1_/_span_2];
-  @apply self-start;
-  @apply w-[28px];
-  @apply h-[28px];
-  @apply grid;
-  @apply place-items-center;
-  @apply bg-panel;
-  @apply [border:1px_solid_var(--line)];
-  @apply rounded-(--radius-card);
-  @apply mt-(--space-1);
+  @apply size-7 self-center;
 }
 .rowTitle, .rowPreview {
   @apply flex;
@@ -200,6 +204,7 @@
   @apply bg-brand;
 }
 .feedRow time {
+  @apply self-start;
   @apply text-right;
   @apply text-ink-3;
   @apply [font:var(--text-xs)/1_var(--mono)];
@@ -251,22 +256,17 @@
 .pager .uiIconButton {
   @apply w-[26px];
 }
+.detailTools {
+  @apply flex items-center;
+}
+.pager + .detailTools {
+  @apply ms-(--space-2) h-5 ps-(--space-2) [border-inline-start:1px_solid_var(--line-2)];
+}
 .detailScroll {
-  @apply p-(--space-8);
+  @apply p-0;
 }
 .reviewCard {
-  @apply [border:1px_solid_var(--line)];
-  @apply [border-top:3px_solid_var(--ink-4)];
-  @apply rounded-(--radius-card);
-}
-.reviewCard.warn {
-  @apply border-t-(--warn-mark);
-}
-.reviewCard.bad {
-  @apply border-t-(--bad);
-}
-.reviewCard.ok {
-  @apply border-t-(--ok);
+  @apply mx-auto max-w-[920px];
 }
 .reviewMeta {
   @apply flex;
@@ -341,36 +341,6 @@ a.sessionTag:hover {
   @apply text-[length:var(--text-sm)];
   @apply text-ink-3;
   @apply mt-(--space-3);
-}
-.callout {
-  @apply flex;
-  @apply gap-(--space-7);
-  @apply [padding:var(--space-5)_var(--space-6)];
-  @apply mt-(--space-7);
-  @apply [border:1px_solid_var(--line)];
-  @apply rounded-(--radius-card);
-  @apply bg-panel-2;
-}
-.callout > svg {
-  @apply mt-(--space-1);
-}
-.callout p {
-  @apply mt-(--space-1);
-  @apply text-ink-2;
-}
-.callout.warn {
-  @apply bg-warn-bg;
-  @apply [border-color:var(--warn-line)];
-}
-.callout.warn svg {
-  @apply text-warn;
-}
-.callout.bad {
-  @apply bg-bad-bg;
-  @apply [border-color:var(--bad-line)];
-}
-.callout.bad svg {
-  @apply text-bad;
 }
 .reviewSection {
   @apply mt-(--space-7);
@@ -475,12 +445,7 @@ a.sessionTag:hover {
   @apply flex;
   @apply gap-(--space-3);
   @apply flex-wrap;
-  @apply [border-top:1px_solid_var(--line-2)];
-  @apply [padding:var(--space-5)_var(--space-8)];
-}
-.reviewFooter .uiKbd {
-  @apply bg-transparent;
-  @apply [color:inherit];
+  @apply px-(--space-8) pb-(--space-8);
 }
 .footnote {
   @apply flex;

@@ -6,13 +6,16 @@ import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
-import { claimSummary } from '../lib/claims';
+import { claimSummary, type ActionClaims } from '../lib/claims';
 
 const postable = new Set(['slack', 'github', 'linear']);
 
-export function useClaims(item: Action, workspaceId?: Id<'workspaces'>) {
+export function useActionClaims(item?: Action, workspaceId?: Id<'workspaces'>) {
+  return useQuery(api.claims.forAction, item?.claimCount ? { workspaceId, actionId: item.id } : 'skip');
+}
+
+export function useClaims(item: Action, claims: ActionClaims | undefined, workspaceId?: Id<'workspaces'>) {
   const { snapshot, toast } = useWorkspace();
-  const claims = useQuery(api.claims.forAction, item.claimCount ? { workspaceId, actionId: item.id } : 'skip');
   const post = useAction(api.claims.postCorrection);
   const recheck = useConvexMutation(api.claims.recheck);
   const [copied, setCopied] = useState<string>();

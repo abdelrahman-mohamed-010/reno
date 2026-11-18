@@ -7,7 +7,7 @@ import { ConvexError, v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
 import { commentOperation, defaultSettings, redact } from '../packages/core/index';
-import { githubCommentLocation } from '../packages/core/comments';
+import { githubCommentLocation, linearCommentId } from '../packages/core/comments';
 import { githubAccess } from './githubApp';
 import { workspaceId } from './validators';
 import { queueClaims } from './claims';
@@ -95,7 +95,12 @@ export const save = internalMutation({
   args: { userId: v.string(), workspaceId, actionId: v.string(), url: v.string(), commentId: v.string(), body: v.optional(v.string()), author: v.string() },
   handler: async (ctx, { userId, workspaceId, actionId, url, commentId, body, author }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId || !followUp(item)) return;
+    if (!item || item.workspaceId !== workspaceId) return;
+    const operation = commentOperation(item);
+    // The provider action verified the returned Linear ID, issue and URL before saving it.
+    const linear = item.app === 'linear' && item.result === 'ok' && !item.content &&
+      (operation === 'post' || operation === 'edit') && Boolean(linearCommentId(commentId));
+    if (!followUp(item) && !linear) return;
     const content = !item.content && body ? body : undefined;
     await ctx.db.patch(item._id, { refs: { ...item.refs, url, commentId, ...(author && { author }) }, ...(content && { content }) });
     // The text arrived late, so check its claims now, exactly as if it had come with the action.

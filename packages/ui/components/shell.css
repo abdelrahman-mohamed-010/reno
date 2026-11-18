@@ -11,10 +11,11 @@
   @apply [padding:var(--space-5)_var(--space-4)_var(--space-5)_var(--space-5)];
 }
 .splitHandle {
-  @apply z-10 w-px bg-line outline-none transition-colors duration-100;
+  @apply z-10 w-px flex-none border-s border-solid border-line outline-none transition-colors duration-100;
 }
-.splitHandle:is(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"]) {
-  @apply bg-brand;
+.splitHandle[data-expanded] { @apply border-transparent; }
+.splitHandle:not([data-expanded]):is(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"]) {
+  @apply border-brand;
 }
 .sidebarActions {
   @apply flex;

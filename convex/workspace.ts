@@ -2,7 +2,7 @@ import { getAuthUserId } from '@convex-dev/auth/server';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { query, mutation, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server';
-import { defaultSettings, isCaptureRule, needsAttention, providers, slackId, slackMentions, type Action, type Session, type Settings, type Snapshot, type WorkspaceOption } from '../packages/core/index';
+import { defaultSettings, isCaptureRule, needsAttention, providers, slackId, slackMentions, slackUserId, type Action, type Session, type Settings, type Snapshot, type WorkspaceOption } from '../packages/core/index';
 import type { Doc } from './_generated/dataModel';
 import { assertWorkspace, emailAuthConfigured, githubAuthConfigured, requireUser, type WorkspaceScope } from './lib';
 import { aiConfigured } from './ai';
@@ -93,13 +93,15 @@ export const snapshot = query({
     const user = await ctx.db.get('users', userId);
     if (!user || user.isAnonymous || !user.email && user.name === 'Local workspace') return null;
     await assertWorkspace(ctx, userId, workspaceId);
-    const [workspace, actions, sessions, machines, connections, folders] = await Promise.all([
+    const [workspace, actions, sessions, machines, connections, folders, unread] = await Promise.all([
       ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique(),
       ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(overviewOnly ? 51 : 200),
       overviewOnly ? [] : ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(100),
       ctx.db.query('machines').withIndex('by_user', (q) => q.eq('userId', userId)).take(100),
       ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).collect(),
       ctx.db.query('folderLinks').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).collect(),
+      overviewOnly ? ctx.db.query('actions').withIndex('by_user_workspace_reviewed_at', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).lt('reviewed', true)).take(101) : [],
     ]);
     const machineLabels = new Map(machines.map(({ _id, label }) => [_id, label]));
     const recent = overviewOnly ? actions.slice(0, 50) : [];
@@ -117,6 +119,8 @@ export const snapshot = query({
       settings: workspace?.settings ?? defaultSettings,
       activity: overviewOnly ? { total: recent.length, attention: recent.filter(needsAttention).length,
         sessions: new Set(recent.map(({ sessionId }) => sessionId)).size, partial: actions.length > recent.length } : undefined,
+      unread: overviewOnly ? { total: Math.min(100, unread.length),
+        attention: unread.slice(0, 100).filter(needsAttention).length, partial: unread.length > 100 } : undefined,
     };
   },
 });
@@ -133,8 +137,11 @@ async function sessionsWithDevices(ctx: QueryCtx, sessions: (Doc<'sessions'> | n
 const contains = (search: string, fields: (string | undefined)[]) => fields.some((field) => field?.toLowerCase().includes(search));
 
 export const inbox = query({
-  args: { workspaceId, attention: v.boolean(), apps: v.array(action.fields.app), sessions: v.array(v.string()), search: v.string(), paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { workspaceId, attention, apps, sessions, search, paginationOpts }) => {
+  args: { workspaceId, attention: v.boolean(), apps: v.array(action.fields.app), sessions: v.array(v.string()), search: v.string(),
+    review: v.optional(v.union(v.literal('unreviewed'), v.literal('reviewed'))),
+    result: v.optional(action.fields.result), agent: v.optional(v.union(v.literal('claude'), v.literal('cursor'))),
+    paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { workspaceId, attention, apps, sessions, search, review, result: actionResult, agent, paginationOpts }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
     const table = ctx.db.query('actions');
@@ -145,6 +152,10 @@ export const inbox = query({
     const result = await scoped.order('desc').filter((q) => q.and(
       apps.length ? q.or(...apps.map((app) => q.eq(q.field('app'), app))) : true,
       sessions.length > 1 ? q.or(...sessions.map((id) => q.eq(q.field('sessionId'), id))) : true,
+      review === 'reviewed' ? q.eq(q.field('reviewed'), true)
+        : review === 'unreviewed' ? q.neq(q.field('reviewed'), true) : true,
+      actionResult ? q.eq(q.field('result'), actionResult) : true,
+      agent ? q.eq(q.field('agent'), agent === 'cursor' ? 'cursor' : undefined) : true,
       attention ? q.and(q.neq(q.field('reviewed'), true),
         q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true))) : true,
     )).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 100), maximumRowsRead: 512 });
@@ -238,7 +249,7 @@ async function saveSettings(ctx: MutationCtx, { userId, workspaceId }: Workspace
 }
 
 export const updateSettings = mutation({
-  args: { value: settings.pick('quietStart', 'quietEnd', 'timeZone', 'overrides', 'summaries', 'activityNotifications', 'claimChecks', 'urgentDuringQuiet').partial(), workspaceId },
+  args: { value: settings.pick('quietStart', 'quietEnd', 'quietHoursEnabled', 'timeZone', 'overrides', 'summaries', 'activityNotifications', 'claimChecks', 'urgentDuringQuiet').partial(), workspaceId },
   handler: async (ctx, { value, workspaceId }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
@@ -280,22 +291,31 @@ export const slackNameTarget = internalQuery({
   args: { userId: v.string(), workspaceId, actionId: v.string() },
   handler: async (ctx, { userId, workspaceId, actionId }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId || item.app !== 'slack' || item.slackNames) return null;
-    const channel = [item.refs.channel, item.destination].find((value) => value && slackId.test(value));
-    const mentions = slackMentions(item.content);
+    if (!item || item.workspaceId !== workspaceId || item.app !== 'slack') return null;
+    const destinations = [item.destination, item.refs.channel];
+    const channel = item.slackNames?.channel ? undefined : destinations.find((value) => value && slackUserId.test(value))
+      ?? destinations.find((value) => value && slackId.test(value));
+    const knownPeople = new Set(item.slackNames?.people.map(({ id }) => id));
+    const mentions = slackMentions(item.content).filter((id) => !knownPeople.has(id));
     return channel || mentions.length ? { channel, mentions } : null;
   },
 });
 
 export const saveSlackNames = internalMutation({
-  args: { userId: v.string(), workspaceId, actionId: v.string(), channel: v.optional(v.string()), people: v.array(v.object({ id: v.string(), name: v.string() })) },
-  handler: async (ctx, { userId, workspaceId, actionId, channel, people }) => {
+  args: { userId: v.string(), workspaceId, actionId: v.string(), connectionId: v.id('integrations'), encryptedToken: v.string(),
+    channel: v.optional(v.string()), people: v.array(v.object({ id: v.string(), name: v.string() })) },
+  handler: async (ctx, { userId, workspaceId, actionId, connectionId, encryptedToken, channel, people }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId) return;
+    const connection = await ctx.db.get('integrations', connectionId);
+    if (!item || item.workspaceId !== workspaceId || item.app !== 'slack' || connection?.encryptedToken !== encryptedToken) return false;
+    const knownPeople = new Map([...(item.slackNames?.people ?? []), ...people].map((person) => [person.id, person]));
+    const name = item.slackNames?.channel ?? channel;
+    const target = name?.startsWith('DM with ') ? `to ${name.slice('DM with '.length)}` : `in ${name}`;
     // Only generic titles are renamed; a title with a real place already says where it went.
-    const title = channel && item.title === 'Sent a Slack message' ? `Sent a message in ${channel}`
-      : channel && item.title === 'Tried to send a Slack message' ? `Tried to post in ${channel}` : item.title;
-    await ctx.db.patch(item._id, { slackNames: { channel, people }, title, destination: channel ?? item.destination });
+    const title = name && item.title === 'Sent a Slack message' ? `Sent a message ${target}`
+      : name && item.title === 'Tried to send a Slack message' ? `Tried to post ${target}` : item.title;
+    await ctx.db.patch(item._id, { slackNames: { channel: name, people: [...knownPeople.values()] }, title, destination: name ?? item.destination });
+    return true;
   },
 });
 

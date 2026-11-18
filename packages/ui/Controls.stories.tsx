@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import {
-  ActivityCard, ActivitySection, Avatar, Button, CheckboxOption, Chip, Code, Confirm, DataList, Empty, Field, Form,
+  ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, Empty, Field, Form,
   FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MessageBody, MessageSurface, Modal, Select,
   SettingRow, SettingsGroup, Skeleton, Switch,
 } from './index';
@@ -25,6 +25,15 @@ export const Status: Story = {
     <Chip tone="bad" icon="bad">Contradicted</Chip><Chip tone="mute" icon="help">Can’t tell</Chip>
     <Chip tone="outline">Captured</Chip><Chip tone="merge" icon="pr">Merged</Chip>
     <Chip tone="brand">Demo</Chip>
+  </div>,
+};
+
+export const Callouts: Story = {
+  render: () => <div className="grid max-w-md gap-3">
+    <Callout size="sm">Invite the bot to a Slack channel with <Code>/invite</Code>, then refresh the list.</Callout>
+    <Callout tone="warn" title="Limited access">This connection can check public channels.</Callout>
+    <Callout tone="bad" title="Connection failed">Check the bot token and try again.</Callout>
+    <Callout tone="ok" title="Destination saved">New alerts will go to #releases.</Callout>
   </div>,
 };
 

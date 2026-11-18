@@ -1,4 +1,4 @@
-export const routes = { inbox: '/inbox', all: '/all', onboarding: '/onboarding' } as const;
+export const routes = { inbox: '/inbox', all: '/all', onboarding: '/onboarding', docs: '/docs' } as const;
 
 export const settingsRoutes = {
   profile: '/settings', devices: '/settings/devices', notifications: '/settings/notifications',
@@ -7,6 +7,7 @@ export const settingsRoutes = {
 
 export const withQuery = (path: string, query: URLSearchParams) => query.size ? `${path}?${query}` : path;
 export const sessionUrl = (id: string) => withQuery(routes.all, new URLSearchParams({ session: id }));
+export const docUrl = (topic: string) => `${routes.docs}/${encodeURIComponent(topic)}`;
 
 export function workspaceHref(path: string, workspaceId?: string) {
   if (!workspaceId || workspaceId === 'personal') return path;
@@ -19,5 +20,5 @@ export function workspaceHref(path: string, workspaceId?: string) {
 export function returnPath(state: unknown) {
   if (!state || typeof state !== 'object' || !('returnTo' in state)) return undefined;
   const path = state.returnTo;
-  if (typeof path === 'string' && /^\/(?:inbox|all|sessions|onboarding|settings|integrations|rules|claims|actions)(?:[/?]|$)/.test(path)) return path;
+  if (typeof path === 'string' && /^\/(?:inbox|all|sessions|onboarding|settings|integrations|rules|claims|actions|docs)(?:[/?]|$)/.test(path)) return path;
 }

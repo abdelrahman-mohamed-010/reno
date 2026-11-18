@@ -1,11 +1,12 @@
 import { Link } from 'react-router';
 import {
-  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IdentityTag, Kbd,
+  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag,
   MessageBody, MessageSurface,
 } from '@reno/ui';
 import { agentName, displayTitle, type Action, type Session } from '@reno/core';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
+import { ActivityActionsMenu } from './action-menu';
 import { SentryCheck } from './sentry-check';
 import { ClaimsSection } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
@@ -14,12 +15,18 @@ import type { Id } from '@/lib/convex';
 
 const authorOf = (item: Action) => ({ name: agentName(item), service: item.agent ?? 'claude' });
 
-function CapturedAction({ item, workspaceId, place, failed }: { item: Action; workspaceId?: Id<'workspaces'>; place: string; failed: boolean }) {
+function CapturedAction({ item, workspaceId, place, failed, slackLookup }: {
+  item: Action; workspaceId?: Id<'workspaces'>; place: string; failed: boolean; slackLookup?: { message?: string; retry?: () => void };
+}) {
   const undo = useUndoStatus(item, workspaceId);
   return <ActivitySection title="Captured action">
     <DataList items={[
       { label: 'Tool', value: <Code>{item.tool}</Code> },
-      { label: 'Destination', value: place },
+      { label: 'Destination', value: <>
+        {place}
+        {slackLookup?.message && <p className="mt-1 text-ink-3" role="status">{slackLookup.message}</p>}
+        {slackLookup?.retry && <Button className="mt-2" size="sm" onClick={slackLookup.retry}>Retry lookup</Button>}
+      </> },
       { label: 'Result', value: failed ? 'Failed' : 'Succeeded' },
       ...(undo ? [{ label: 'Undo', value: undo }] : []),
     ]}/>
@@ -33,6 +40,8 @@ type ReviewProps = {
   index: number;
   total: number;
   loading?: boolean;
+  expanded?: boolean;
+  onExpand?: () => void;
   sessionHref?: string;
   onSessionLink?: () => void;
   onMove: (amount: number) => void;
@@ -40,24 +49,25 @@ type ReviewProps = {
   onReview: () => void;
 };
 
-export function ReviewPane({ item, session, loading, viewTitle, index, total, sessionHref, onSessionLink, onMove, onBack, onReview }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, onMove, onBack, onReview }: ReviewProps) {
   const review = useReviewPane(item, session);
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
-      author={authorOf(item)} failed={review.failed} facts={review.facts} date={review.date} time={review.time} source={review.source}
+      author={authorOf(item)} facts={review.facts} date={review.date} time={review.time} source={review.source}
       identity={sessionHref
         ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}>{review.session.label}</Link></IdentityTag>
         : <IdentityTag {...review.session}/>}
-      status={<Chip tone={item.reviewed ? 'ok' : 'outline'} icon={item.reviewed ? 'check' : 'clock'}>
+      status={<Chip tone={item.reviewed ? 'ok' : 'mute'}>
         {item.reviewed ? 'Reviewed' : 'Pending review'}
       </Chip>}
       actions={<>
-        <Button size="sm" variant="primary" onClick={onReview}>
-          <Icon name="check" size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}<Kbd>E</Kbd>
+        <Button size="sm" variant={item.reviewed ? 'default' : 'primary'} aria-keyshortcuts="E" onClick={onReview}>
+          <Icon name={item.reviewed ? 'check' : 'good'} size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}
         </Button>
         <UndoButton item={item} workspaceId={review.workspaceId}/>
       </>}>
-      {review.failed && <Callout tone="bad" icon="alert" title="Failed">{item.error ?? 'The tool reported an error.'}</Callout>}
+      {review.failed && <Callout tone="bad" icon="alert" title="Failed" className="mt-(--space-7)">{item.error ?? 'The tool reported an error.'}</Callout>}
+      <ClaimsSection item={item} workspaceId={review.workspaceId} claims={review.claims}/>
       {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
       {review.isComment
         ? <CommentCard item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>
@@ -67,15 +77,18 @@ export function ReviewPane({ item, session, loading, viewTitle, index, total, se
             <MessageBody service={authorOf(item).service} author={item.refs.author ?? 'You'} via={authorOf(item).name} time={review.time}>{review.content}</MessageBody>
           </MessageSurface>
         </ActivitySection>}
-      <ClaimsSection item={item} workspaceId={review.workspaceId}/>
-      <CapturedAction item={item} workspaceId={review.workspaceId} place={review.placeDetail} failed={review.failed}/>
+      <CapturedAction item={item} workspaceId={review.workspaceId} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>
       <ConnectNudge item={item}/>
     </ActivityCard>
     : loading ? <Empty icon="clock" title="Loading activity">Getting the latest workspace results.</Empty>
       : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;
 
   return <ActivityDetail title={viewTitle} current={item && { service: item.app, title: displayTitle(item) }}
-    pagination={item && { index, total, onMove }} onBack={onBack}>
+    pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
+      {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
+        label={expanded ? 'Show action list' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
+      {item && <ActivityActionsMenu item={item} source={review?.source} claims={review?.claims}/>}
+    </>}>
     {body}
   </ActivityDetail>;
 }

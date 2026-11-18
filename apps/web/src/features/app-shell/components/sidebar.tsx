@@ -19,10 +19,10 @@ const settingsSections = [
   { value: settingsRoutes.integrations, label: 'Integrations', icon: 'plug' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 
-function NavItem({ href, icon, logo, children, count, hot, trailing }: {
-  href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean; trailing?: string[];
+function NavItem({ href, icon, logo, children, count, hot, trailing, end = true }: {
+  href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean; trailing?: string[]; end?: boolean;
 }) {
-  return <NavLink end className={`navItem ${hot ? 'hot' : ''}`} to={href}>
+  return <NavLink end={end} className={`navItem ${hot ? 'hot' : ''}`} to={href}>
     {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
     <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
     {/* Logos sit where counts do, so labels stay aligned with every other row. */}
@@ -54,9 +54,10 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
   inSettings: boolean; dark: boolean; toggleTheme: () => void;
 }) {
   const { snapshot, workspace, workspaceId, toast } = useWorkspace();
-  const overview = snapshot.activity;
+  const overview = snapshot.unread;
   const total = overview?.total ?? 0;
   const attention = overview?.attention ?? 0;
+  const count = (value: number) => value ? overview?.partial ? `${value}+` : value : undefined;
   const collectorLinked = snapshot.machines.some((machine) => !machine.revokedAt);
   const pageUrl = (href: string) => workspaceHref(href, workspaceId);
   return <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation">
@@ -72,12 +73,13 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <nav className="nav" aria-label="Workspace" onClick={(event) => {
       if (event.target instanceof Element && event.target.closest('a')) onNavigate();
     }}>
-      <NavItem href={pageUrl(routes.inbox)} icon="attention" count={overview?.partial ? attention ? `${attention}+` : undefined : attention}
+      <NavItem href={pageUrl(routes.inbox)} icon="attention" count={count(attention)}
         hot={attention > 0}>Needs attention</NavItem>
-      <NavItem href={pageUrl(routes.all)} icon="layers" count={overview?.partial ? `${total}+` : total}>All actions</NavItem>
+      <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)}>All actions</NavItem>
       <div className="navLabel">Setup</div>
       <SettingsMenu active={inSettings}/>
       <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor']}>Link agents</NavItem>
+      <NavItem href={pageUrl(routes.docs)} icon="book" end={false}>Docs</NavItem>
     </nav>
     {!collectorLinked && <div className="collectorCard">
       <div><StatusDot/><strong>Collector disconnected</strong></div>

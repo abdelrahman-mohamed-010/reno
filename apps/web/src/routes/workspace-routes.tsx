@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router';
 import { Button, Empty } from '@reno/ui';
 import { WorkspacePage } from '@/features/app-shell';
 import { DevicesSettings, Onboarding } from '@/features/devices';
+import { DocsPage } from '@/features/docs';
 import { ActionPage, InboxPage } from '@/features/inbox';
 import { GithubCallbackPage, GithubSetupPage, Integrations } from '@/features/integrations';
 import { NotificationSettings, RulesPage } from '@/features/settings';
@@ -62,6 +63,7 @@ export function WorkspaceRoutes({ shell }: { shell: ReactElement }) {
       <Route path={routes.inbox} element={<InboxPage attention/>}/>
       <Route path={routes.all} element={<InboxPage attention={false}/>}/>
       <Route path="/actions/:actionId" element={<ActionPage/>}/>
+      <Route path={`${routes.docs}/:topic?`} element={<DocsPage/>}/>
       <Route path="/sessions" element={<WorkspaceRedirect to={routes.all}/>}/>
       <Route path="/sessions/:sessionId" element={<SessionRedirect/>}/>
       <Route path="/rules" element={<WorkspaceRedirect to={settingsRoutes.rules}/>}/>

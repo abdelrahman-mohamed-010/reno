@@ -40,6 +40,72 @@ afterEach(() => {
 });
 
 describe('Convex collector and workspace capture', () => {
+  it('fills in a previously captured Slack channel after permission is granted and keeps existing mention names', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, other, account } = await setup();
+    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture Slack lookup' });
+    const token = 'fixture-slack-bot-token';
+    const channel = 'C0FIXTURE42';
+    const member = { id: 'U0FIXTURE42', name: 'Fixture User' };
+    const content = `Posted an update for <@${member.id}>.`;
+    const args = { workspaceId, actionId: 'old-slack-message' };
+    await t.run((ctx) => ctx.db.insert('actions', {
+      userId: user, workspaceId, id: args.actionId, sessionId: 'fixture', at: Date.now(), app: 'slack', type: 'message',
+      title: 'Sent a Slack message', tool: 'slack_send_message', result: 'ok', destination: channel,
+      content, refs: { channel }, slackNames: { people: [member] },
+    }));
+    let permitted = false;
+    const fetch = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(async (url, options) => {
+      expect(options?.headers).toMatchObject({ Authorization: `Bearer ${token}` });
+      expect(url).toBe(`https://slack.com/api/conversations.info?channel=${channel}`);
+      return Response.json(permitted ? { ok: true, channel: { id: channel, name: 'release-notes' } }
+        : { ok: false, error: 'missing_scope' });
+    });
+    vi.stubGlobal('fetch', fetch);
+    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toMatchObject({ error: expect.stringContaining('Connect Slack') });
+    await t.mutation(internal.workspace.saveConnection, { userId: user, workspaceId, provider: 'slack', encryptedToken: await encrypt(token) });
+    await expect(t.withIdentity({ subject: other }).action(api.sources.loadSlackNames, args)).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toMatchObject({ error: expect.stringContaining('channels:read') });
+    permitted = true;
+    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toEqual({ channel: '#release-notes' });
+    await expect(account.query(api.workspace.itemDetail, { workspaceId, id: args.actionId })).resolves.toMatchObject({
+      item: { title: 'Sent a message in #release-notes', destination: '#release-notes', content,
+        refs: { channel }, slackNames: { channel: '#release-notes', people: [member] } },
+    });
+    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toEqual({});
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks up the Slack member from a captured DM without reading the private conversation', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, account } = await setup();
+    const token = 'fixture-slack-bot-token';
+    const recipient = 'U0FIXTURE42';
+    const args = { actionId: 'slack-direct-message' };
+    await t.mutation(internal.workspace.saveConnection, { userId: user, provider: 'slack', encryptedToken: await encrypt(token) });
+    await t.run((ctx) => ctx.db.insert('actions', {
+      userId: user, id: args.actionId, sessionId: 'fixture', at: Date.now(), app: 'slack', type: 'message',
+      title: 'Sent a Slack message', tool: 'slack_send_message', result: 'ok', destination: recipient,
+      refs: { channel: 'D0FIXTURE42' },
+    }));
+    let permitted = false;
+    const fetch = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(async (url, options) => {
+      expect(options?.headers).toMatchObject({ Authorization: `Bearer ${token}` });
+      expect(url).toBe(`https://slack.com/api/users.info?user=${recipient}`);
+      return Response.json(permitted ? { ok: true, user: { id: recipient, profile: { display_name: null, real_name: 'Fixture User' } } }
+        : { ok: false, error: 'missing_scope' });
+    });
+    vi.stubGlobal('fetch', fetch);
+    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toMatchObject({ error: expect.stringContaining('users:read') });
+    permitted = true;
+    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toEqual({ channel: 'DM with Fixture User' });
+    await expect(account.query(api.workspace.itemDetail, { id: args.actionId })).resolves.toMatchObject({
+      item: { title: 'Sent a message to Fixture User', destination: 'DM with Fixture User', refs: { channel: 'D0FIXTURE42' } },
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('paginates scoped inbox and session results without losing older or sparse matches', async () => {
     const { t, account, user: userId, machineId, other } = await setup();
     const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture inbox' });
@@ -197,6 +263,30 @@ describe('Convex collector and workspace capture', () => {
     await expect(account.action(api.sources.loadComment, { id: 'github-comment', workspaceId })).resolves.toEqual({ body: 'Fixture body', url: githubUrl, author: 'fixture-user' });
     await expect(account.action(api.sources.loadComment, { id: 'linear-comment', workspaceId })).resolves.toEqual({ body: 'Fixture Linear body', url: linearUrl, author: 'Fixture User', destination: 'DEMO-42' });
     expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await account.query(api.workspace.itemDetail, { id: 'linear-comment', workspaceId })).toMatchObject({
+      item: { content: 'Fixture Linear body', refs: { url: linearUrl, commentId: linearId, author: 'Fixture User' } },
+    });
+  });
+
+  it('counts aged unreviewed actions and combines review, tool result and agent filters', async () => {
+    const { t, user, account } = await setup();
+    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture triage' });
+    const now = Date.now();
+    const base = { userId: user, workspaceId, sessionId: 'triage-session', title: 'Fixture activity',
+      app: 'slack' as const, type: 'message', tool: 'Fixture', result: 'ok' as const, destination: '', refs: {} };
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 52; i++) await ctx.db.insert('actions', { ...base, id: `reviewed-${i}`, at: now + i, reviewed: true });
+      await ctx.db.insert('actions', { ...base, id: 'cursor-failure', at: now - 1, agent: 'cursor', result: 'error' });
+      await ctx.db.insert('actions', { ...base, id: 'claude-failure', at: now - 2, reviewed: false, result: 'error' });
+      await ctx.db.insert('actions', { ...base, id: 'cursor-success', at: now - 3, agent: 'cursor' });
+    });
+    const pending = () => account.query(api.workspace.snapshot, { workspaceId, overviewOnly: true });
+    expect((await pending())?.unread).toEqual({ total: 3, attention: 2, partial: false });
+    const page = await account.query(api.workspace.inbox, { workspaceId, attention: false, review: 'unreviewed', agent: 'cursor',
+      result: 'error', apps: ['slack'], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 10 } });
+    expect(page.page.map(({ item }) => item.id)).toEqual(['cursor-failure']);
+    await account.mutation(api.workspace.review, { workspaceId, ids: ['cursor-failure'], reviewed: true });
+    expect((await pending())?.unread).toEqual({ total: 2, attention: 1, partial: false });
   });
 
   it('keeps two devices separate even when they report the same Claude session and tool call', async () => {
@@ -511,6 +601,15 @@ describe('Convex collector and workspace capture', () => {
     await runJobs();
     expect(writes).toHaveLength(6);
     expect(writes[5].channel).toBe(channel.id);
+    vi.setSystemTime(new Date(quietTime.getTime() + 24 * 60 * 60 * 1_000));
+    await account.mutation(api.workspace.updateSettings, { workspaceId, value: { quietHoursEnabled: false } });
+    expect((await account.query(api.workspace.snapshot, { workspaceId }))?.settings).toMatchObject({
+      quietHoursEnabled: false, quietStart: '22:00', quietEnd: '22:01', timeZone: 'UTC',
+    });
+    await send('quiet-hours-off', 'git push');
+    await vi.advanceTimersByTimeAsync(1);
+    await t.finishInProgressScheduledFunctions();
+    expect(writes).toHaveLength(7);
     await account.mutation(api.workspace.disconnect, { provider: 'slack', workspaceId });
     expect((await account.query(api.workspace.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
   });

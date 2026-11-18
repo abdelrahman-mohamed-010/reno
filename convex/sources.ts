@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { ConvexError, v } from 'convex/values';
-import { action, internalAction } from './_generated/server';
+import { action, internalAction, type ActionCtx } from './_generated/server';
+import type { Id } from './_generated/dataModel';
 import { api, internal } from './_generated/api';
 import { decrypt, encrypt, requireUser } from './lib';
 import { provider, sentryConnection, workspaceId } from './validators';
 import { probeSentry } from './sentry';
 import { findGithubComment, locatable } from './locate';
 import { githubAccess, readInstallation } from './githubApp';
-import { commentOperation, providerNames, redact, type CommentSource, type Provider, type SentryConnection,
+import { commentOperation, providerNames, redact, slackUserId, type CommentSource, type Provider, type SentryConnection,
   type SlackChannel, type SlackChannelPage, type SlackDestination, type SlackDirectoryPage, type SlackMember } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../packages/core/comments';
 import { sentryOrganization } from '../packages/core/sentry';
@@ -165,8 +166,13 @@ export const loadComment = action({
           (expectedIssue && ![row.issue?.identifier.toUpperCase(), row.issue?.id.toUpperCase()].includes(expectedIssue))) {
         throw new Error('Comment reference changed');
       }
-      return { body: redact(row.body).slice(0, 5000), url: location?.id ? location.url : undefined,
-        author: boundedText(row.user?.name), destination: boundedText(row.issue?.identifier) };
+      const body = redact(row.body).slice(0, 5000);
+      const author = boundedText(row.user?.name);
+      const url = location?.id ? location.url : undefined;
+      if (!item.content && body && url) {
+        await ctx.runMutation(internal.locate.save, { userId, workspaceId, actionId: item.id, url, commentId: row.id, body, author: author ?? '' });
+      }
+      return { body, url, author, destination: boundedText(row.issue?.identifier) };
     } catch (error) {
       if (error instanceof ConvexError) throw error;
       if (error instanceof SourceError && (error.status === 401 || error.status === 403 || error.status === 404)) {
@@ -179,9 +185,9 @@ export const loadComment = action({
 
 const memberId = /^[UW][A-Z0-9]{5,}$/;
 const slackMember = z.object({
-  id: z.string(), name: z.string().optional(), real_name: z.string().optional(), deleted: z.boolean().optional(),
+  id: z.string(), name: z.string().nullish(), real_name: z.string().nullish(), deleted: z.boolean().optional(),
   is_bot: z.boolean().optional(), is_app_user: z.boolean().optional(),
-  profile: z.object({ display_name: z.string().optional(), real_name: z.string().optional() }).optional(),
+  profile: z.object({ display_name: z.string().nullish(), real_name: z.string().nullish() }).nullish(),
 });
 function directoryMember(row: z.infer<typeof slackMember>): SlackMember | undefined {
   if (row.deleted || row.is_bot || row.is_app_user || row.id === 'USLACKBOT' || !memberId.test(row.id)) return;
@@ -190,7 +196,7 @@ function directoryMember(row: z.infer<typeof slackMember>): SlackMember | undefi
     .map((value) => value?.trim()).find(Boolean)?.slice(0, 100);
   return { id: row.id, name: name ?? 'Slack member', handle };
 }
-const slackUserResponse = z.object({ ok: z.boolean(), user: slackMember.optional() });
+const slackUserResponse = z.object({ ok: z.boolean(), error: z.string().optional(), user: slackMember.optional() });
 const slackDirectoryResponse = z.object({
   ok: z.boolean(), error: z.string().optional(), members: z.array(slackMember).optional(),
   response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
@@ -244,7 +250,7 @@ const channelId = /^[CG][A-Z0-9]{5,29}$/;
 const slackConversation = z.object({
   id: z.string(), name: z.string().optional(), is_member: z.boolean().optional(), is_private: z.boolean().optional(),
   is_archived: z.boolean().optional(), is_read_only: z.boolean().optional(), is_frozen: z.boolean().optional(),
-  is_thread_only: z.boolean().optional(), is_im: z.boolean().optional(), is_mpim: z.boolean().optional(),
+  is_thread_only: z.boolean().optional(), is_im: z.boolean().optional(), is_mpim: z.boolean().optional(), user: z.string().optional(),
 });
 const slackChannelsResponse = z.object({
   ok: z.boolean(), error: z.string().optional(), channels: z.array(slackConversation).optional(),
@@ -261,7 +267,7 @@ function availableChannel(row: z.infer<typeof slackConversation>): SlackChannel 
 
 function channelError(code?: string) {
   if (code === 'missing_scope' || code === 'invalid_types') {
-    return 'Allow channels:read for public channels or groups:read for private channels, then reconnect Slack.';
+    return 'Add channels:read for public channels or groups:read for private channels under Bot Token Scopes. Reinstall the Slack app, then use its bot token in Reno.';
   }
   return 'Reno couldn’t access this Slack channel. Invite the Slack app to the channel and check the connection.';
 }
@@ -332,33 +338,84 @@ export const checkStale = internalAction({
   },
 });
 
-/** Looks up the channel and mentioned people of a captured Slack message, so the inbox shows names, not IDs. */
+type SlackNameLookup = { channel?: string; error?: string };
+
+async function readSlackMember(token: string, id: string) {
+  const result = slackUserResponse.safeParse(await slackRead('users.info', token, { user: id }).catch(() => null));
+  return {
+    member: result.success && result.data.ok && result.data.user?.id === id ? directoryMember(result.data.user) : undefined,
+    code: result.success ? result.data.error : undefined,
+  };
+}
+
+async function readSlackDmRecipient(token: string, userId: string): Promise<SlackNameLookup> {
+  const { member, code } = await readSlackMember(token, userId);
+  if (member) return { channel: `DM with ${member.name}` };
+  if (code === 'missing_scope') return { error: 'Allow users:read on the Slack app, then reinstall it.' };
+  if (code === 'invalid_auth' || code === 'token_revoked') return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
+  return { error: 'The Slack app couldn’t look up this DM recipient. Check that it’s installed in the same Slack workspace.' };
+}
+
+async function readSlackDestination(token: string, id?: string): Promise<SlackNameLookup> {
+  if (!id) return {};
+  if (slackUserId.test(id)) return readSlackDmRecipient(token, id);
+  const result = slackChannelResponse.safeParse(await slackRead('conversations.info', token, { channel: id }).catch(() => null));
+  const row = result.success && result.data.ok ? result.data.channel : undefined;
+  if (row?.is_im && row.user) return readSlackDmRecipient(token, row.user);
+  if (row?.name) return { channel: `#${row.name.slice(0, 80)}` };
+  switch (result.success ? result.data.error : undefined) {
+    case 'missing_scope':
+      return { error: id.startsWith('D') ? 'Allow im:read and users:read on the Slack app, then reinstall it.'
+        : 'Allow channels:read for public channels or groups:read for private channels, then reinstall the Slack app.' };
+    case 'channel_not_found':
+    case 'access_denied':
+    case 'not_in_channel':
+      return { error: id.startsWith('D') ? 'The connected Slack app can’t see this direct message.'
+        : 'The connected Slack app can’t see this channel. Check that the app is in the same Slack workspace and invite it if the channel is private.' };
+    case 'invalid_auth':
+    case 'token_revoked':
+      return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
+    default:
+      return { error: 'Reno couldn’t look up this conversation in Slack.' };
+  }
+}
+
+const slackLookupScope = { workspaceId, actionId: v.string() };
+
+async function lookupSlackNames(ctx: ActionCtx, scope: { userId: string; workspaceId?: Id<'workspaces'>; actionId: string }): Promise<SlackNameLookup> {
+  const item = await ctx.runQuery(internal.workspace.slackNameTarget, scope);
+  if (!item) return {};
+  const { userId, workspaceId } = scope;
+  const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'slack' });
+  if (!connection) return { error: 'Connect Slack in this Reno workspace to look up the channel.' };
+  let token: string;
+  try { token = await decrypt(connection.encryptedToken); }
+  catch { return { error: 'Reno couldn’t read the Slack token. Replace it in Settings → Integrations → Slack.' }; }
+  const [found, people] = await Promise.all([
+    readSlackDestination(token, item.channel),
+    Promise.all(item.mentions.map((id) => readSlackMember(token, id))),
+  ]);
+  const names = people.flatMap(({ member }) => member ? [{ id: member.id, name: member.name }] : []);
+  if (found.channel || names.length) {
+    const saved = await ctx.runMutation(internal.workspace.saveSlackNames, {
+      ...scope, connectionId: connection._id, encryptedToken: connection.encryptedToken, channel: found.channel, people: names,
+    });
+    if (!saved) return { error: 'The Slack connection changed. Try the lookup again.' };
+  }
+  return found;
+}
+
 export const resolveSlackNames = internalAction({
-  args: { userId: v.string(), workspaceId, actionId: v.string() },
-  handler: async (ctx, { userId, workspaceId, actionId }): Promise<void> => {
-    const item = await ctx.runQuery(internal.workspace.slackNameTarget, { userId, workspaceId, actionId });
-    if (!item) return;
-    const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'slack' });
-    if (!connection) return;
-    let token: string;
-    try { token = await decrypt(connection.encryptedToken); } catch { return; }
-    const person = async (id: string) => {
-      const result = slackUserResponse.safeParse(await slackRead('users.info', token, { user: id }).catch(() => null));
-      const member = result.success && result.data.ok && result.data.user ? directoryMember(result.data.user) : undefined;
-      return member ? { id, name: member.name } : undefined;
-    };
-    const conversation = z.object({ ok: z.literal(true), channel: z.object({ name: z.string().optional(), is_im: z.boolean().optional(), user: z.string().optional() }) });
-    let channel: string | undefined;
-    if (item.channel) {
-      const found = conversation.safeParse(await slackRead('conversations.info', token, { channel: item.channel }).catch(() => null));
-      if (found.success) {
-        const dm = found.data.channel.is_im && found.data.channel.user ? await person(found.data.channel.user) : undefined;
-        channel = dm ? `DM with ${dm.name}` : found.data.channel.name ? `#${found.data.channel.name.slice(0, 80)}` : undefined;
-      }
-    }
-    const people = (await Promise.all(item.mentions.map(person))).flatMap((row) => row ?? []);
-    if (!channel && !people.length) return;
-    await ctx.runMutation(internal.workspace.saveSlackNames, { userId, workspaceId, actionId, channel, people });
+  args: { ...slackLookupScope, userId: v.string() },
+  handler: async (ctx, scope): Promise<void> => { await lookupSlackNames(ctx, scope); },
+});
+
+export const loadSlackNames = action({
+  args: slackLookupScope,
+  handler: async (ctx, args): Promise<SlackNameLookup> => {
+    const userId = await requireUser(ctx);
+    await ctx.runQuery(internal.workspace.validateScope, { userId, workspaceId: args.workspaceId });
+    return lookupSlackNames(ctx, { ...args, userId });
   },
 });
 

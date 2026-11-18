@@ -68,7 +68,7 @@ export const claimFields = {
 };
 export const settings = v.object({
   summaries: v.boolean(), quietStart: v.string(),
-  quietEnd: v.string(), timeZone: text, slackUser: v.string(), slackRecipientName: text,
+  quietEnd: v.string(), quietHoursEnabled: v.optional(v.boolean()), timeZone: text, slackUser: v.string(), slackRecipientName: text,
   captureRules: v.optional(v.record(v.string(), v.union(v.boolean(), captureMode))),
   slackChannel: v.optional(slackChannel), activityNotifications: v.optional(activityNotifications),
   claimChecks: v.optional(v.boolean()), urgentDuringQuiet: v.optional(v.boolean()),

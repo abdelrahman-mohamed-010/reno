@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react';
 import { Button } from '../primitives/button';
-import { Icon } from '../primitives/icon';
+import { Icon, type IconName } from '../primitives/icon';
 import { Popover, PopoverClose, PopoverContent, PopoverPortal, PopoverTrigger } from '../primitives/overlays';
 
-export function FilterPopover({ label, count, first, icon, onClear, children }: {
-  label: string; count: number; first?: string; icon?: ReactNode; onClear: () => void; children: ReactNode;
+export function FilterPopover({ label, count, first, icon, triggerIcon, onClear, children }: {
+  label: string; count: number; first?: string; icon?: ReactNode; triggerIcon?: IconName; onClear: () => void; children: ReactNode;
 }) {
   return <Popover>
     <PopoverTrigger asChild>
       <Button size="sm" aria-label={`${label} filter${count ? `, ${count} selected` : ''}`}
         className={`max-w-full gap-(--space-2) ${count ? 'bg-brand-soft text-brand' : 'text-ink-2'}`}>
+        {triggerIcon && <Icon name={triggerIcon} size={13}/>}
         <span className={count ? 'text-ink-2' : undefined}>{label}</span>
         {count > 0 && <>{icon}<span className="max-w-24 truncate">{first ?? `${count} selected`}</span>
           {first && count > 1 && <span className="tabular-nums">+{count - 1}</span>}</>}
