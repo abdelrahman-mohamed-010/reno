@@ -73,28 +73,28 @@ export function channelError(code?: string) {
 
 export type SlackNameLookup = { channel?: string; error?: string };
 
-export async function readSlackMember(token: string, id: string) {
-  const result = slackUserResponse.safeParse(await slackRead('users.info', token, { user: id }).catch(() => null));
+export async function readSlackMember(token: string, id: string, retry = readRetry) {
+  const result = slackUserResponse.safeParse(await readJson(slackGet('users.info', token, { user: id }, retry)).catch(() => null));
   return {
     member: result.success && result.data.ok && result.data.user?.id === id ? directoryMember(result.data.user) : undefined,
     code: result.success ? result.data.error : undefined,
   };
 }
 
-export async function readSlackDmRecipient(token: string, userId: string): Promise<SlackNameLookup> {
-  const { member, code } = await readSlackMember(token, userId);
+export async function readSlackDmRecipient(token: string, userId: string, retry = readRetry): Promise<SlackNameLookup> {
+  const { member, code } = await readSlackMember(token, userId, retry);
   if (member) return { channel: `DM with ${member.name}` };
   if (code === 'missing_scope') return { error: 'Allow users:read on the Slack app, then reinstall it.' };
   if (code === 'invalid_auth' || code === 'token_revoked') return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
   return { error: 'The Slack app couldn’t look up this DM recipient. Check that it’s installed in the same Slack workspace.' };
 }
 
-export async function readSlackDestination(token: string, id?: string): Promise<SlackNameLookup> {
+export async function readSlackDestination(token: string, id?: string, retry = readRetry): Promise<SlackNameLookup> {
   if (!id) return {};
-  if (slackUserId.test(id)) return readSlackDmRecipient(token, id);
-  const result = slackChannelResponse.safeParse(await slackRead('conversations.info', token, { channel: id }).catch(() => null));
+  if (slackUserId.test(id)) return readSlackDmRecipient(token, id, retry);
+  const result = slackChannelResponse.safeParse(await readJson(slackGet('conversations.info', token, { channel: id }, retry)).catch(() => null));
   const row = result.success && result.data.ok ? result.data.channel : undefined;
-  if (row?.is_im && row.user) return readSlackDmRecipient(token, row.user);
+  if (row?.is_im && row.user) return readSlackDmRecipient(token, row.user, retry);
   if (row?.name) return { channel: `#${row.name.slice(0, 80)}` };
   switch (result.success ? result.data.error : undefined) {
     case 'missing_scope':
