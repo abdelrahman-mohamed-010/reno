@@ -2,10 +2,12 @@ import { ConvexError, v } from 'convex/values';
 import { action, internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
 import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, slackId, slackMentions, type Action } from '../packages/core/index';
-import { randomToken, requireUser, sha256 } from './lib';
+import { randomToken, sha256 } from './model/crypto';
+import { requireUser } from './model/auth';
+import { followUp } from './model/githubComments';
+import { workspaceRow } from './model/settings';
+import { markChecking, queueClaims } from './model/claims';
 import { capture, workspaceId } from './validators';
-import { markChecking, queueClaims } from './claims';
-import { followUp } from './locate';
 
 export const pairCode = action({
   args: {},
@@ -76,7 +78,7 @@ export const ingest = internalMutation({
     // Older collectors still send the agent's final message. Only what it sends to people is recorded.
     if (incoming.kind === 'stop' || incoming.kind === 'report') return 'accepted';
     const workspaceId = link.workspaceId;
-    const workspace = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
+    const workspace = await workspaceRow(ctx, { userId, workspaceId });
     const settings = workspace?.settings ?? defaultSettings;
     const summary = classify(incoming, settings.overrides);
     const mode = summary && captureMode(settings, actionCaptureRule(summary));
@@ -121,17 +123,17 @@ export const ingest = internalMutation({
       // A comment on a Linear review is about a GitHub pull request. Its claims wait until Reno knows which one.
       if (github && action.refs.review && !action.refs.pr) {
         await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
-        await ctx.scheduler.runAfter(0, internal.locate.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
+        await ctx.scheduler.runAfter(0, internal.comments.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
       } else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
       const needsNames = action.app === 'slack' && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
         slackMentions(action.content).length > 0);
       if (needsNames && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique()) {
-        await ctx.scheduler.runAfter(0, internal.sources.resolveSlackNames, { userId, workspaceId, actionId: action.id });
+        await ctx.scheduler.runAfter(0, internal.slackDirectory.resolveNames, { userId, workspaceId, actionId: action.id });
       }
       // A GitHub comment captured without its link or its text is filled in from GitHub, so the text, claims and Undo work.
       if (followUp(action) && github) {
-        await ctx.scheduler.runAfter(5_000, internal.locate.locateGithubComment, { userId, workspaceId, actionId: action.id });
+        await ctx.scheduler.runAfter(5_000, internal.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });
       }
       const destination = slackActivityDestination(settings, action);
       if (destination) {
@@ -156,7 +158,7 @@ export const context = internalQuery({
     const [session, actions, workspace] = await Promise.all([
       ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
       ctx.db.query('actions').withIndex('by_user_session', (q) => q.eq('userId', userId).eq('sessionId', sessionId)).order('desc').take(150),
-      ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique(),
+      workspaceRow(ctx, { userId, workspaceId }),
     ]);
     return {
       session: session?.workspaceId === workspaceId ? session : null,

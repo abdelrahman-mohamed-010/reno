@@ -4,12 +4,13 @@ import { action, internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
 import { undoPlan } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../packages/core/comments';
-import { decrypt, requireUser } from './lib';
-import { githubAccess } from './githubApp';
-import { workspaceId } from './validators';
+import { decrypt } from './model/crypto';
+import { requireUser } from './model/auth';
+import { githubAccess } from './integrations/githubApp';
 import { jsonBody } from './integrations/http';
 import { github as githubApi, repoPath } from './integrations/github';
 import { linear as linearApi } from './integrations/linear';
+import { workspaceId } from './validators';
 
 export const undoContext = internalQuery({
   args: { userId: v.string(), workspaceId, actionId: v.string() },

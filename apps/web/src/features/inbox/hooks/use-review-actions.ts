@@ -4,7 +4,7 @@ import { readableError } from '@/lib/feedback';
 import { useWorkspace } from '@/lib/workspace';
 
 export function useReviewActions() {
-  const review = useMutation(api.workspace.review);
+  const review = useMutation(api.inbox.review);
   const { workspaceId, toast } = useWorkspace();
 
   return async (ids: string[], reviewed: boolean) => {

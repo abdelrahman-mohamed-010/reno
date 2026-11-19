@@ -5,9 +5,9 @@ import { readableError } from '@/lib/feedback';
 import type { WorkspacePageProps } from '@/lib/workspace';
 
 export function useClaimRules({ snapshot, workspaceId, toast }: WorkspacePageProps) {
-  const config = useQuery(api.workspace.config);
-  const updateSettings = useMutation(api.workspace.updateSettings);
-  const updateRule = useMutation(api.workspace.updateClaimRule);
+  const config = useQuery(api.app.config);
+  const updateSettings = useMutation(api.settings.update);
+  const updateRule = useMutation(api.settings.updateClaimRule);
   const { settings } = snapshot;
   const save = (value: { claimChecks?: boolean; urgentDuringQuiet?: boolean }, message: string) =>
     void updateSettings({ value, workspaceId }).then(() => toast(message), (error) => toast(readableError(error)));

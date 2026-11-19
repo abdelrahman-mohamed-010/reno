@@ -10,7 +10,7 @@ export const manageUrl = (account: string, type: string) => type === 'Organizati
   : 'https://github.com/settings/installations';
 
 export function useGithubApp({ snapshot, workspaceId, toast }: WorkspacePageProps) {
-  const config = useQuery(api.workspace.config);
+  const config = useQuery(api.app.config);
   const start = useAction(api.githubApp.startInstall);
   const install = useMutation({
     mutationFn: () => start({ workspaceId }),

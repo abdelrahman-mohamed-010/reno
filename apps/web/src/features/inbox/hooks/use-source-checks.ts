@@ -7,7 +7,7 @@ import { activityTime, dateOf, timeOf } from '@/lib/format';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 
 export function useSlackNames(item: Action | undefined, connection: Integration | undefined, workspaceId?: Id<'workspaces'>) {
-  const load = useAction(api.sources.loadSlackNames);
+  const load = useAction(api.slackDirectory.loadNames);
   const id = item?.app === 'slack' && !item.slackNames?.channel && slackId.test(item.destination) && connection?.connected ? item.id : undefined;
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['slack-names', workspaceId, id, connection?.lastSyncAt],
@@ -24,7 +24,7 @@ export function useSlackNames(item: Action | undefined, connection: Integration 
 }
 
 export function useCommentSource(item: Action, connected: boolean, workspaceId?: Id<'workspaces'>) {
-  const load = useAction(api.sources.loadComment);
+  const load = useAction(api.comments.load);
   const app = item.app === 'linear' ? 'Linear' : 'GitHub';
   const operation = commentOperation(item);
   const location = commentLocation(item);

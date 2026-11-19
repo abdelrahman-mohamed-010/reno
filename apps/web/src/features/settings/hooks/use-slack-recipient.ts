@@ -12,10 +12,10 @@ type Page = { options: Option[]; nextCursor: string; me?: Option };
 export function useSlackRecipient({ workspaceId, destination, toast, onClose }: {
   workspaceId?: Id<'workspaces'>; destination?: SlackDestination; toast: Toast; onClose: () => void;
 }) {
-  const getMembers = useAction(api.sources.slackMembers);
-  const getChannels = useAction(api.sources.slackChannels);
-  const selectRecipient = useAction(api.sources.selectSlackRecipient);
-  const selectChannel = useAction(api.sources.selectSlackChannel);
+  const getMembers = useAction(api.slackDirectory.members);
+  const getChannels = useAction(api.slackDirectory.channels);
+  const selectRecipient = useAction(api.slackDirectory.selectRecipient);
+  const selectChannel = useAction(api.slackDirectory.selectChannel);
   const [kind, setKind] = useState<Kind>(destination?.kind ?? 'dm');
   const [filter, setFilter] = useState('');
   const filterInput = useRef<HTMLInputElement>(null);

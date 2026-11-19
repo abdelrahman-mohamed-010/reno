@@ -1,7 +1,8 @@
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, mutation } from './_generated/server';
 import { normalizeFolderPath } from '../packages/core/folders';
-import { assertWorkspace, requireUser } from './lib';
+import { assertWorkspace, requireUser } from './model/auth';
+import { personalSettings } from './model/settings';
 import { workspaceId } from './validators';
 
 export const link = mutation({
@@ -20,7 +21,7 @@ export const link = mutation({
       if (existing.workspaceId !== args.workspaceId) {
         const name = existing.workspaceId
           ? (await ctx.db.get('workspaces', existing.workspaceId))?.name
-          : (await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', undefined)).unique())?.personalName;
+          : (await personalSettings(ctx, userId))?.personalName;
         throw new ConvexError({ code: 'folder_in_another_workspace', folderId: existing._id,
           workspaceId: existing.workspaceId ?? 'personal', workspaceName: name ?? (existing.workspaceId ? 'another workspace' : 'Personal') });
       }

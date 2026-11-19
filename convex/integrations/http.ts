@@ -65,3 +65,15 @@ export async function jsonBody(response: Response): Promise<unknown> {
   const text = response.status === 204 ? '' : await response.text();
   try { return text ? JSON.parse(text) as unknown : null; } catch { return null; }
 }
+
+/** A read that came back with an error status. Keeps Retry-After for providers that rate limit (Slack). */
+export class ProviderReadError extends Error {
+  constructor(readonly status: number, readonly retryAfter: string | null) { super('Provider request failed'); }
+}
+
+/** The JSON body of a successful read. Any other status throws a ProviderReadError. */
+export async function readJson(request: Promise<Response>): Promise<unknown> {
+  const response = await request;
+  if (!response.ok) throw new ProviderReadError(response.status, response.headers.get('Retry-After'));
+  return response.json();
+}

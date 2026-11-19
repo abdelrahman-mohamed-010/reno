@@ -23,12 +23,12 @@ export function useInbox(attention: boolean) {
   const advanced = readAdvancedFilters(query);
   const date = readDateFilter(query);
   const range = dateRange(date);
-  const feed = usePaginatedQuery(api.workspace.inbox, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
+  const feed = usePaginatedQuery(api.inbox.list, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
   const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced, range]);
   const selectedKey = query.get('item');
   const selectedIndex = feed.results.findIndex(({ item }) => item.id === selectedKey);
   const pinnedId = selectedIndex < 0 ? selectedKey : null;
-  const pinned = useQuery(api.workspace.itemDetail, pinnedId ? { id: pinnedId, workspaceId } : 'skip');
+  const pinned = useQuery(api.inbox.item, pinnedId ? { id: pinnedId, workspaceId } : 'skip');
   const loadingSelection = Boolean(pinnedId) && pinned === undefined;
   const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!range || (pinned.item.at >= range.after && pinned.item.at < range.before)) && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
     (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||

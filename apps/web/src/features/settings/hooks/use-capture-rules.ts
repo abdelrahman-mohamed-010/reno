@@ -6,8 +6,8 @@ import { readableError } from '@/lib/feedback';
 import type { WorkspacePageProps } from '@/lib/workspace';
 
 export function useCaptureRules({ snapshot, workspaceId, toast }: WorkspacePageProps) {
-  const updateRule = useMutation(api.workspace.updateCaptureRule);
-  const updateSettings = useMutation(api.workspace.updateSettings);
+  const updateRule = useMutation(api.settings.updateCaptureRule);
+  const updateSettings = useMutation(api.settings.update);
   const [mode, setMode] = useState('show');
   const { settings } = snapshot;
   const saveOverrides = (overrides: Settings['overrides']) => void updateSettings({ value: { overrides }, workspaceId })

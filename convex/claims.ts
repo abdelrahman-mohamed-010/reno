@@ -1,47 +1,24 @@
 // Claim checks: extract statements with AI, verify them with provider data. See docs/claims.md and docs/claims-v1.md.
 import { ConvexError, v } from 'convex/values';
-import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx, env } from './_generated/server';
+import { action, internalAction, internalMutation, internalQuery, mutation, query, env } from './_generated/server';
 import { internal } from './_generated/api';
-import type { Doc, Id } from './_generated/dataModel';
-import {
-  applyResult, claimAlarm, claimCheckOffer, claimMode, claimNotes, claimSource, combine, correction, defaultSettings, firstRunAt, groundStatements,
-  redact, shareSignature, slackDestination, worstClaimState, type ClaimCheck, type ClaimContext,
-} from '../packages/core/index';
-import { assertWorkspace, decrypt, requireUser, sha256 } from './lib';
-import { claimCheck, workspaceId } from './validators';
-import { AiError, aiConfigured, aiFailure, extractStatements } from './ai';
-import { runCheck, type Connections } from './checks';
-import { githubAccess } from './githubApp';
+import type { Doc } from './_generated/dataModel';
+import { applyResult, claimAlarm, claimCheckOffer, claimMode, claimNotes, claimSource, combine, correction, firstRunAt, groundStatements, redact, shareSignature, slackDestination, type ClaimCheck, type ClaimContext } from '../packages/core/index';
+import { assertWorkspace, requireUser } from './model/auth';
+import { decrypt, sha256 } from './model/crypto';
+import { AiError, aiConfigured, aiFailure, extractStatements } from './model/claimReader';
+import { runCheck, type Connections } from './model/claimChecks';
+import { loadSettings } from './model/settings';
+import { refreshAction, schedule } from './model/claims';
+import { githubAccess } from './integrations/githubApp';
 import { github as githubApi, repoPath } from './integrations/github';
 import { linear as linearApi } from './integrations/linear';
 import { slackJson } from './integrations/slack';
+import { claimCheck, workspaceId } from './validators';
 
 const scope = { userId: v.string(), workspaceId };
 const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
 const sessionActions = 50;
-
-type Settings = Doc<'workspace'>['settings'];
-
-async function workspaceSettings(ctx: QueryCtx | MutationCtx, userId: string, workspaceId?: Id<'workspaces'>): Promise<Settings> {
-  const row = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
-  return row?.settings ?? defaultSettings;
-}
-
-/** Called from ingestion. Schedules extraction for messages the agent sent to people, when the workspace allows it. */
-type ClaimJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: string; item: { app: string; type: string; result: 'ok' | 'error'; content?: string } };
-
-/** Marks a message as being checked, so it never looks unchecked while Reno works. False when it won't be checked. */
-export async function markChecking(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
-  if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return false;
-  const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', job.userId).eq('id', job.actionId)).unique();
-  if (item) await ctx.db.patch('actions', item._id, { claimNote: claimNotes.checking });
-  return true;
-}
-
-export async function queueClaims(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
-  if (!await markChecking(ctx, settings, job)) return;
-  await ctx.scheduler.runAfter(0, internal.claims.extract, { userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, attempt: 0 });
-}
 
 /** Check a message again, for example after connecting an integration. Replaces its earlier results. */
 export const recheck = mutation({
@@ -53,7 +30,7 @@ export const recheck = mutation({
     if (!item || item.workspaceId !== workspaceId) throw new ConvexError('This action is unavailable.');
     if (!aiConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
     if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
-    if (claimMode(await workspaceSettings(ctx, userId, workspaceId)) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
+    if (claimMode(await loadSettings(ctx, { userId, workspaceId })) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
     const previous = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
     if (!claimCheckOffer(item, previous.flatMap((row) => row.checks))) throw new ConvexError('Checking again would give the same answer.');
     for (const row of previous) {
@@ -75,7 +52,7 @@ export const extractionInput = internalQuery({
       ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
       ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', sessionId))
         .order('desc').take(sessionActions),
-      workspaceSettings(ctx, userId, workspaceId),
+      loadSettings(ctx, { userId, workspaceId }),
     ]);
     const source = claimSource(item);
     if (!source || claimMode(settings) === 'skip') return null;
@@ -183,29 +160,13 @@ export const extract = internalAction({
   },
 });
 
-/** Recalculates the claim summary on the action: the worst state and whether it needs attention. */
-async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: Settings) {
-  const claims = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', item.userId).eq('actionId', item.id)).take(50);
-  const scoped = claims.filter((claim) => claim.workspaceId === item.workspaceId);
-  const state = worstClaimState(scoped.map((claim) => claim.state));
-  const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
-  const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
-  await ctx.db.patch('actions', item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none });
-}
-
-async function schedule(ctx: MutationCtx, claimId: Id<'statements'>, checks: { done: boolean; nextAt?: number }[], generation: number) {
-  const next = checks.flatMap((check) => !check.done && check.nextAt ? [check.nextAt] : []);
-  if (!next.length) return undefined;
-  return ctx.scheduler.runAt(Math.min(...next), internal.claims.run, { claimId, generation });
-}
-
 export const save = internalMutation({
   args: {
     ...scope, actionId: v.string(),
     statements: v.array(v.object({ quote: v.string(), meaning: v.string(), checks: v.array(claimCheck), shareKey: v.string() })),
   },
   handler: async (ctx, { userId, workspaceId, actionId, statements }) => {
-    const settings = await workspaceSettings(ctx, userId, workspaceId);
+    const settings = await loadSettings(ctx, { userId, workspaceId });
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     if (!item || item.workspaceId !== workspaceId) return;
     if (await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return;
@@ -295,7 +256,7 @@ export const record = internalMutation({
 
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique();
     if (!item || item.workspaceId !== claim.workspaceId) return;
-    const settings = await workspaceSettings(ctx, claim.userId, claim.workspaceId);
+    const settings = await loadSettings(ctx, { userId: claim.userId, workspaceId: claim.workspaceId });
     const raised = claimAlarm(state) && state !== claim.state;
     // A new problem needs a fresh look, even if the item was reviewed before.
     if (raised && item.reviewed) await ctx.db.patch('actions', item._id, { reviewed: false });
