@@ -1,6 +1,6 @@
 # Security policy
 
-Reno holds tokens that can act on GitHub, Linear, Slack and Sentry, and it sees what coding agents do on people's machines. We take reports seriously and answer every one.
+Reno captures supported actions from linked project folders and uses the integrations configured in each deployment. This policy explains where that data goes and how to report a vulnerability.
 
 ## Reporting a vulnerability
 
@@ -23,8 +23,16 @@ Out of scope: problems that need an already-compromised device or Convex account
 
 Security fixes go to the latest release on `main`. If you run your own copy, deploy again to pick them up.
 
-## How Reno protects your data
+## Where your data goes
 
-- Integration tokens are encrypted with `RENO_ENCRYPTION_KEY` before they're stored. They're decrypted only on the server, when Reno calls that service, and never sent to the browser.
-- Reno asks for read access to check claims, and uses write access only for an Undo you confirm.
-- The collector sends only shell and MCP actions from folders you linked, with known secret formats redacted on the device.
+- **Local setup.** `pnpm dev` runs the web app and Convex backend on your machine. The collector sends activity to the backend it was paired with.
+- **Self-hosted setup.** Your configured Convex deployment stores the activity and integration credentials. Convex Cloud hosts the backend if you choose it. People with administrative access to that deployment can manage its data and settings.
+
+The Reno maintainers do not receive activity or integration tokens from local or self-hosted installations. Installing the software does not grant them access to your device, deployment, or connected services.
+
+## What Reno collects and uses
+
+- **Collector data.** Linked folders can generate session start and end events and supported shell or MCP action records. Those records may include repository and branch names, selected tool arguments, details from tool results, and outgoing messages or comments. Redaction covers recognized secret formats. The collector does not scan source files or agent chat transcripts.
+- **Integration credentials.** The backend encrypts stored integration tokens with `RENO_ENCRYPTION_KEY` and decrypts them server-side to call the connected service. A token's actual permissions depend on the scopes you granted.
+- **Calls to connected services.** Reno reads evidence using your configured integrations. It can send Slack notifications you enable and carry out supported writes you request, including Undo and Post correction.
+- **AI claim checks.** When enabled, your backend sends captured text and relevant context, such as repository and issue references, to Google Gemini with your configured API key so it can extract claims. Reno checks the resulting claims against the connected tools.
