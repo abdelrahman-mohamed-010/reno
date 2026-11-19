@@ -61,7 +61,7 @@ export const saveCheck = internalMutation({
         const workspace = await workspaceRow(ctx, { userId, workspaceId });
         const destination = workspace && slackActivityDestination(workspace.settings, checkedItem);
         if (destination) {
-          await ctx.scheduler.runAfter(0, internal.pipeline.deliverNotification, {
+          await ctx.scheduler.runAfter(0, internal.notifications.deliverNotification, {
             notification: { kind: 'sentry', userId, workspaceId, id, destination },
           });
         }

@@ -438,9 +438,9 @@ describe('Convex collector and workspace capture', () => {
     const sessionId = 'sample-session';
     await t.run((ctx) => ctx.db.insert('sessions', { userId: user, workspaceId, id: sessionId, startedAt: Date.now(), endedAt: Date.now() }));
     fetch.mockClear();
-    await t.action(internal.pipeline.notify, { userId: user, sessionId });
+    await t.action(internal.notifications.notify, { userId: user, sessionId });
     expect(fetch).not.toHaveBeenCalled();
-    await t.action(internal.pipeline.notify, { userId: user, workspaceId, sessionId });
+    await t.action(internal.notifications.notify, { userId: user, workspaceId, sessionId });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       'https://slack.com/api/conversations.open', 'https://slack.com/api/chat.postMessage',
     ]);

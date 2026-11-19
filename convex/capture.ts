@@ -137,7 +137,7 @@ export const ingest = internalMutation({
       }
       const destination = slackActivityDestination(settings, action);
       if (destination) {
-        await ctx.scheduler.runAfter(0, internal.pipeline.deliverNotification, {
+        await ctx.scheduler.runAfter(0, internal.notifications.deliverNotification, {
           notification: { kind: 'activity', userId, workspaceId, id: action.id, destination },
         });
       }
@@ -146,7 +146,7 @@ export const ingest = internalMutation({
       userId, workspaceId, id: record.id, capture: { ...record, command: undefined, content: undefined }, processed: true,
     });
     if (record.kind === 'end' && settings.summaries && slackDestination(settings)) {
-      await ctx.scheduler.runAfter(10_000, internal.pipeline.notify, { userId, workspaceId, sessionId: record.sessionId });
+      await ctx.scheduler.runAfter(10_000, internal.notifications.notify, { userId, workspaceId, sessionId: record.sessionId });
     }
     return 'accepted';
   },

@@ -124,6 +124,10 @@ describe('claim checks', () => {
     // Before the AI answers, a new message says it is being checked, never that it was captured before checks were on.
     const queued = (await t.run((ctx) => ctx.db.query('actions').collect())).find((row) => row.id.endsWith(':post'));
     expect(queued?.claimNote).toBe('Checking claims…');
+    // Jobs due now (the activity notification, reading the claims) finish before the clock jumps to later checks,
+    // as in real time, where a failed claim is only confirmed minutes later.
+    vi.advanceTimersByTime(1);
+    await t.finishInProgressScheduledFunctions();
     await runJobs();
     expect(fake.calls()).toBe(1);
 
