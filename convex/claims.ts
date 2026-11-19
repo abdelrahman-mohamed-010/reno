@@ -25,12 +25,18 @@ async function workspaceSettings(ctx: QueryCtx | MutationCtx, userId: string, wo
 }
 
 /** Called from ingestion. Schedules extraction for messages the agent sent to people, when the workspace allows it. */
-export async function queueClaims(ctx: MutationCtx, settings: Settings, job: { userId: string; workspaceId?: Id<'workspaces'>; actionId: string;
-  item: { app: string; type: string; result: 'ok' | 'error'; content?: string } }) {
-  if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return;
-  // Marked right away, so a new item says it is being checked instead of looking unchecked until the AI answers.
+type ClaimJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: string; item: { app: string; type: string; result: 'ok' | 'error'; content?: string } };
+
+/** Marks a message as being checked, so it never looks unchecked while Reno works. False when it won't be checked. */
+export async function markChecking(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
+  if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return false;
   const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', job.userId).eq('id', job.actionId)).unique();
   if (item) await ctx.db.patch(item._id, { claimNote: claimNotes.checking });
+  return true;
+}
+
+export async function queueClaims(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
+  if (!await markChecking(ctx, settings, job)) return;
   await ctx.scheduler.runAfter(0, internal.claims.extract, { userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, attempt: 0 });
 }
 
@@ -83,9 +89,12 @@ export const extractionInput = internalQuery({
       else if (row.refs.issue && rowRepo && /^#\d+$/.test(row.refs.issue)) issues.add(`${rowRepo}${row.refs.issue}`);
     }
     const text = item.content;
+    const subjectRepo = item.refs.repo ?? repo;
+    const subject = item.refs.pr && subjectRepo ? { repo: subjectRepo, pr: item.refs.pr } : undefined;
+    if (subject) prs.set(`${subject.repo.toLowerCase()}#${subject.pr}`, subject);
     return {
       text, source: source.source, destination: item.destination, sessionId,
-      context: { text, repo, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues] } satisfies ClaimContext,
+      context: { text, repo, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues], subject } satisfies ClaimContext,
       session: { repo, branch: session?.branch },
     };
   },
@@ -146,6 +155,7 @@ export const extract = internalAction({
         source: input.source, destination: input.destination, text: redact(input.text).slice(0, 5000),
         session: {
           repo: input.session.repo, branch: input.session.branch, issues: input.context.issues, sentryIssues: input.context.sentryIssues,
+          postedOn: input.context.subject && `${input.context.subject.repo}#${input.context.subject.pr}`,
           pullRequests: input.context.prs.map(({ repo, pr }) => `${repo}#${pr}`),
         },
       });
@@ -220,8 +230,9 @@ export const runContext = internalQuery({
     if (!claim) return null;
     const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
-    const [github, linear, sentry] = await Promise.all([connection('github'), connection('linear'), connection('sentry')]);
-    return { claim, github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp }, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
+    const [github, linear, sentry, item] = await Promise.all([connection('github'), connection('linear'), connection('sentry'),
+      ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique()]);
+    return { claim, slackPeople: item && item.workspaceId === claim.workspaceId ? item.slackNames?.people : undefined, github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp }, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
   },
 });
 
@@ -235,7 +246,7 @@ export const run = internalAction({
   handler: async (ctx, { claimId, generation }): Promise<void> => {
     const data = await ctx.runQuery(internal.claims.runContext, { claimId });
     if (!data || data.claim.generation !== generation || data.claim.closedAt) return;
-    const connections: Connections = {};
+    const connections: Connections = { slackPeople: data.slackPeople };
     try {
       if (data.github) {
         // One read-only token per repository per run, however many checks need it.

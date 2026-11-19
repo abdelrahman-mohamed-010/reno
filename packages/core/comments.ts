@@ -50,6 +50,22 @@ export function linearCommentLocation(value?: string) {
   return { url: url.href, parentUrl: `${url.origin}${url.pathname}`, issue: path[1].toUpperCase(), id };
 }
 
+/**
+ * A Linear code review page, linear.app/<workspace>/review/<title-slug>-<12 hex>. Linear mirrors a GitHub pull
+ * request there, so a comment on it is a comment on that pull request.
+ */
+export function linearReviewLocation(value?: string) {
+  const url = webUrl(value);
+  if (!url || url.hostname !== 'linear.app') return;
+  const path = /^\/([a-z\d_-]+)\/review\/((?:[a-z\d-]*-)?([a-f\d]{12}))\/?$/i.exec(url.pathname);
+  if (!path) return;
+  return { url: `${url.origin}/${path[1]}/review/${path[2]}`, workspace: path[1], slugId: path[3].toLowerCase() };
+}
+
+/** Linear review comments are pull request comments, not issue comments. */
+export const linearReviewComment = (item: { app: string; type: string; refs: { review?: string } }) =>
+  item.app === 'linear' && (Boolean(item.refs.review) || /diff/i.test(item.type));
+
 export function commentLocation({ app, refs }: { app: ActionData['app']; refs: Refs }) {
   const location = app === 'github' ? githubCommentLocation(refs.url) : app === 'linear' ? linearCommentLocation(refs.url) : undefined;
   const id = location?.id ?? (app === 'linear' ? linearCommentId(refs.commentId) : undefined);

@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import { z } from 'zod';
 import { classify, clean, commentOperation, redact, shellWrite, type Capture } from '../core/index';
 import { captureSchema, refsSchema } from '../core/capture-schema';
-import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../core/comments';
+import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewLocation } from '../core/comments';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
 
 export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SessionEnd'] as const;
@@ -139,8 +139,11 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
   const exact = locations.find((location) => location.id && (!id || !linearCommentId(location.id) || location.id.toLowerCase() === id.toLowerCase()));
   const location = exact ?? locations.find((candidate) => !candidate.id);
   const issueId = text(location?.issue ?? issue.identifier ?? input.issueId ?? input.issue_id, 80);
+  // A comment on a Linear code review: keep the review's link, which Reno resolves to the GitHub pull request.
+  const review = [input.urlOrId, input.url, input.reviewUrl, input.diffUrl, input.id, ...returnedLinks]
+    .flatMap((candidate) => linearReviewLocation(string(candidate)) ?? [])[0];
   return { content, destination: issueId, refs: { ...base.refs, author,
-    issue: issueId, url: location?.url, commentId: id ?? linearCommentId(exact?.id),
+    issue: issueId, url: location?.url, commentId: id ?? linearCommentId(exact?.id), review: review?.url,
   } };
 }
 

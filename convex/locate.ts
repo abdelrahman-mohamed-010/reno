@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { ConvexError, v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
-import { commentOperation, defaultSettings, redact } from '../packages/core/index';
+import { commentOperation, defaultSettings, linearReviewLocation, redact } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId } from '../packages/core/comments';
 import { githubAccess } from './githubApp';
 import { workspaceId } from './validators';
@@ -124,5 +124,87 @@ export const locateGithubComment = internalAction({
       const found = known ? await fetchGithubCommentText(token, known) : await findGithubComment(token, data.item);
       if (typeof found === 'object') await ctx.runMutation(internal.locate.save, { ...args, ...found });
     } catch { /* Left as captured. "Find on GitHub" on the item can try again. */ }
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Linear code reviews. Linear mirrors a GitHub pull request on a review page and posts a link-back comment on the
+// pull request that contains the review's link. Reno finds that comment, so a claim made in a Linear review is
+// checked against the right pull request. Nothing is linked unless exactly one pull request carries the link.
+
+const searchHit = z.object({ number: z.number(), repository_url: z.string(), pull_request: z.unknown().optional() });
+const issueComment = z.object({ body: z.string().nullish(), user: z.object({ login: z.string(), type: z.string().optional() }).nullish() });
+
+export async function findReviewPullRequest(token: (repo: string) => Promise<string>, searchRepo: string, reviewUrl: string):
+  Promise<{ repo: string; pr: number } | 'none' | 'ambiguous'> {
+  const review = linearReviewLocation(reviewUrl);
+  if (!review || !/^[\w.-]+\/[\w.-]+$/.test(searchRepo)) return 'none';
+  const found = z.object({ items: z.array(searchHit) }).parse(await github(
+    `search/issues?q=${encodeURIComponent(`${review.slugId} type:pr`)}&per_page=5`, await token(searchRepo)));
+  const proven: { repo: string; pr: number }[] = [];
+  for (const hit of found.items) {
+    const repo = /\/repos\/([\w.-]+\/[\w.-]+)$/.exec(hit.repository_url)?.[1];
+    if (!repo || !hit.pull_request) continue;
+    const comments = z.array(issueComment).parse(await github(
+      `repos/${repo.split('/').map(encodeURIComponent).join('/')}/issues/${hit.number}/comments?per_page=100`, await token(repo)));
+    // Linear's own link-back comment, posted by its bot, with this exact review link.
+    if (comments.some((row) => row.user?.type === 'Bot' && (row.body ?? '').includes(review.url))) proven.push({ repo, pr: hit.number });
+  }
+  if (proven.length !== 1) return proven.length ? 'ambiguous' : 'none';
+  return proven[0];
+}
+
+export const reviewTarget = internalQuery({
+  args: { userId: v.string(), workspaceId, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId || !item.refs.review || item.refs.pr) return null;
+    const session = await ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', item.sessionId)).unique();
+    const repo = item.refs.repo ?? (session && session.workspaceId === workspaceId ? session.repo : undefined);
+    const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+      q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
+    return repo && connection ? { review: item.refs.review, repo, connection: { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } } : null;
+  },
+});
+
+export const saveReview = internalMutation({
+  args: { userId: v.string(), workspaceId, actionId: v.string(), repo: v.optional(v.string()), pr: v.optional(v.number()) },
+  handler: async (ctx, { userId, workspaceId, actionId, repo, pr }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) return;
+    const linked = repo && pr && !item.refs.pr ? { ...item, refs: { ...item.refs, repo, pr }, title: `Commented on PR #${pr} in Linear` } : item;
+    if (linked !== item) {
+      await ctx.db.patch(item._id, { refs: linked.refs, title: linked.title });
+      // Checked before the pull request was known: those results can change now, so they're replaced.
+      for (const row of await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).take(50)) {
+        if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
+        await ctx.db.delete(row._id);
+      }
+      await ctx.db.patch(item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined });
+    }
+    // Claims waited for the pull request. They run now either way; without it they say what couldn't be linked.
+    const config = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
+    await queueClaims(ctx, config?.settings ?? defaultSettings, { userId, workspaceId, actionId, item: linked });
+  },
+});
+
+/** Runs after capture for a comment on a Linear review, before its claims are checked. */
+export const linkLinearReview = internalAction({
+  args: { userId: v.string(), workspaceId, actionId: v.string(), attempt: v.number() },
+  handler: async (ctx, { attempt, ...args }): Promise<void> => {
+    const data = await ctx.runQuery(internal.locate.reviewTarget, args);
+    let found: Awaited<ReturnType<typeof findReviewPullRequest>> = 'none';
+    try {
+      if (data) {
+        const connection = data.connection;
+        found = await findReviewPullRequest((repo) => githubAccess(connection, repo, 'read'), data.repo, data.review);
+      }
+    } catch { /* GitHub didn't answer. Try once more, then check the claims without the link. */ }
+    // GitHub's search index can lag a pull request opened moments ago.
+    if (data && found === 'none' && attempt === 0) {
+      await ctx.scheduler.runAfter(60_000, internal.locate.linkLinearReview, { ...args, attempt: 1 });
+      return;
+    }
+    await ctx.runMutation(internal.locate.saveReview, { ...args, ...(typeof found === 'object' ? found : {}) });
   },
 });

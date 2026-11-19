@@ -4,7 +4,7 @@ import { internal } from './_generated/api';
 import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, slackId, slackMentions, type Action } from '../packages/core/index';
 import { randomToken, requireUser, sha256 } from './lib';
 import { capture, workspaceId } from './validators';
-import { queueClaims } from './claims';
+import { markChecking, queueClaims } from './claims';
 import { followUp } from './locate';
 
 export const pairCode = action({
@@ -116,7 +116,13 @@ export const ingest = internalMutation({
     } : undefined;
     if (action) {
       await ctx.db.insert('actions', { ...action, userId, workspaceId });
-      await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+      const github = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
+      // A comment on a Linear review is about a GitHub pull request. Its claims wait until Reno knows which one.
+      if (github && action.refs.review && !action.refs.pr) {
+        await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+        await ctx.scheduler.runAfter(0, internal.locate.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
+      } else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
       const needsNames = action.app === 'slack' && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
         slackMentions(action.content).length > 0);
       if (needsNames && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
@@ -124,8 +130,7 @@ export const ingest = internalMutation({
         await ctx.scheduler.runAfter(0, internal.sources.resolveSlackNames, { userId, workspaceId, actionId: action.id });
       }
       // A GitHub comment captured without its link or its text is filled in from GitHub, so the text, claims and Undo work.
-      if (followUp(action) && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
-        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique()) {
+      if (followUp(action) && github) {
         await ctx.scheduler.runAfter(5_000, internal.locate.locateGithubComment, { userId, workspaceId, actionId: action.id });
       }
       const destination = slackActivityDestination(settings, action);

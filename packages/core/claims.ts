@@ -185,6 +185,20 @@ export type ClaimContext = {
   prs: { repo: string; pr: number }[];
   issues: string[];
   sentryIssues: string[];
+  /** The pull request the message itself was posted on, such as a comment or review on #317. */
+  subject?: { repo: string; pr: number };
+};
+
+/**
+ * Words a quote must contain before Reno checks a state it claims. "The permissions gap is F-1464" names an issue;
+ * it never says the issue is done, so checking that would raise a false alarm.
+ */
+const assertedBy: Partial<Record<CheckKind, RegExp>> = {
+  'issue.done': /\b(?:done|close[sd]?|resolved?|fix(?:e[sd])?|complete[sd]?|finished|shipped|merged|released|landed)\b/i,
+  'pr.merged': /\b(?:merged?|landed|shipped|released|live|in (?:main|master|staging|production|prod))\b/i,
+  'pr.closed': /\bclose[sd]?\b/i,
+  'pr.ci_passed': /\b(?:ci|checks?|pipelines?|builds?|green|pass(?:ed|es|ing)?|tests?|fix(?:e[sd])?|resolved?)\b/i,
+  'pr.approved_by': /\b(?:approv\w*|lgtm|signed off|sign-off)\b/i,
 };
 
 const githubUrl = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d{1,9})\b/gi;
@@ -235,7 +249,8 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
 
   function resolvePr(check: RawCheck): { repo: string; pr: number } | 'unlinked' | 'invented' {
     const pr = typeof check.pr === 'number' && Number.isSafeInteger(check.pr) && check.pr > 0 ? check.pr : undefined;
-    if (!pr) return 'unlinked';
+    // "CI is green" in a comment on #317 is about #317, as long as the message names no other pull request.
+    if (!pr) return context.subject && !refs.prs.length && !/#\d/.test(context.text) ? context.subject : 'unlinked';
     const requested = str(check.repo, 201);
     const matches = knownPrs.filter((known) => known.pr === pr);
     if (requested) {
@@ -267,6 +282,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
       if (total + checks.length >= claimLimits.checks) break;
       const name = typeof raw.name === 'string' ? raw.name : '';
       let check: ClaimCheck | undefined;
+      if (isCheckName(name) && assertedBy[name] && !assertedBy[name]!.test(quote)) { invented += 1; continue; }
       if (name === 'unsupported') {
         const what = str(raw.what, 120);
         if (what) check = unavailable('unsupported', { what }, 'unsupported');
@@ -290,7 +306,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
             // may write the value differently (totals_source: 'sql') and a literal miss would be a false alarm.
             const terms = Array.isArray(raw.terms) ? raw.terms.flatMap((term) => {
               const value = str(term, 80);
-              return value && context.text.includes(value) ? codeIdentifiers(value) : [];
+              return value && context.text.includes(value) ? (filePath.test(value) ? [value] : codeIdentifiers(value)) : [];
             }).slice(0, claimLimits.terms) : [];
             if (!terms.length) { invented += 1; continue; }
             args.terms = [...new Set(terms)];
@@ -325,6 +341,9 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
   }
   return statements;
 }
+
+/** A file name or path the message says changed, like SKILL.md or src/auth/flow.ts. */
+export const filePath = /^(?:[\w.-]+\/)*[\w-][\w.-]*\.[a-z][a-z\d]{0,7}$/i;
 
 /** Identifiers that look like code (snake_case, camelCase, PascalCase or SCREAMING_CASE), never plain words or values. */
 export function codeIdentifiers(value: string) {
