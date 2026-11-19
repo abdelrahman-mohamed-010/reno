@@ -1,9 +1,10 @@
 import { getAuthUserId } from '@convex-dev/auth/server';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
-import { query, mutation, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server';
+import { query, mutation, internalMutation, internalQuery, type MutationCtx, type QueryCtx, env } from './_generated/server';
 import { defaultSettings, isCaptureRule, needsAttention, providers, slackId, slackMentions, slackUserId, type Action, type Session, type Settings, type Snapshot, type WorkspaceOption } from '../packages/core/index';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
+import { internal } from './_generated/api';
 import { assertWorkspace, emailAuthConfigured, githubAuthConfigured, requireUser, type WorkspaceScope } from './lib';
 import { aiConfigured } from './ai';
 import { githubAppConfigured } from './githubApp';
@@ -18,7 +19,7 @@ function sessionData({ id, repo, branch, folder, startedAt, endedAt }: Doc<'sess
 
 export const config = query({
   args: {},
-  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), claimChecks: aiConfigured(), githubApp: githubAppConfigured(), siteUrl: process.env.CONVEX_SITE_URL ?? '' }),
+  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), claimChecks: aiConfigured(), githubApp: githubAppConfigured(), siteUrl: env.CONVEX_SITE_URL ?? '' }),
 });
 
 function personalSettings(ctx: MutationCtx | QueryCtx, userId: string) {
@@ -71,10 +72,10 @@ export const updateProfile = mutation({
       throw new ConvexError('Choose a supported logo image.');
     }
     if (workspaceId) {
-      await ctx.db.patch(workspaceId, { name, nameKey, ...(logo !== undefined && { logo: logo ?? undefined }) });
+      await ctx.db.patch('workspaces', workspaceId, { name, nameKey, ...(logo !== undefined && { logo: logo ?? undefined }) });
     } else {
       const fields = { personalName: name, ...(logo !== undefined && { personalLogo: logo ?? undefined }) };
-      if (personal) await ctx.db.patch(personal._id, fields);
+      if (personal) await ctx.db.patch('workspace', personal._id, fields);
       else await ctx.db.insert('workspace', { userId, settings: defaultSettings, ...fields });
     }
   },
@@ -154,6 +155,8 @@ export const inbox = query({
       ? table.withIndex('by_user_workspace_session_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', sessions[0]).gte('at', start).lt('at', end))
       : apps.length === 1 ? table.withIndex('by_user_workspace_app_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('app', apps[0]).gte('at', start).lt('at', end))
         : table.withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).gte('at', start).lt('at', end));
+    // The index narrows the range; the remaining filters apply page by page, which Convex allows on paginated queries.
+    // eslint-disable-next-line @convex-dev/no-filter-in-query
     const result = await scoped.order('desc').filter((q) => q.and(
       apps.length ? q.or(...apps.map((app) => q.eq(q.field('app'), app))) : true,
       sessions.length > 1 ? q.or(...sessions.map((id) => q.eq(q.field('sessionId'), id))) : true,
@@ -223,19 +226,30 @@ export const sessionDetail = query({
   },
 });
 
+/** One action with its session, as the inbox shows it. Null when it isn't in this workspace. */
+async function loadItemDetail(ctx: QueryCtx, userId: string, workspaceId: Id<'workspaces'> | undefined, id: string): Promise<{ item: Action; session?: Session } | null> {
+  await assertWorkspace(ctx, userId, workspaceId);
+  const action = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+  if (!action || action.workspaceId !== workspaceId) return null;
+  const session = await ctx.db.query('sessions')
+    .withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', action.sessionId)).unique();
+  const [metadata] = await sessionsWithDevices(ctx, [session], { userId, workspaceId });
+  return { item: activity(action), session: metadata };
+}
+
 export const itemDetail = query({
   args: { id: v.string(), kind: v.optional(v.union(v.literal('claim'), v.literal('action'))), workspaceId },
   handler: async (ctx, { id, kind, workspaceId }): Promise<{ item: Action; session?: Session } | null> => {
     const userId = await requireUser(ctx);
-    await assertWorkspace(ctx, userId, workspaceId);
-    if (kind === 'claim') return null;
-    const action = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
-    if (!action || action.workspaceId !== workspaceId) return null;
-    const session = await ctx.db.query('sessions')
-      .withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', action.sessionId)).unique();
-    const [metadata] = await sessionsWithDevices(ctx, [session], { userId, workspaceId });
-    return { item: activity(action), session: metadata };
+    if (kind === 'claim') { await assertWorkspace(ctx, userId, workspaceId); return null; }
+    return loadItemDetail(ctx, userId, workspaceId, id);
   },
+});
+
+/** The same item for server code that already knows the signed-in user. */
+export const itemForUser = internalQuery({
+  args: { userId: v.string(), id: v.string(), workspaceId },
+  handler: (ctx, { userId, id, workspaceId }): Promise<{ item: Action; session?: Session } | null> => loadItemDetail(ctx, userId, workspaceId, id),
 });
 
 export const review = mutation({
@@ -245,7 +259,7 @@ export const review = mutation({
     await assertWorkspace(ctx, userId, workspaceId);
     for (const id of new Set(ids.slice(0, 200))) {
       const action = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
-      if (action && action.workspaceId === workspaceId) await ctx.db.patch(action._id, { reviewed });
+      if (action && action.workspaceId === workspaceId) await ctx.db.patch('actions', action._id, { reviewed });
     }
   },
 });
@@ -253,7 +267,7 @@ export const review = mutation({
 async function saveSettings(ctx: MutationCtx, { userId, workspaceId }: WorkspaceScope, update: (current: Settings) => Settings) {
   const current = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
   const settings = update(current?.settings ?? defaultSettings);
-  if (current) await ctx.db.patch(current._id, { settings });
+  if (current) await ctx.db.patch('workspace', current._id, { settings });
   else await ctx.db.insert('workspace', { userId, workspaceId, settings });
 }
 
@@ -323,7 +337,7 @@ export const saveSlackNames = internalMutation({
     // Only generic titles are renamed; a title with a real place already says where it went.
     const title = name && item.title === 'Sent a Slack message' ? `Sent a message ${target}`
       : name && item.title === 'Tried to send a Slack message' ? `Tried to post ${target}` : item.title;
-    await ctx.db.patch(item._id, { slackNames: { channel: name, people: [...knownPeople.values()] }, title, destination: name ?? item.destination });
+    await ctx.db.patch('actions', item._id, { slackNames: { channel: name, people: [...knownPeople.values()] }, title, destination: name ?? item.destination });
     return true;
   },
 });
@@ -348,7 +362,7 @@ export const revokeMachine = mutation({
     const userId = await requireUser(ctx);
     const machine = await ctx.db.get('machines', id);
     if (machine?.userId !== userId) throw new ConvexError('Machine not found.');
-    if (!machine.revokedAt) await ctx.db.patch(id, { revokedAt: Date.now() });
+    if (!machine.revokedAt) await ctx.db.patch('machines', id, { revokedAt: Date.now() });
   },
 });
 
@@ -360,7 +374,7 @@ export const disconnect = mutation({
     const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique();
     if (connection) {
-      await ctx.db.delete(connection._id);
+      await ctx.db.delete('integrations', connection._id);
       if (provider === 'slack') await saveSettings(ctx, { userId, workspaceId }, clearSlackDestination);
     }
   },
@@ -383,8 +397,8 @@ export const slackDirectoryAccess = internalQuery({
   },
 });
 export const staleConnections = internalQuery({
-  args: {},
-  handler: (ctx) => ctx.db.query('integrations').withIndex('by_sync', (q) => q.lt('lastSyncAt', Date.now() - 24 * 60 * 60 * 1000)).take(100),
+  args: { now: v.number() },
+  handler: (ctx, { now }) => ctx.db.query('integrations').withIndex('by_sync', (q) => q.lt('lastSyncAt', now - 24 * 60 * 60 * 1000)).take(100),
 });
 export const saveConnection = internalMutation({
   args: { userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()), team: v.optional(v.string()), sentry: v.optional(sentryConnection), warning: v.optional(v.string()) },
@@ -393,7 +407,7 @@ export const saveConnection = internalMutation({
     const previous = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', row.userId).eq('workspaceId', row.workspaceId).eq('provider', row.provider)).unique();
     const next = { ...row, lastSyncAt: Date.now() };
-    if (previous) await ctx.db.replace(previous._id, next);
+    if (previous) await ctx.db.replace('integrations', previous._id, next);
     else await ctx.db.insert('integrations', next);
     if (row.provider === 'slack' && (!row.team || row.team !== previous?.team)) {
       await saveSettings(ctx, row, clearSlackDestination);
@@ -406,35 +420,54 @@ export const connectionStatus = internalMutation({
   handler: async (ctx, { id, encryptedToken, error, warning }) => {
     const integration = await ctx.db.get('integrations', id);
     if (integration?.encryptedToken !== encryptedToken) return;
-    await ctx.db.patch(id, { lastSyncAt: error ? integration.lastSyncAt : Date.now(), error, ...(warning !== undefined && { warning: warning ?? undefined }) });
+    await ctx.db.patch('integrations', id, { lastSyncAt: error ? integration.lastSyncAt : Date.now(), error, ...(warning !== undefined && { warning: warning ?? undefined }) });
   },
 });
 
-async function removeAccountData(ctx: MutationCtx, userId: string) {
-  const tables = ['machines', 'pairCodes'] as const;
-  for (const table of tables) {
-    for (const row of await ctx.db.query(table).withIndex('by_user', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
+// Account deletion works in batches: one mutation can only read so many documents, so a large account is
+// finished by scheduled continuations. Each pass deletes up to deleteBatch rows from every table.
+const deleteBatch = 200;
+
+/** Deletes one batch of the account's data. True when nothing is left. */
+async function removeAccountBatch(ctx: MutationCtx, userId: string) {
+  let done = true;
+  const sweep = async <Row>(rows: Row[], remove: (row: Row) => Promise<void>) => {
+    for (const row of rows) await remove(row);
+    if (rows.length === deleteBatch) done = false;
+  };
+  for (const table of ['machines', 'pairCodes'] as const) {
+    await sweep(await ctx.db.query(table).withIndex('by_user', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete(table, row._id));
   }
-  for (const row of await ctx.db.query('workspaces').withIndex('by_user_name', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('folderLinks').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('events').withIndex('by_user_id', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('claims').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) {
+  await sweep(await ctx.db.query('workspaces').withIndex('by_user_name', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('workspaces', row._id));
+  await sweep(await ctx.db.query('folderLinks').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('folderLinks', row._id));
+  await sweep(await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('workspace', row._id));
+  await sweep(await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('integrations', row._id));
+  await sweep(await ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('sessions', row._id));
+  await sweep(await ctx.db.query('events').withIndex('by_user_id', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('events', row._id));
+  await sweep(await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('actions', row._id));
+  await sweep(await ctx.db.query('claims').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
     for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
-    await ctx.db.delete(row._id);
-  }
-  for (const row of await ctx.db.query('statements').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).collect()) {
+    await ctx.db.delete('claims', row._id);
+  });
+  await sweep(await ctx.db.query('statements').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
     if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
-    await ctx.db.delete(row._id);
-  }
-  for (const row of await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
-  for (const row of await ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId)).collect()) await ctx.db.delete(row._id);
+    await ctx.db.delete('statements', row._id);
+  });
+  await sweep(await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('aiUsage', row._id));
+  await sweep(await ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('notifications', row._id));
+  return done;
+}
+
+async function removeAccountData(ctx: MutationCtx, userId: string) {
+  if (!await removeAccountBatch(ctx, userId)) await ctx.scheduler.runAfter(0, internal.workspace.continueAccountDeletion, { userId });
 }
 
 export const deleteData = mutation({ args: {}, handler: async (ctx) => removeAccountData(ctx, await requireUser(ctx)) });
+
+export const continueAccountDeletion = internalMutation({
+  args: { userId: v.string() },
+  handler: (ctx, { userId }) => removeAccountData(ctx, userId),
+});
 
 export const retention = internalMutation({
   args: {},
@@ -445,12 +478,12 @@ export const retention = internalMutation({
       for (const row of rows) {
         if ('rechecks' in row) for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
         if ('job' in row && row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
-        await ctx.db.delete(row._id);
+        await ctx.db.delete(table, row._id);
       }
     }
-    for (const row of await ctx.db.query('events').withIndex('by_at', (q) => q.lt('capture.at', cutoff)).take(200)) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query('events').withIndex('by_at', (q) => q.lt('capture.at', cutoff)).take(200)) await ctx.db.delete('events', row._id);
     for (const row of await ctx.db.query('sessions').withIndex('by_started', (q) => q.lt('startedAt', cutoff)).take(200)) {
-      await ctx.db.delete(row._id);
+      await ctx.db.delete('sessions', row._id);
     }
   },
 });

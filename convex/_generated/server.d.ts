@@ -30,6 +30,20 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly AUTH_GITHUB_ID: string | undefined;
+  readonly AUTH_GITHUB_SECRET: string | undefined;
+  readonly AUTH_RESEND_KEY: string | undefined;
+  readonly GOOGLE_GENERATIVE_AI_API_KEY: string | undefined;
+  readonly RENO_AI_MONTHLY_CALLS: string | undefined;
+  readonly RENO_AUTH_FROM: string | undefined;
+  readonly RENO_ENCRYPTION_KEY: string | undefined;
+  readonly RENO_GEMINI_MODEL: string | undefined;
+  readonly RENO_GITHUB_APP_CLIENT_ID: string | undefined;
+  readonly RENO_GITHUB_APP_CLIENT_SECRET: string | undefined;
+  readonly RENO_GITHUB_APP_ID: string | undefined;
+  readonly RENO_GITHUB_APP_PRIVATE_KEY: string | undefined;
+  readonly RENO_GITHUB_APP_SLUG: string | undefined;
+  readonly SITE_URL: string | undefined;
 };
 
 /**

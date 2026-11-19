@@ -1,3 +1,4 @@
+import { env } from './_generated/server';
 import { getAuthUserId } from '@convex-dev/auth/server';
 import type { MutationCtx, QueryCtx, ActionCtx } from './_generated/server';
 import { ConvexError } from 'convex/values';
@@ -5,8 +6,8 @@ import type { Id } from './_generated/dataModel';
 
 export type WorkspaceScope = { userId: string; workspaceId?: Id<'workspaces'> };
 
-export const githubAuthConfigured = () => Boolean(process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET);
-export const emailAuthConfigured = () => Boolean(process.env.AUTH_RESEND_KEY && process.env.RENO_AUTH_FROM);
+export const githubAuthConfigured = () => Boolean(env.AUTH_GITHUB_ID && env.AUTH_GITHUB_SECRET);
+export const emailAuthConfigured = () => Boolean(env.AUTH_RESEND_KEY && env.RENO_AUTH_FROM);
 export async function requireUser(ctx: QueryCtx | MutationCtx | ActionCtx) {
   const user = await getAuthUserId(ctx);
   if (!user) throw new ConvexError('Sign in to continue.');
@@ -28,7 +29,7 @@ export function randomToken(prefix: string) {
 }
 
 async function encryptionKey() {
-  const secret = process.env.RENO_ENCRYPTION_KEY;
+  const secret = env.RENO_ENCRYPTION_KEY;
   if (!secret || secret.length < 32) throw new ConvexError('Credential storage is unavailable.');
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return crypto.subtle.importKey('raw', hash, 'AES-GCM', false, ['encrypt', 'decrypt']);

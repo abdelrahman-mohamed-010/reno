@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ConvexError, v } from 'convex/values';
 import { action, internalAction, type ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
-import { api, internal } from './_generated/api';
+import { internal } from './_generated/api';
 import { decrypt, encrypt, requireUser } from './lib';
 import { provider, sentryConnection, workspaceId } from './validators';
 import { probeSentry } from './sentry';
@@ -116,7 +116,7 @@ export const loadComment = action({
   args: { id: v.string(), workspaceId },
   handler: async (ctx, { id, workspaceId }): Promise<CommentSource> => {
     const userId = await requireUser(ctx);
-    const detail = await ctx.runQuery(api.workspace.itemDetail, { id, workspaceId });
+    const detail = await ctx.runQuery(internal.workspace.itemForUser, { userId, id, workspaceId });
     const item = detail?.item;
     const operation = item && commentOperation(item);
     if (!item || item.result !== 'ok' || operation !== 'post' && operation !== 'edit' ||
@@ -313,7 +313,7 @@ export const selectSlackChannel = action({
 export const checkStale = internalAction({
   args: {},
   handler: async (ctx): Promise<void> => {
-    const connections = await ctx.runQuery(internal.workspace.staleConnections, {});
+    const connections = await ctx.runQuery(internal.workspace.staleConnections, { now: Date.now() });
     for (let offset = 0; offset < connections.length; offset += 5) {
       await Promise.all(connections.slice(offset, offset + 5).map(async (connection) => {
         let error: string | undefined;

@@ -1,3 +1,4 @@
+import { env } from './_generated/server';
 import { checkNames } from '../packages/core/claims';
 
 export class AiError extends Error {
@@ -15,7 +16,7 @@ export function aiFailure(error: unknown) {
   return 'Reno couldn’t read the claims: the AI provider didn’t respond.';
 }
 
-export const aiConfigured = () => Boolean(process.env.GOOGLE_GENERATIVE_AI_API_KEY);
+export const aiConfigured = () => Boolean(env.GOOGLE_GENERATIVE_AI_API_KEY);
 
 const instructions = `You read a message that an AI coding agent wrote to people, and list every factual statement in it about the state of software work, so another system can verify each one.
 
@@ -87,9 +88,9 @@ export type ExtractionInput = {
 };
 
 export async function extractStatements(input: ExtractionInput): Promise<{ statements: unknown; inputTokens: number; outputTokens: number }> {
-  const key = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  const key = env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!key) throw new AiError(401);
-  const model = process.env.RENO_GEMINI_MODEL || 'gemini-3.1-flash-lite';
+  const model = env.RENO_GEMINI_MODEL || 'gemini-3.1-flash-lite';
   if (!/^[\w.-]{1,80}$/.test(model)) throw new AiError(400);
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),

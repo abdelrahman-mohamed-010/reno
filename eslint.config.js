@@ -1,12 +1,20 @@
 import js from '@eslint/js';
 import ts from 'typescript-eslint';
 import hooks from 'eslint-plugin-react-hooks';
+import convexPlugin from '@convex-dev/eslint-plugin';
 
 export default ts.config(
   { ignores: ['**/dist/**', 'convex/_generated/**', '.reno/**', '.convex/**', 'storybook-static/**'] },
   { files: ['**/*.ts', '**/*.tsx'], extends: [js.configs.recommended, ...ts.configs.recommended] },
   { files: ['**/*.tsx'], plugins: { 'react-hooks': hooks }, rules: hooks.configs.recommended.rules },
   { files: ['convex/workspace.ts'], rules: { '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }] } },
+  // The backend follows Convex's own rules (docs.convex.dev/eslint), with type information so promises are always awaited.
+  ...convexPlugin.configs.recommended,
+  {
+    files: ['convex/**/*.ts'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
   {
     files: ['apps/web/**/*.tsx'],
     rules: {

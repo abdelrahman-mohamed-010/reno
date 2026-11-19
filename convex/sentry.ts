@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { z } from 'zod';
 import { action, internalMutation } from './_generated/server';
-import { api, internal } from './_generated/api';
+import { internal } from './_generated/api';
 import { decrypt, requireUser } from './lib';
 import { sentryOutcome, workspaceId } from './validators';
 import { needsAttention, slackActivityDestination } from '../packages/core/index';
@@ -86,7 +86,7 @@ export const check = action({
   args: { id: v.string(), workspaceId },
   handler: async (ctx, { id, workspaceId }): Promise<void> => {
     const userId = await requireUser(ctx);
-    const detail = await ctx.runQuery(api.workspace.itemDetail, { id, workspaceId });
+    const detail = await ctx.runQuery(internal.workspace.itemForUser, { userId, id, workspaceId });
     const item = detail?.item;
     if (!item || item.app !== 'sentry' || item.type !== 'issue_resolve' || item.result !== 'ok') {
       throw new ConvexError('Choose a captured Sentry resolution.');
@@ -127,7 +127,7 @@ export const saveCheck = internalMutation({
       throw new ConvexError('This Sentry action is unavailable.');
     }
     if ((item.sentryOutcome?.checkedAt ?? 0) <= outcome.checkedAt) {
-      await ctx.db.patch(item._id, { sentryOutcome: outcome });
+      await ctx.db.patch('actions', item._id, { sentryOutcome: outcome });
       const checkedItem = { ...item, sentryOutcome: outcome };
       if (!needsAttention(item) && needsAttention(checkedItem)) {
         const { userId, workspaceId } = connection;
@@ -140,6 +140,6 @@ export const saveCheck = internalMutation({
         }
       }
     }
-    if ((connection.lastSyncAt ?? 0) <= outcome.checkedAt) await ctx.db.patch(connectionId, { lastSyncAt: outcome.checkedAt, error: undefined });
+    if ((connection.lastSyncAt ?? 0) <= outcome.checkedAt) await ctx.db.patch('integrations', connectionId, { lastSyncAt: outcome.checkedAt, error: undefined });
   },
 });

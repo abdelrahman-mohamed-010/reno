@@ -1,3 +1,4 @@
+import { env } from './_generated/server';
 import GitHub from '@auth/core/providers/github';
 import Resend from '@auth/core/providers/resend';
 import { Password } from '@convex-dev/auth/providers/Password';
@@ -12,8 +13,8 @@ function emailCode(purpose: 'verification' | 'recovery') {
   const subject = purpose === 'verification' ? 'Verify your Reno account' : 'Reset your Reno password';
   return Resend({
     id: `reno-${purpose}`,
-    from: process.env.RENO_AUTH_FROM,
-    apiKey: process.env.AUTH_RESEND_KEY,
+    from: env.RENO_AUTH_FROM,
+    apiKey: env.AUTH_RESEND_KEY,
     maxAge: 10 * 60,
     async generateVerificationToken() {
       return [...crypto.getRandomValues(new Uint8Array(6))].map((part) => part.toString(16).padStart(2, '0')).join('');
