@@ -618,6 +618,106 @@ describe('Convex collector and workspace capture', () => {
     expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
   });
 
+  it('edits exact GitHub discussion and review comments while preserving captured text', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, account } = await setup();
+    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture comments' });
+    const encryptedToken = await encrypt('fixture-edit-token');
+    const targets = [
+      { id: 'discussion', path: '/repos/acme/web/issues/comments/41', url: 'https://github.com/acme/web/pull/12#issuecomment-41' },
+      { id: 'review', path: '/repos/acme/web/pulls/comments/77', url: 'https://github.com/acme/web/pull/12#discussion_r77' },
+    ];
+    await t.run(async (ctx) => {
+      await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'github', encryptedToken });
+      for (const { id, url } of targets) await ctx.db.insert('actions', {
+        userId: user, workspaceId, id, sessionId: 'fixture', at: Date.now(), app: 'github', type: 'comment',
+        title: 'Commented on a pull request', tool: 'fixture', result: 'ok', destination: 'PR #12',
+        refs: { url }, content: 'Captured **original**.', claimState: 'false',
+      });
+    });
+    let external = 'Latest **comment**.';
+    let denied = false;
+    const patches: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      const target = targets.find(({ path }) => path === url.pathname);
+      if (url.hostname !== 'api.github.com' || !target) throw new Error('Unexpected GitHub request');
+      if (init?.method === 'PATCH') {
+        patches.push(target.path);
+        if (denied) return new Response(null, { status: 403 });
+        external = JSON.parse(String(init.body)).body;
+      }
+      return Response.json({ body: external, html_url: target.url });
+    }));
+
+    for (const { id } of targets) {
+      const scope = { workspaceId, id };
+      const draft = await account.action(api.inbox.commentEdits.prepare, scope);
+      expect(draft.body).toBe(external);
+      const body = `Updated ${id} with \`code\`.`;
+      await expect(account.action(api.inbox.commentEdits.save, { ...scope, version: draft.version, body }))
+        .resolves.toEqual({ body, at: expect.any(Number) });
+      await expect(account.query(api.inbox.items.item, scope)).resolves.toMatchObject({
+        item: { content: 'Captured **original**.', claimState: 'false', commentEdit: { body } },
+      });
+    }
+    expect(patches).toEqual(targets.map(({ path }) => path));
+
+    const scope = { workspaceId, id: 'discussion' };
+    const outdated = await account.action(api.inbox.commentEdits.prepare, scope);
+    external = 'Changed by the author on GitHub.';
+    await expect(account.action(api.inbox.commentEdits.save, { ...scope, version: outdated.version, body: 'Stale draft' }))
+      .rejects.toThrow('changed since you opened it');
+    expect(patches).toHaveLength(2);
+    denied = true;
+    const draft = await account.action(api.inbox.commentEdits.prepare, scope);
+    await expect(account.action(api.inbox.commentEdits.save, { ...scope, version: draft.version, body: 'New draft' }))
+      .rejects.toThrow('permissions');
+    await expect(account.query(api.inbox.items.item, scope)).resolves.toMatchObject({
+      item: { commentEdit: { body: 'Updated discussion with `code`.' } },
+    });
+    expect((await t.run((ctx) => ctx.db.query('actions').collect())).every(({ commentEditLease }) => !commentEditLease)).toBe(true);
+  });
+
+  it('edits a Linear issue comment by its verified ID and rejects a code review comment', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, other, account } = await setup();
+    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture Linear comments' });
+    const encryptedToken = await encrypt('lin_api_fixture');
+    const url = 'https://linear.app/example/issue/WEB-42/task#comment-e12ab345';
+    const id = '0f5c1b2a-1111-4222-8333-444455556666';
+    const writes: unknown[] = [];
+    const fetch = vi.fn(async (input: string, init?: RequestInit) => {
+      expect(input).toBe('https://api.linear.app/graphql');
+      const { query, variables } = JSON.parse(String(init?.body));
+      const issue = { id: 'fixture-issue-id', identifier: 'WEB-42' };
+      if (query.includes('commentUpdate')) {
+        writes.push(variables);
+        return Response.json({ data: { commentUpdate: { success: true, comment: { id, url, issue, body: variables.body } } } });
+      }
+      expect(variables).toEqual({ hash: 'e12ab345' });
+      return Response.json({ data: { comment: { id, url, issue, body: 'Latest Linear text' } } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'linear', encryptedToken });
+      const input = { userId: user, workspaceId, app: 'linear' as const, type: 'create_comment', result: 'ok' as const, content: 'Captured Linear text',
+        title: 'Commented on WEB-42', destination: 'WEB-42', tool: 'fixture', sessionId: 'fixture', at: Date.now() };
+      await ctx.db.insert('actions', { ...input, id: 'issue-comment', refs: { url } });
+      await ctx.db.insert('actions', { ...input, id: 'review-comment', refs: { url, review: 'https://linear.app/example/review/task-123456abcdef' } });
+    });
+    const scope = { id: 'issue-comment', workspaceId };
+    await expect(t.withIdentity({ subject: other }).action(api.inbox.commentEdits.prepare, scope)).rejects.toThrow();
+    await expect(account.action(api.inbox.commentEdits.prepare, { workspaceId, id: 'review-comment' })).rejects.toThrow('exact ID');
+    expect(fetch).not.toHaveBeenCalled();
+    const draft = await account.action(api.inbox.commentEdits.prepare, scope);
+    await account.action(api.inbox.commentEdits.save, { ...scope, body: 'Updated Linear comment', version: draft.version });
+    expect(writes).toEqual([{ id, body: 'Updated Linear comment' }]);
+    await expect(account.query(api.inbox.items.item, scope)).resolves.toMatchObject({
+      item: { content: 'Captured Linear text', commentEdit: { body: 'Updated Linear comment' } },
+    });
+  });
+
   it('links Slack activity titles to their source and falls back to the Reno action', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     vi.stubEnv('SITE_URL', 'https://reno.example.com');

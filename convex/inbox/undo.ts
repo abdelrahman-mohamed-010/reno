@@ -63,6 +63,7 @@ export const undo = action({
     if (!plan) throw new ConvexError('There is nothing to undo for this action.');
     if (!plan.ok) throw new ConvexError(plan.reason);
     if (item.undone) throw new ConvexError('This was already undone.');
+    if (item.commentEditLease && item.commentEditLease.until > Date.now()) throw new ConvexError('Wait for the comment edit to finish.');
     if (!data.connection) throw new ConvexError(`Connect ${plan.provider === 'github' ? 'GitHub' : 'Linear'} in this workspace to undo it.`);
     // GitHub: a write token for just the repository involved.
     const repo = plan.kind === 'github_pr' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';

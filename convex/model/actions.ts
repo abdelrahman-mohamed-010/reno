@@ -5,7 +5,7 @@ import type { Action, Session } from '../../packages/core/index';
 import { assertWorkspace } from './auth';
 import { sessionsWithDevices } from './sessions';
 
-export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, ...row }: Doc<'actions'>) {
+export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, commentEditLease: _editLease, ...row }: Doc<'actions'>) {
   return row;
 }
 

@@ -9,6 +9,11 @@ export const Input = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<'inpu
   return <input {...props} {...control} ref={ref} className={`uiInput ${props.className ?? ''}`}/>;
 });
 
+export const Textarea = forwardRef<HTMLTextAreaElement, ComponentPropsWithoutRef<'textarea'>>(function Textarea(props, ref) {
+  const control = useFieldControl(props);
+  return <textarea {...props} {...control} ref={ref} className={`uiInput h-auto resize-y ${props.className ?? ''}`}/>;
+});
+
 export const SearchInput = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<'input'> & { label: string; shortcut?: string }>(
   function SearchInput({ label, shortcut, ...props }, ref) {
     const id = useId();

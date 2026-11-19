@@ -40,7 +40,9 @@ export default defineSchema({
   }).index('by_user_workspace_start', ['userId', 'workspaceId', 'startedAt']).index('by_user_id', ['userId', 'id']).index('by_started', ['startedAt']),
   events: defineTable({ userId: v.string(), workspaceId, id: v.string(), capture, processed: v.boolean() })
     .index('by_user_id', ['userId', 'id']).index('by_at', ['capture.at']),
-  actions: defineTable({ userId: v.string(), workspaceId, ...action.fields })
+  actions: defineTable({ userId: v.string(), workspaceId, ...action.fields,
+    commentEditLease: v.optional(v.object({ id: v.string(), until: v.number() })),
+  })
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_session', ['userId', 'sessionId'])
     .index('by_user_workspace_reviewed_at', ['userId', 'workspaceId', 'reviewed', 'at'])
     .index('by_user_workspace_app_at', ['userId', 'workspaceId', 'app', 'at'])

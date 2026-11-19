@@ -56,7 +56,7 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
     retry: () => { void refetch(); },
     // With the text already captured, loading only looks for its link. A failure there changes nothing on screen.
     error: error && !captured ? readableError(error, `Reno couldn’t load this comment from ${app}.`) : undefined,
-    sourceUrl: review ? item.refs.review : !location.direct ? source?.url : undefined,
+    sourceUrl: review ? item.refs.review : source?.url ?? location.url,
     sourceLabel: review ? 'Open review in Linear' : `Open comment in ${app}`,
     destination: source?.destination || item.destination || app,
     time: captured !== undefined ? activityTime(item.at) : undefined,
