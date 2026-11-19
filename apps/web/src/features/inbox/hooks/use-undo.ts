@@ -8,7 +8,7 @@ import { useWorkspace } from '@/lib/workspace';
 
 export function useUndo(item: Action, workspaceId?: Id<'workspaces'>) {
   const { snapshot, toast } = useWorkspace();
-  const run = useAction(api.undo.undo);
+  const run = useAction(api.inbox.undo.undo);
   const plan = undoPlan(item);
   const connected = plan?.ok && snapshot.integrations.some(({ provider, connected }) => provider === plan.provider && connected);
   const { mutate, isPending } = useMutation({

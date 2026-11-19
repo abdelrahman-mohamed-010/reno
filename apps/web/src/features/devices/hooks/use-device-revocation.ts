@@ -3,7 +3,7 @@ import { api, type Id } from '@/lib/convex';
 import { readableError, type Toast } from '@/lib/feedback';
 
 export function useDeviceRevocation(toast: Toast) {
-  const revoke = useMutation(api.devices.revoke);
+  const revoke = useMutation(api.capture.devices.revoke);
   return (id: string) => void revoke({ id: id as Id<'machines'> })
     .then(() => toast('Machine revoked'), (error) => toast(readableError(error)));
 }

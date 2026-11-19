@@ -7,7 +7,7 @@ import { readableError, type Toast } from '@/lib/feedback';
 import { resizeLogo } from '../lib/logo';
 
 export function useWorkspaceProfile(workspace: WorkspaceOption, workspaceId: Id<'workspaces'> | undefined, toast: Toast) {
-  const update = useConvexMutation(api.workspaces.updateProfile);
+  const update = useConvexMutation(api.workspaces.manage.updateProfile);
   const fileInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<{ name: string; logo?: string | null }>({ name: workspace.name });
   const image = useMutation({

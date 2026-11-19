@@ -9,7 +9,7 @@ type QuietHoursUpdate = Partial<Pick<Settings, 'quietStart' | 'quietEnd' | 'quie
 const suggestedHours = { quietStart: '22:00', quietEnd: '08:00' };
 
 export function useQuietHours({ workspaceId, settings, toast }: { workspaceId?: Id<'workspaces'>; settings: Settings; toast: Toast }) {
-  const update = useConvexMutation(api.settings.update);
+  const update = useConvexMutation(api.workspaces.settings.update);
   const savedHours = { quietStart: settings.quietStart, quietEnd: settings.quietEnd };
   const hasSchedule = quietHoursActive(savedHours);
   const enabled = quietHoursActive(settings);

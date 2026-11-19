@@ -7,7 +7,7 @@ import { collectorBin, collectorTarball } from '@/lib/collector';
 import { readableError, type Toast } from '@/lib/feedback';
 
 export function useCollectorSetup(snapshot: Snapshot, siteUrl: string, toast: Toast) {
-  const pair = useAction(api.capture.pairCode);
+  const pair = useAction(api.capture.ingest.pairCode);
   const [showSetup, setShowSetup] = useState(false);
   const devices = snapshot.machines.filter((machine) => !machine.revokedAt);
   const linked = devices.length > 0;

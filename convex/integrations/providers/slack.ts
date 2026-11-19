@@ -1,0 +1,153 @@
+// Slack's Web API. Reads send their fields in the query string; writes as a form or JSON body.
+import { z } from 'zod';
+import { slackUserId, type SlackChannel, type SlackDestination, type SlackMember } from '../../../packages/core/index';
+import { ProviderReadError, readJson, readRetry, send, type RetryPolicy } from './http';
+
+const api = (method: string) => `https://slack.com/api/${method}`;
+
+/** A Slack method called with form fields (POST), such as `auth.test` or `conversations.open`. */
+export const slackForm = (method: string, token: string, fields: Record<string, string>, retry?: RetryPolicy) =>
+  send(api(method), { token, form: fields, retry });
+
+/** A Slack read method with its fields in the query string (GET), such as `conversations.list`. */
+export const slackGet = (method: string, token: string, fields: Record<string, string>, retry?: RetryPolicy) =>
+  send(`${api(method)}?${new URLSearchParams(fields)}`, { token, retry });
+
+/** A Slack method called with a JSON body, such as `chat.postMessage`. */
+export const slackJson = (method: string, token: string, body: unknown, retry?: RetryPolicy) =>
+  send(api(method), { token, json: body, retry });
+
+/** A Slack read, retried, as JSON. Failures throw a ProviderReadError. */
+export const slackRead = (method: string, token: string, fields: Record<string, string>) => readJson(slackGet(method, token, fields, readRetry));
+
+// ---------------------------------------------------------------------------------------------
+// Members and channels
+
+export const memberId = /^[UW][A-Z0-9]{5,}$/;
+export const slackMember = z.object({
+  id: z.string(), name: z.string().nullish(), real_name: z.string().nullish(), deleted: z.boolean().optional(),
+  is_bot: z.boolean().optional(), is_app_user: z.boolean().optional(),
+  profile: z.object({ display_name: z.string().nullish(), real_name: z.string().nullish() }).nullish(),
+});
+export function directoryMember(row: z.infer<typeof slackMember>): SlackMember | undefined {
+  if (row.deleted || row.is_bot || row.is_app_user || row.id === 'USLACKBOT' || !memberId.test(row.id)) return;
+  const handle = row.name?.trim().slice(0, 100) || undefined;
+  const name = [row.profile?.display_name, row.profile?.real_name, row.real_name, handle]
+    .map((value) => value?.trim()).find(Boolean)?.slice(0, 100);
+  return { id: row.id, name: name ?? 'Slack member', handle };
+}
+export const slackUserResponse = z.object({ ok: z.boolean(), error: z.string().optional(), user: slackMember.optional() });
+export const slackDirectoryResponse = z.object({
+  ok: z.boolean(), error: z.string().optional(), members: z.array(slackMember).optional(),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
+
+export const channelId = /^[CG][A-Z0-9]{5,29}$/;
+export const slackConversation = z.object({
+  id: z.string(), name: z.string().optional(), is_member: z.boolean().optional(), is_private: z.boolean().optional(),
+  is_archived: z.boolean().optional(), is_read_only: z.boolean().optional(), is_frozen: z.boolean().optional(),
+  is_thread_only: z.boolean().optional(), is_im: z.boolean().optional(), is_mpim: z.boolean().optional(), user: z.string().optional(),
+});
+export const slackChannelsResponse = z.object({
+  ok: z.boolean(), error: z.string().optional(), channels: z.array(slackConversation).optional(),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
+export const slackChannelResponse = z.object({ ok: z.boolean(), error: z.string().optional(), channel: slackConversation.optional() });
+
+export function availableChannel(row: z.infer<typeof slackConversation>): SlackChannel | undefined {
+  const name = row.name?.trim().slice(0, 100);
+  if (!name || !channelId.test(row.id) || !row.is_member || row.is_archived || row.is_read_only || row.is_frozen ||
+      row.is_thread_only || row.is_im || row.is_mpim) return;
+  return { id: row.id, name, private: row.is_private ?? false };
+}
+
+export function channelError(code?: string) {
+  if (code === 'missing_scope' || code === 'invalid_types') {
+    return 'Add channels:read for public channels or groups:read for private channels under Bot Token Scopes. Reinstall the Slack app, then use its bot token in Reno.';
+  }
+  return 'Reno couldn’t access this Slack channel. Invite the Slack app to the channel and check the connection.';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Names for the IDs in captured messages
+
+export type SlackNameLookup = { channel?: string; error?: string };
+
+export async function readSlackMember(token: string, id: string) {
+  const result = slackUserResponse.safeParse(await slackRead('users.info', token, { user: id }).catch(() => null));
+  return {
+    member: result.success && result.data.ok && result.data.user?.id === id ? directoryMember(result.data.user) : undefined,
+    code: result.success ? result.data.error : undefined,
+  };
+}
+
+export async function readSlackDmRecipient(token: string, userId: string): Promise<SlackNameLookup> {
+  const { member, code } = await readSlackMember(token, userId);
+  if (member) return { channel: `DM with ${member.name}` };
+  if (code === 'missing_scope') return { error: 'Allow users:read on the Slack app, then reinstall it.' };
+  if (code === 'invalid_auth' || code === 'token_revoked') return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
+  return { error: 'The Slack app couldn’t look up this DM recipient. Check that it’s installed in the same Slack workspace.' };
+}
+
+export async function readSlackDestination(token: string, id?: string): Promise<SlackNameLookup> {
+  if (!id) return {};
+  if (slackUserId.test(id)) return readSlackDmRecipient(token, id);
+  const result = slackChannelResponse.safeParse(await slackRead('conversations.info', token, { channel: id }).catch(() => null));
+  const row = result.success && result.data.ok ? result.data.channel : undefined;
+  if (row?.is_im && row.user) return readSlackDmRecipient(token, row.user);
+  if (row?.name) return { channel: `#${row.name.slice(0, 80)}` };
+  switch (result.success ? result.data.error : undefined) {
+    case 'missing_scope':
+      return { error: id.startsWith('D') ? 'Allow im:read and users:read on the Slack app, then reinstall it.'
+        : 'Allow channels:read for public channels or groups:read for private channels, then reinstall the Slack app.' };
+    case 'channel_not_found':
+    case 'access_denied':
+    case 'not_in_channel':
+      return { error: id.startsWith('D') ? 'The connected Slack app can’t see this direct message.'
+        : 'The connected Slack app can’t see this channel. Check that the app is in the same Slack workspace and invite it if the channel is private.' };
+    case 'invalid_auth':
+    case 'token_revoked':
+      return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
+    default:
+      return { error: 'Reno couldn’t look up this conversation in Slack.' };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sending notifications
+
+export class SlackRateLimit extends Error {
+  readonly delay: number;
+
+  constructor(retryAfter: string | null) {
+    super('Slack rate limited the notification');
+    const seconds = Number(retryAfter);
+    this.delay = Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : 1_000;
+  }
+}
+
+async function slackNotificationChannel(token: string, destination: SlackDestination) {
+  if (destination.kind === 'channel') return destination.id;
+  const open = z.object({ ok: z.literal(true), channel: z.object({ id: z.string() }) });
+  try {
+    const conversation = open.parse(await readJson(slackForm('conversations.open', token, { users: destination.id }, readRetry)));
+    return conversation.channel.id;
+  } catch (error) {
+    if (error instanceof ProviderReadError && error.status === 429) throw new SlackRateLimit(error.retryAfter);
+    throw error;
+  }
+}
+
+/** Sends a notification and returns where it landed, so later updates can reply in its thread. */
+export async function sendSlack(token: string, destination: SlackDestination, text: string, url?: string, thread?: { channel: string; ts: string }) {
+  const channel = thread?.channel ?? await slackNotificationChannel(token, destination);
+  const blocks: unknown[] = [{ type: 'section', text: { type: 'plain_text', text: text.slice(0, 2800) } }];
+  if (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open in Reno' }, url }] });
+  // A timed-out write may still have reached Slack, so don't retry the send.
+  const response = await slackJson('chat.postMessage', token,
+    { channel, text, blocks, mrkdwn: false, unfurl_links: false, unfurl_media: false, ...(thread && { thread_ts: thread.ts }) });
+  if (response.status === 429) throw new SlackRateLimit(response.headers.get('Retry-After'));
+  if (!response.ok) throw new ProviderReadError(response.status, null);
+  const sent = z.object({ ok: z.literal(true), ts: z.string().optional() }).parse(await response.json());
+  return { channel, ts: sent.ts };
+}

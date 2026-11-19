@@ -10,7 +10,7 @@ export function useActionPage() {
   const { workspaceId } = useWorkspace();
   const navigate = useNavigate();
   const mark = useReviewActions();
-  const record = useQuery(api.inbox.item, actionId ? { id: actionId, workspaceId } : 'skip');
+  const record = useQuery(api.inbox.items.item, actionId ? { id: actionId, workspaceId } : 'skip');
   const item = record?.item;
   const href = item ? workspaceHref(sessionUrl(item.sessionId), workspaceId) : undefined;
   return { record, workspaceId, href, loading: Boolean(actionId) && record === undefined,

@@ -6,9 +6,9 @@ import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
-import { appJwt, appMarker, githubAccess, installationToken, pkcs8 } from '../convex/integrations/githubApp';
-import { githubTokenWarning } from '../convex/integrations/github';
-import { runCheck } from '../convex/model/claimChecks';
+import { appJwt, appMarker, githubAccess, installationToken, pkcs8 } from '../convex/integrations/providers/githubApp';
+import { githubTokenWarning } from '../convex/integrations/providers/github';
+import { runCheck } from '../convex/claims/lib/checks';
 import { encrypt } from '../convex/model/crypto';
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -125,7 +125,7 @@ describe('installing the app', () => {
     workpool.register(t, 'claimChecks');
     const [me, other] = await t.run(async (ctx) => [await ctx.db.insert('users', { name: 'Me' }), await ctx.db.insert('users', { name: 'Other' })]);
     const account = t.withIdentity({ subject: me });
-    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Acme' });
+    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Acme' });
     return { t, account, stranger: t.withIdentity({ subject: other }), workspaceId };
   }
   const redirectUri = 'http://127.0.0.1:5173/integrations/github/callback';
@@ -138,49 +138,49 @@ describe('installing the app', () => {
 
   it('connects only after GitHub confirms the installation is the user’s own', async () => {
     const { t, account, workspaceId } = await setup();
-    expect(await account.action(api.githubApp.startInstall, { workspaceId })).toBe('https://github.com/apps/reno-test/installations/new');
-    const authorize = new URL(await account.action(api.githubApp.beginVerify, { installationId: 7, redirectUri }));
+    expect(await account.action(api.integrations.githubApp.startInstall, { workspaceId })).toBe('https://github.com/apps/reno-test/installations/new');
+    const authorize = new URL(await account.action(api.integrations.githubApp.beginVerify, { installationId: 7, redirectUri }));
     expect(authorize.searchParams.get('client_id')).toBe('Iv1.client');
     expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
     const calls = githubFor([3, 7]);
-    await expect(account.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri }))
+    await expect(account.action(api.integrations.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri }))
       .resolves.toEqual({ workspaceId, account: 'acme' });
     // The PKCE verifier matches the challenge sent to GitHub.
     const verifier = String(calls[0].body?.code_verifier);
     const { createHash } = await import('node:crypto');
     expect(createHash('sha256').update(verifier).digest('base64url')).toBe(authorize.searchParams.get('code_challenge'));
-    const snapshot = await account.query(api.workspaces.snapshot, { workspaceId });
+    const snapshot = await account.query(api.workspaces.manage.snapshot, { workspaceId });
     expect(snapshot?.integrations.find((row) => row.provider === 'github')).toMatchObject({
       connected: true, githubApp: { installations: [{ account: 'acme', type: 'Organization', selection: 'selected' }] },
     });
     // The intent is used up: the same sign-in can't connect twice.
-    await expect(account.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri })).rejects.toThrow('expired');
+    await expect(account.action(api.integrations.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri })).rejects.toThrow('expired');
     expect(await t.run((ctx) => ctx.db.query('githubIntents').collect())).toEqual([]);
   });
 
   it('refuses an installation the user can’t access, and saves nothing', async () => {
     const { account, workspaceId } = await setup();
-    await account.action(api.githubApp.startInstall, { workspaceId });
-    const authorize = new URL(await account.action(api.githubApp.beginVerify, { installationId: 7, redirectUri }));
+    await account.action(api.integrations.githubApp.startInstall, { workspaceId });
+    const authorize = new URL(await account.action(api.integrations.githubApp.beginVerify, { installationId: 7, redirectUri }));
     githubFor([3]);
-    await expect(account.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri }))
+    await expect(account.action(api.integrations.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri }))
       .rejects.toThrow('isn’t one your GitHub account can access');
-    expect((await account.query(api.workspaces.snapshot, { workspaceId }))?.integrations.find((row) => row.provider === 'github')?.connected).toBe(false);
+    expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.integrations.find((row) => row.provider === 'github')?.connected).toBe(false);
   });
 
   it('refuses a sign-in started by someone else, or without starting from Reno', async () => {
     const { account, stranger, workspaceId } = await setup();
-    await expect(account.action(api.githubApp.beginVerify, { installationId: 7, redirectUri })).rejects.toThrow('Start from Integrations');
-    await account.action(api.githubApp.startInstall, { workspaceId });
-    const authorize = new URL(await account.action(api.githubApp.beginVerify, { installationId: 7, redirectUri }));
+    await expect(account.action(api.integrations.githubApp.beginVerify, { installationId: 7, redirectUri })).rejects.toThrow('Start from Integrations');
+    await account.action(api.integrations.githubApp.startInstall, { workspaceId });
+    const authorize = new URL(await account.action(api.integrations.githubApp.beginVerify, { installationId: 7, redirectUri }));
     githubFor([7]);
-    await expect(stranger.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri })).rejects.toThrow('expired');
-    await expect(stranger.action(api.githubApp.startInstall, { workspaceId })).rejects.toThrow();
+    await expect(stranger.action(api.integrations.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri })).rejects.toThrow('expired');
+    await expect(stranger.action(api.integrations.githubApp.startInstall, { workspaceId })).rejects.toThrow();
   });
 
   it('refuses a return address that isn’t Reno’s callback page', async () => {
     const { account, workspaceId } = await setup();
-    await account.action(api.githubApp.startInstall, { workspaceId });
-    await expect(account.action(api.githubApp.beginVerify, { installationId: 7, redirectUri: 'https://evil.example/steal' })).rejects.toThrow('Invalid return address');
+    await account.action(api.integrations.githubApp.startInstall, { workspaceId });
+    await expect(account.action(api.integrations.githubApp.beginVerify, { installationId: 7, redirectUri: 'https://evil.example/steal' })).rejects.toThrow('Invalid return address');
   });
 });

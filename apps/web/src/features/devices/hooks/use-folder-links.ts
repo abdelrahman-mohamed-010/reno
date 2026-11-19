@@ -17,9 +17,9 @@ function folderLinkConflict(error: unknown) {
 export function useFolderLinks({ folders, machines, workspaceId, onError, toast }: {
   folders: LinkedFolder[]; machines: Machine[]; workspaceId?: Id<'workspaces'>; onError: (error: unknown) => void; toast: Toast;
 }) {
-  const link = useConvexMutation(api.folders.link);
-  const unlink = useConvexMutation(api.folders.unlink);
-  const move = useConvexMutation(api.folders.move);
+  const link = useConvexMutation(api.capture.folders.link);
+  const unlink = useConvexMutation(api.capture.folders.unlink);
+  const move = useConvexMutation(api.capture.folders.move);
   const active = machines.filter((machine) => !machine.revokedAt);
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState('');

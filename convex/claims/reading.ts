@@ -1,0 +1,161 @@
+// Reading claims: the AI lists the statements in a message the agent sent, and Reno keeps only what the text supports.
+// See docs/claims.md.
+import { v } from 'convex/values';
+import { internalAction, internalMutation, internalQuery, env } from '../_generated/server';
+import { internal } from '../_generated/api';
+import { claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, redact, shareSignature, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
+import { sha256 } from '../model/crypto';
+import { loadSettings } from '../model/settings';
+import { AiError, aiFailure, extractStatements } from './lib/reader';
+import { refreshAction, schedule } from './lib/queue';
+import { claimCheck } from '../validators';
+import { scope } from './lib/queue';
+
+const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
+
+const sessionActions = 50;
+
+export const extractionInput = internalQuery({
+  args: { ...scope, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId || !item.content) return null;
+    const sessionId = item.sessionId;
+    const [session, recent, settings] = await Promise.all([
+      ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
+      ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', sessionId))
+        .order('desc').take(sessionActions),
+      loadSettings(ctx, { userId, workspaceId }),
+    ]);
+    const source = claimSource(item);
+    if (!source || claimMode(settings) === 'skip') return null;
+    if (await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return null;
+    const repo = session && session.workspaceId === workspaceId ? session.repo : undefined;
+    const prs = new Map<string, { repo: string; pr: number }>();
+    const issues = new Set<string>();
+    const sentryIssues = new Set<string>();
+    for (const row of recent) {
+      const rowRepo = row.refs.repo ?? repo;
+      if (row.refs.pr && rowRepo) prs.set(`${rowRepo.toLowerCase()}#${row.refs.pr}`, { repo: rowRepo, pr: row.refs.pr });
+      if (row.app === 'sentry' && row.refs.issue) sentryIssues.add(row.refs.issue);
+      else if (row.refs.issue && /^[A-Z][A-Z0-9]*-\d+$/i.test(row.refs.issue)) issues.add(row.refs.issue.toUpperCase());
+      else if (row.refs.issue && rowRepo && /^#\d+$/.test(row.refs.issue)) issues.add(`${rowRepo}${row.refs.issue}`);
+    }
+    const text = item.content;
+    const subjectRepo = item.refs.repo ?? repo;
+    const subject = item.refs.pr && subjectRepo ? { repo: subjectRepo, pr: item.refs.pr } : undefined;
+    if (subject) prs.set(`${subject.repo.toLowerCase()}#${subject.pr}`, subject);
+    return {
+      text, source: source.source, destination: item.destination, sessionId,
+      context: { text, repo, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues], subject } satisfies ClaimContext,
+      session: { repo, branch: session?.branch },
+    };
+  },
+});
+
+export const reserveAi = internalMutation({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const month = new Date().toISOString().slice(0, 7);
+    const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
+    if ((row?.calls ?? 0) >= monthlyCalls()) return false;
+    if (row) await ctx.db.patch('aiUsage', row._id, { calls: row.calls + 1 });
+    else await ctx.db.insert('aiUsage', { userId, month, calls: 1, inputTokens: 0, outputTokens: 0 });
+    return true;
+  },
+});
+
+export const recordAiUsage = internalMutation({
+  args: { userId: v.string(), inputTokens: v.number(), outputTokens: v.number() },
+  handler: async (ctx, { userId, inputTokens, outputTokens }) => {
+    const month = new Date().toISOString().slice(0, 7);
+    const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
+    if (row) await ctx.db.patch('aiUsage', row._id, { inputTokens: row.inputTokens + inputTokens, outputTokens: row.outputTokens + outputTokens });
+  },
+});
+
+export const clearChecking = internalMutation({
+  args: { ...scope, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (item && item.workspaceId === workspaceId && item.claimNote === claimNotes.checking) await ctx.db.patch('actions', item._id, { claimNote: undefined });
+  },
+});
+
+export const noteAction = internalMutation({
+  args: { ...scope, actionId: v.string(), note: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, actionId, note }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (item && item.workspaceId === workspaceId) await ctx.db.patch('actions', item._id, { claimNote: note });
+  },
+});
+
+export const extract = internalAction({
+  args: { ...scope, actionId: v.string(), attempt: v.number() },
+  handler: async (ctx, args): Promise<void> => {
+    const { userId, workspaceId, actionId, attempt } = args;
+    const input = await ctx.runQuery(internal.claims.reading.extractionInput, { userId, workspaceId, actionId });
+    // Nothing to do (checks turned off meanwhile, or already checked): don't leave it saying “Checking…”.
+    if (!input) { await ctx.runMutation(internal.claims.reading.clearChecking, { userId, workspaceId, actionId }); return; }
+    const note = (text?: string) => ctx.runMutation(internal.claims.reading.noteAction, { userId, workspaceId, actionId, note: text });
+    if (!await ctx.runMutation(internal.claims.reading.reserveAi, { userId })) {
+      await note('Claim checks are paused for this month.');
+      return;
+    }
+    let raw: unknown;
+    try {
+      const result = await extractStatements({
+        source: input.source, destination: input.destination, text: redact(input.text).slice(0, 5000),
+        session: {
+          repo: input.session.repo, branch: input.session.branch, issues: input.context.issues, sentryIssues: input.context.sentryIssues,
+          postedOn: input.context.subject && `${input.context.subject.repo}#${input.context.subject.pr}`,
+          pullRequests: input.context.prs.map(({ repo, pr }) => `${repo}#${pr}`),
+        },
+      });
+      raw = result.statements;
+      await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+    } catch (error) {
+      if (!(error instanceof AiError)) console.error(`Claim extraction failed: ${error instanceof Error ? error.message : String(error)}`);
+      const retryable = !(error instanceof AiError) || error.status === 429 || error.status >= 500;
+      if (retryable && attempt < 2) {
+        await ctx.scheduler.runAfter(60_000 * 2 ** attempt, internal.claims.reading.extract, { ...args, attempt: attempt + 1 });
+        return;
+      }
+      await note(aiFailure(error));
+      return;
+    }
+    const statements = groundStatements(raw, input.context);
+    const shared = await Promise.all(statements.map((statement) => sha256(`${input.sessionId}\n${shareSignature(statement.checks)}`)));
+    await ctx.runMutation(internal.claims.reading.save, {
+      userId, workspaceId, actionId,
+      statements: statements.map((statement, index) => ({ ...statement, shareKey: statement.checks.length ? shared[index] : `${shared[index]}:${index}` })),
+    });
+  },
+});
+
+export const save = internalMutation({
+  args: {
+    ...scope, actionId: v.string(),
+    statements: v.array(v.object({ quote: v.string(), meaning: v.string(), checks: v.array(claimCheck), shareKey: v.string() })),
+  },
+  handler: async (ctx, { userId, workspaceId, actionId, statements }) => {
+    const settings = await loadSettings(ctx, { userId, workspaceId });
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) return;
+    if (await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return;
+    const now = Date.now();
+    for (const [index, statement] of statements.entries()) {
+      const checks = statement.checks.map((check) => ({ ...check, nextAt: firstRunAt(check as ClaimCheck, item.at, now) }));
+      const { state, verified } = combine(checks as ClaimCheck[]);
+      const claimId = await ctx.db.insert('statements', {
+        userId, workspaceId, id: `${item.id}#${index}`, actionId: item.id, sessionId: item.sessionId, at: item.at,
+        quote: statement.quote, meaning: statement.meaning, checks, state, verified, shareKey: statement.shareKey,
+        history: [{ at: now, state }], generation: 0,
+      });
+      const job = await schedule(ctx, claimId, checks, 0);
+      if (job) await ctx.db.patch('statements', claimId, { job });
+      else await ctx.db.patch('statements', claimId, { closedAt: now });
+    }
+    await refreshAction(ctx, item, settings);
+  },
+});

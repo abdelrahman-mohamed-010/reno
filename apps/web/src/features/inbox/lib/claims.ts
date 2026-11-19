@@ -3,7 +3,7 @@ import type { IconName, Tone } from '@reno/ui';
 import type { FunctionReturnType } from 'convex/server';
 import type { api } from '@/lib/convex';
 
-export type ActionClaims = FunctionReturnType<typeof api.claims.forAction>;
+export type ActionClaims = FunctionReturnType<typeof api.claims.review.forAction>;
 
 export const claimTone: Record<ClaimState, Tone> = {
   true: 'ok', partly: 'warn', checking: 'mute', cant_tell: 'mute', false: 'bad', broke_later: 'bad',
