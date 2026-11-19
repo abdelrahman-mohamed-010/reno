@@ -40,15 +40,45 @@ svg {
 .renoMark {
   @apply grid;
   @apply place-items-center;
-  @apply w-[22px];
-  @apply h-[22px];
-  @apply text-panel;
-  @apply bg-ink;
-  @apply rounded-(--radius-card);
+  @apply text-ink;
   @apply flex-none;
 }
-.markDot {
-  @apply fill-(--warn-mark);
+.renoMark .echoClaim {
+  @apply opacity-40;
+}
+.renoMark svg {
+  @apply block;
+}
+/* Exactly centred on the screen: a fixed full-viewport grid, and a block SVG so no line height shifts it. */
+.loadingMark {
+  @apply fixed;
+  @apply inset-0;
+  @apply grid;
+  @apply place-items-center;
+  @apply text-ink;
+}
+.loadingMark svg {
+  @apply block;
+}
+.loadingMark .echoClaim, .loadingMark .echoReal {
+  @apply [animation:echo-rise_1.4s_ease-in-out_infinite];
+}
+/* Bottom up: the lower chevron rises first, the upper one follows. */
+.loadingMark .echoClaim {
+  @apply [animation-delay:0.22s];
+}
+@keyframes echo-rise {
+  0% { opacity: 0.15; transform: translateY(3px); }
+  45% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0.15; transform: translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loadingMark .echoClaim, .loadingMark .echoReal {
+    @apply [animation:none];
+  }
+  .loadingMark .echoClaim {
+    @apply opacity-40;
+  }
 }
 .uiButton, .uiSelect {
   @apply min-h-[30px];

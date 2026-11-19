@@ -41,11 +41,19 @@ export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   }/>;
 }
 
+/** Reno's "Echo" mark: the faded chevron is what the agent said, the solid one what really happened. */
+function Echo({ size }: { size: number }) {
+  return <svg width={size} height={size} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <path className="echoClaim" d="M8 9l8 8 8-8"/>
+    <path className="echoReal" d="M8 15l8 8 8-8"/>
+  </svg>;
+}
+
 export function Mark() {
-  return <span className="renoMark" aria-hidden="true">
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-      <path d="M2.5 11V2.5h5.7M5.1 7.4 7 9.3l4.6-4.6" stroke="currentColor" strokeWidth="1.65"/>
-      <path className="markDot" d="M10.3 10.2h2.3v2.3h-2.3z"/>
-    </svg>
-  </span>;
+  return <span className="renoMark" aria-hidden="true"><Echo size={32}/></span>;
+}
+
+/** The loading state: the mark's chevrons rise one after the other. Still for people who turn motion off. */
+export function LoadingMark({ label }: { label: string }) {
+  return <span className="loadingMark" role="status" aria-label={label}><Echo size={44}/></span>;
 }

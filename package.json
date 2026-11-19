@@ -20,7 +20,8 @@
     "storybook:build": "storybook build",
     "github-app:link": "tsx scripts/github-app-link.ts",
     "github-app:create": "tsx scripts/github-app-create.ts",
-    "deploy:convex": "tsx scripts/deploy.ts"
+    "deploy:convex": "tsx scripts/deploy.ts",
+    "brand:assets": "tsx scripts/brand-assets.ts"
   },
   "dependencies": {
     "@auth/core": "~0.41.1",
