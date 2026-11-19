@@ -4,6 +4,7 @@ import { action, internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import { decrypt, requireUser } from './lib';
 import { sentryOutcome, workspaceId } from './validators';
+import { sentry } from './integrations/sentry';
 import { needsAttention, slackActivityDestination } from '../packages/core/index';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, type SentryConnection, type SentryOutcome } from '../packages/core/sentry';
 
@@ -12,13 +13,7 @@ export class SentryReadError extends Error {
 }
 
 async function read(connection: SentryConnection, token: string, path: string, params?: URLSearchParams) {
-  const host = connection.region === 'de' ? 'de.sentry.io' : 'us.sentry.io';
-  const url = new URL(`https://${host}/api/0/organizations/${encodeURIComponent(connection.organization)}/${path}`);
-  if (params) url.search = params.toString();
-  const response = await fetch(url, {
-    method: 'GET', redirect: 'error', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    signal: AbortSignal.timeout(8000),
-  });
+  const response = await sentry(connection, token, path, params);
   if (!response.ok) throw new SentryReadError(response.status);
   return response;
 }
