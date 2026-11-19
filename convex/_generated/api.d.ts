@@ -50,6 +50,7 @@ import type * as model_workspaces from "../model/workspaces.js";
 import type * as notifications_delivery from "../notifications/delivery.js";
 import type * as notifications_lib_channels from "../notifications/lib/channels.js";
 import type * as notifications_lib_deliver from "../notifications/lib/deliver.js";
+import type * as notifications_lib_links from "../notifications/lib/links.js";
 import type * as system_config from "../system/config.js";
 import type * as system_maintenance from "../system/maintenance.js";
 import type * as validators from "../validators.js";
@@ -105,6 +106,7 @@ declare const fullApi: ApiFromModules<{
   "notifications/delivery": typeof notifications_delivery;
   "notifications/lib/channels": typeof notifications_lib_channels;
   "notifications/lib/deliver": typeof notifications_lib_deliver;
+  "notifications/lib/links": typeof notifications_lib_links;
   "system/config": typeof system_config;
   "system/maintenance": typeof system_maintenance;
   validators: typeof validators;

@@ -6,7 +6,7 @@ import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { encrypt } from '../convex/model/crypto';
-import { defaultSettings, needsAttention } from '../packages/core/index';
+import { defaultSettings, needsAttention, type Action } from '../packages/core/index';
 
 function instance() {
   const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
@@ -436,7 +436,11 @@ describe('Convex collector and workspace capture', () => {
     expect(stored?.encryptedToken).toBeTruthy();
     expect(stored?.encryptedToken).not.toContain(connect.token);
     const sessionId = 'sample-session';
-    await t.run((ctx) => ctx.db.insert('sessions', { userId: user, workspaceId, id: sessionId, startedAt: Date.now(), endedAt: Date.now() }));
+    await t.run(async (ctx) => {
+      await ctx.db.insert('sessions', { userId: user, workspaceId, id: sessionId, startedAt: Date.now(), endedAt: Date.now() });
+      await ctx.db.insert('actions', { userId: user, workspaceId, id: 'sample-action', sessionId, at: Date.now(), app: 'github',
+        type: 'push', title: 'Pushed to GitHub', destination: '', result: 'ok', tool: 'Bash', refs: {} });
+    });
     fetch.mockClear();
     await t.action(internal.notifications.delivery.notify, { userId: user, sessionId });
     expect(fetch).not.toHaveBeenCalled();
@@ -612,6 +616,147 @@ describe('Convex collector and workspace capture', () => {
     expect(writes).toHaveLength(7);
     await account.mutation(api.integrations.connections.disconnect, { provider: 'slack', workspaceId });
     expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
+  });
+
+  it('links Slack activity titles to their source and falls back to the Reno action', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    vi.stubEnv('SITE_URL', 'https://reno.example.com');
+    const { t, user, account } = await setup();
+    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture alerts' });
+    const destination = { kind: 'channel' as const, id: 'C0FIXTURE42' };
+    const encryptedToken = await encrypt('fixture-slack-token');
+    const linearToken = await encrypt('lin_api_fixture');
+    const channel = 'C0RELEASE42';
+    const thread = '1790000000.000001';
+    const timestamp = '1790000000.000002';
+    const writes: { text: string; blocks: unknown[] }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname === '/api/chat.getPermalink') {
+        expect(url.searchParams.get('channel')).toBe(channel);
+        const ts = url.searchParams.get('message_ts');
+        return Response.json(ts === timestamp ? {
+          ok: true, permalink: `https://fixture.slack.com/archives/${channel}/p1790000000000002?thread_ts=${thread}&cid=${channel}`,
+        } : { ok: false, error: 'no_permission' });
+      }
+      if (url.hostname === 'api.linear.app') {
+        expect(JSON.parse(String(init?.body)).variables).toEqual({ id: 'WEB-42' });
+        return Response.json({ data: { issue: { id: 'fixture-issue-id', identifier: 'WEB-42', url: 'https://linear.app/example/issue/WEB-42/task' } } });
+      }
+      if (url.pathname === '/api/chat.postMessage') {
+        writes.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }
+      throw new Error(`Unexpected fixture request ${url}`);
+    }));
+    await t.run(async (ctx) => {
+      await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'slack', encryptedToken });
+      await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'linear', encryptedToken: linearToken });
+      await ctx.db.insert('workspace', { userId: user, workspaceId, settings: {
+        ...defaultSettings, activityNotifications: 'all', slackChannel: { id: destination.id, name: 'fixture-alerts', private: true },
+      } });
+    });
+    const cases: { action: Pick<Action, 'app' | 'type' | 'refs' | 'title'>; url?: string }[] = [
+      {
+        action: { app: 'github', type: 'pr_open', title: 'Opened PR #42', refs: { repo: 'example/target', pr: 42 } },
+        url: 'https://github.com/example/target/pull/42',
+      },
+      {
+        action: { app: 'github', type: 'comment', title: 'Commented on PR #42', refs: {
+          repo: 'example/target', pr: 42, url: 'https://github.com/example/target/pull/42?ignored=1#issuecomment-210',
+        } },
+        url: 'https://github.com/example/target/pull/42#issuecomment-210',
+      },
+      {
+        action: { app: 'github', type: 'comment', title: 'Commented on PR #42', refs: {
+          repo: 'example/target', pr: 42, url: 'https://github.com/example/target/pull/43#issuecomment-210',
+        } },
+        url: 'https://github.com/example/target/pull/42',
+      },
+      {
+        action: { app: 'linear', type: 'comment', title: 'Commented on WEB-42', refs: { issue: 'WEB-42' } },
+        url: 'https://linear.app/example/issue/WEB-42/task',
+      },
+      {
+        action: { app: 'linear', type: 'comment', title: 'Commented on WEB-42', refs: {
+          issue: 'WEB-42', url: 'https://linear.app/example/issue/WEB-42/task#comment-example42',
+        } },
+        url: 'https://linear.app/example/issue/WEB-42/task#comment-example42',
+      },
+      {
+        action: { app: 'slack', type: 'message', title: 'Sent a Slack message', refs: { channel, messageId: timestamp } },
+        url: `https://fixture.slack.com/archives/${channel}/p1790000000000002?thread_ts=${thread}&cid=${channel}`,
+      },
+      {
+        action: { app: 'slack', type: 'message', title: 'Sent a Slack message', refs: {
+          channel, messageId: timestamp, url: `https://fixture.slack.com/archives/${channel}/p1790000000000002?unexpected=secret`, threadId: thread,
+        } },
+        url: `https://fixture.slack.com/archives/${channel}/p1790000000000002?thread_ts=${thread}&cid=${channel}`,
+      },
+      {
+        action: { app: 'slack', type: 'message', title: 'Sent a Slack message <!here>', refs: {
+          channel, messageId: thread, url: `https://slack.com.example.com/archives/${channel}/p1790000000000001`,
+        } },
+      },
+    ];
+    for (const [index, { action, url }] of cases.entries()) {
+      const id = `action-${index}`;
+      await t.run((ctx) => ctx.db.insert('actions', {
+        userId: user, workspaceId, id, sessionId: 'fixture-session', at: Date.now(), result: 'ok', destination: '', tool: 'fixture', ...action,
+      }));
+      await t.action(internal.notifications.delivery.deliverNotification, {
+        notification: { kind: 'activity', id, userId: user, workspaceId, destination },
+      });
+      const reno = `https://reno.example.com/actions/${id}?workspace=${workspaceId}`;
+      expect(writes.at(-1)).toMatchObject({
+        text: `Fixture alerts · ${action.title}`,
+        blocks: [
+          { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [
+            { type: 'text', text: 'Fixture alerts · ' }, { type: 'link', text: action.title, url: url ?? reno },
+          ] }] },
+          { type: 'actions', elements: [{ type: 'button', url: reno }] },
+        ],
+      });
+    }
+    expect(writes).toHaveLength(cases.length);
+  });
+
+  it('summarizes ended sessions only when a recorded action succeeded', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const fetch = vi.fn(async () => Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetch);
+    const { t, user, account, machineId } = await setup();
+    const encryptedToken = await encrypt('fixture-slack-token');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('integrations', { userId: user, provider: 'slack', encryptedToken });
+      await ctx.db.insert('workspace', { userId: user, settings: {
+        ...defaultSettings, summaries: true, slackChannel: { id: 'C0FIXTURE42', name: 'fixture-alerts', private: true },
+      } });
+    });
+    const folder = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/summary' });
+    const route = await confirmRoute(t, 'test-hash', folder);
+    const captureTime = (await t.run((ctx) => ctx.db.get('folderLinks', folder)))!.createdAt + 1;
+    const capture = (sessionId: string, kind: 'start' | 'tool' | 'end', result?: 'ok' | 'error') =>
+      expect(t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+        id: `${sessionId}-${kind}`, sessionId, kind, at: Math.max(captureTime, Date.now()), refs: {},
+        ...(kind === 'tool' && { tool: 'Bash', command: 'git push', result }),
+      } })).resolves.toBe('accepted');
+    await capture('empty', 'start');
+    await capture('empty', 'end');
+    await capture('failed', 'tool', 'error');
+    await capture('failed', 'end');
+    await capture('open', 'start');
+    await capture('open', 'tool', 'ok');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch).not.toHaveBeenCalled();
+
+    await capture('open', 'end');
+    await capture('open', 'end');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://slack.com/api/chat.postMessage', expect.objectContaining({
+      body: expect.stringContaining('1 action reached shared tools (github: 1).'),
+    }));
   });
 
   it('applies capture rules at ingestion and keeps Slack settings and other workspaces separate', async () => {
