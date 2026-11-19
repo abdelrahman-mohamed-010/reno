@@ -1,6 +1,6 @@
 ---
 name: reno
-description: Context for working on Reno, the open-source app that records what AI coding agents (Claude Code, Cursor) do in a person's name, checks what they told people, and offers Undo. Load before any Reno feature, fix, design or planning work, such as checks, workflows, integrations, claims or the inbox, so the work fits the product, its principles and its codebase.
+description: Context for working on Reno, the open-source app that records what AI coding agents (Claude Code, Cursor) do in a person's name, checks what they told people, and offers Undo. Load before any Reno feature, fix, design or planning work, such as workflows, integrations, claims or the inbox, so the work fits the product, its principles and its codebase.
 ---
 
 # Working on Reno
@@ -67,14 +67,14 @@ Claude Code / Cursor ─hooks─▶ collector (packages/cli, on the person's mac
   integration, a notification channel, a claim check or a feature.
 - [`docs/claims.md`](../../../docs/claims.md) and [`docs/claims-v1.md`](../../../docs/claims-v1.md): how claims are
   read, grounded and checked.
-- [`docs/workflows-plan.md`](../../../docs/workflows-plan.md): the plan for **Checks** and **workflows**, the order of
-  work and the starter templates.
+- [`docs/workflows-plan.md`](../../../docs/workflows-plan.md): the plan for **workflows and templates**, why there is no
+  separate Checks feature, and the starter templates.
 - [`docs/github-app.md`](../../../docs/github-app.md): least-privilege GitHub access.
 - [`docs/self-hosting.md`](../../../docs/self-hosting.md) and [`docs/using-reno.md`](../../../docs/using-reno.md):
   deploying, and how people use the app.
 - [`DECISIONS.md`](../../../DECISIONS.md): data, credential and API decisions.
 - The reference design is an HTML prototype (`agent-review-final.html`, outside the repo). It shows the intended
-  inbox, Checks page and workflow canvas.
+  inbox and the workflow canvas. Its Checks page is covered by workflows (see below).
 
 ## Key concepts
 
@@ -87,10 +87,9 @@ Claude Code / Cursor ─hooks─▶ collector (packages/cli, on the person's mac
   supports (`groundStatements`), then runs deterministic checks (`pr.merged`, `pr.ci_passed`, `issue.done`,
   `sentry.quiet`, …). States: checking, true, partly, false, broke_later, cant_tell. A failure is confirmed by a second
   run before it counts.
-- **Checks (planned):** the visible list of rules that decide what gets flagged. Most exist today, hidden in code and
-  settings. See the plan before building.
-- **Workflows (planned):** what happens after something is flagged ("when a claim is false, DM me"). They come after
-  Checks; see the plan.
+- **Workflows (next):** what Reno does when something happens ("when a claim is false, DM me"). There is **no separate
+  Checks feature**: a custom check is a workflow that ends with "mark Needs attention". Capture rules, the built-in
+  rules and the claim engine stay as they are. See the plan before building.
 - **Workspace:** activity, settings and integrations are scoped to one. Devices link local folders to a workspace.
 - **Integrations:** GitHub, Linear, Slack, Sentry and Vercel, each with a client in `convex/integrations/providers/`
   and an entry in `registry.ts`. Connected with personal tokens today; the GitHub App path is built and shown only
@@ -147,7 +146,7 @@ RENO_TEST_CHANNEL=msedge pnpm test:e2e   # end-to-end in Edge, reusing the dev s
 ## Status and what's next
 
 - Live in the owner's local setup. A hosted release needs a Vercel project and a production Convex deployment.
-- Next, in order: more integrations, then **Checks**, then **workflows and templates**
-  (see [`docs/workflows-plan.md`](../../../docs/workflows-plan.md)).
+- Next: **workflows and templates** with today's integrations (see [`docs/workflows-plan.md`](../../../docs/workflows-plan.md)).
+  More integrations come after.
 - Known gaps worth doing: an accuracy eval set for claims (real, labeled examples), a rate limit on the collector's
   ingest endpoint, and retention throughput for large accounts.
