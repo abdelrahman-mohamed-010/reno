@@ -12,42 +12,28 @@ import { commentOperation, providerNames, redact, slackUserId, type CommentSourc
   type SlackChannel, type SlackChannelPage, type SlackDestination, type SlackDirectoryPage, type SlackMember } from '../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewComment } from '../packages/core/comments';
 import { sentryOrganization } from '../packages/core/sentry';
+import { readRetry } from './integrations/http';
+import { github as githubApi } from './integrations/github';
+import { linear as linearApi } from './integrations/linear';
+import { slackForm, slackGet, slackJson } from './integrations/slack';
+import { vercel as vercelApi } from './integrations/vercel';
 
 class SourceError extends Error {
   constructor(readonly status: number, readonly retryAfter: string | null) { super('Provider request failed'); }
 }
 
-async function json(url: string, token: string, init?: RequestInit, rawToken = false): Promise<unknown> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const response = await fetch(url, {
-        ...init, redirect: 'error',
-        headers: { Authorization: rawToken ? token : `Bearer ${token}`, Accept: 'application/json', ...init?.headers },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) throw new SourceError(response.status, response.headers.get('Retry-After'));
-      return await response.json();
-    } catch (error) {
-      if ((error instanceof SourceError && error.status < 500) || attempt === 2) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
-    }
-  }
-  throw new Error('Provider request failed');
+/** The JSON body of a successful read. Any other status throws, with Slack's Retry-After when it sends one. */
+async function json(request: Promise<Response>): Promise<unknown> {
+  const response = await request;
+  if (!response.ok) throw new SourceError(response.status, response.headers.get('Retry-After'));
+  return response.json();
 }
 
-const github = (path: string, token: string) => json(`https://api.github.com/${path}`, token);
-const slack = (method: string, token: string, fields: Record<string, string> = {}) =>
-  json(`https://slack.com/api/${method}`, token, {
-    method: 'POST', body: new URLSearchParams(fields),
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  });
-const slackRead = (method: string, token: string, fields: Record<string, string>) =>
-  json(`https://slack.com/api/${method}?${new URLSearchParams(fields)}`, token);
-const linear = (query: string, token: string, variables: Record<string, string> = {}) =>
-  json('https://api.linear.app/graphql', token, {
-    method: 'POST', body: JSON.stringify({ query, variables }), headers: { 'Content-Type': 'application/json' },
-  }, token.startsWith('lin_api_'));
-const vercel = (path: string, token: string) => json(`https://api.vercel.com/${path}`, token);
+const github = (path: string, token: string) => json(githubApi(path, { token, retry: readRetry }));
+const slack = (method: string, token: string, fields: Record<string, string> = {}) => json(slackForm(method, token, fields, readRetry));
+const slackRead = (method: string, token: string, fields: Record<string, string>) => json(slackGet(method, token, fields, readRetry));
+const linear = (query: string, token: string, variables: Record<string, string> = {}) => json(linearApi(token, query, variables, readRetry));
+const vercel = (path: string, token: string) => json(vercelApi(path, token, readRetry));
 
 // Scopes that let a token change repositories. Reno reads, and writes only for Undo and corrections.
 const writeScopes = /^(?:repo|public_repo|workflow|delete_repo|write:.+|admin:.+)$/;
@@ -55,9 +41,7 @@ const writeScopes = /^(?:repo|public_repo|workflow|delete_repo|write:.+|admin:.+
 /** A plain warning when a personal token can do more than Reno needs. Classic and OAuth tokens report their scopes. */
 export async function githubTokenWarning(token: string) {
   try {
-    const response = await fetch('https://api.github.com/user', {
-      redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    });
+    const response = await githubApi('user', { token });
     const header = response.headers.get('x-oauth-scopes');
     if (header === null) return 'Reno can’t see this token’s permissions. Make sure it is read-only, or install the GitHub App instead.';
     const scopes = header.split(',').map((scope) => scope.trim()).filter(Boolean);
@@ -448,11 +432,8 @@ export async function sendSlack(token: string, destination: SlackDestination, te
   const blocks: unknown[] = [{ type: 'section', text: { type: 'plain_text', text: text.slice(0, 2800) } }];
   if (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open in Reno' }, url }] });
   // A timed-out write may still have reached Slack, so don't retry the send.
-  const response = await fetch('https://slack.com/api/chat.postMessage', {
-    method: 'POST', redirect: 'error', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channel, text, blocks, mrkdwn: false, unfurl_links: false, unfurl_media: false, ...(thread && { thread_ts: thread.ts }) }),
-    signal: AbortSignal.timeout(8000),
-  });
+  const response = await slackJson('chat.postMessage', token,
+    { channel, text, blocks, mrkdwn: false, unfurl_links: false, unfurl_media: false, ...(thread && { thread_ts: thread.ts }) });
   if (response.status === 429) throw new SlackRateLimit(response.headers.get('Retry-After'));
   if (!response.ok) throw new SourceError(response.status, null);
   const sent = z.object({ ok: z.literal(true), ts: z.string().optional() }).parse(await response.json());

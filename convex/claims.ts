@@ -12,6 +12,9 @@ import { claimCheck, workspaceId } from './validators';
 import { AiError, aiConfigured, aiFailure, extractStatements } from './ai';
 import { runCheck, type Connections } from './checks';
 import { githubAccess } from './githubApp';
+import { github as githubApi, repoPath } from './integrations/github';
+import { linear as linearApi } from './integrations/linear';
+import { slackJson } from './integrations/slack';
 
 const scope = { userId: v.string(), workspaceId };
 const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
@@ -353,12 +356,9 @@ export const markCorrection = internalMutation({
   },
 });
 
-async function post(url: string, token: string, body: unknown, raw = false) {
-  const response = await fetch(url, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
-    headers: { Authorization: raw ? token : `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
-  });
+/** A posted correction's reply: its status, and the JSON body when it succeeded. Never retried: it may have posted. */
+async function sent(request: Promise<Response>) {
+  const response = await request;
   return { status: response.status, body: response.ok ? await response.json() as Record<string, unknown> : null };
 }
 
@@ -380,29 +380,26 @@ export const postCorrection = action({
       if (item.app === 'slack') {
         const thread = item.refs.threadId ?? item.refs.messageId;
         if (!item.refs.channel || !thread) throw new ConvexError('Reno doesn’t know which Slack message to reply to. Copy the correction instead.');
-        const sent = await post('https://slack.com/api/chat.postMessage', token, { channel: item.refs.channel, thread_ts: thread, text, unfurl_links: false });
-        if (!sent.body?.ok) {
-          throw new ConvexError(sent.body?.error === 'not_in_channel' || sent.body?.error === 'channel_not_found'
+        const reply = await sent(slackJson('chat.postMessage', token, { channel: item.refs.channel, thread_ts: thread, text, unfurl_links: false }));
+        if (!reply.body?.ok) {
+          throw new ConvexError(reply.body?.error === 'not_in_channel' || reply.body?.error === 'channel_not_found'
             ? 'Add the Reno app to that channel to post the correction.' : 'Slack didn’t accept the correction. Copy it instead.');
         }
       } else if (item.app === 'github') {
         const number = item.refs.pr ?? Number(item.refs.issue?.replace('#', ''));
         if (!item.refs.repo || !Number.isSafeInteger(number) || number <= 0) throw new ConvexError('Reno doesn’t know which pull request to comment on. Copy the correction instead.');
-        const repo = item.refs.repo.split('/').map(encodeURIComponent).join('/');
-        const sent = await post(`https://api.github.com/repos/${repo}/issues/${number}/comments`, token, { body: text });
-        if (sent.status !== 201) throw new ConvexError('The GitHub connection can’t comment there. It needs permission to write issues and pull requests.');
-        url = typeof sent.body?.html_url === 'string' ? sent.body.html_url : undefined;
+        const reply = await sent(githubApi(`repos/${repoPath(item.refs.repo)}/issues/${number}/comments`, { token, json: { body: text } }));
+        if (reply.status !== 201) throw new ConvexError('The GitHub connection can’t comment there. It needs permission to write issues and pull requests.');
+        url = typeof reply.body?.html_url === 'string' ? reply.body.html_url : undefined;
       } else if (item.app === 'linear') {
-        const raw = token.startsWith('lin_api_');
         if (!item.refs.issue) throw new ConvexError('Reno doesn’t know which Linear issue to comment on. Copy the correction instead.');
-        const found = await post('https://api.linear.app/graphql', token, { query: 'query RenoIssueId($id: String!) { issue(id: $id) { id } }', variables: { id: item.refs.issue } }, raw);
+        const found = await sent(linearApi(token, 'query RenoIssueId($id: String!) { issue(id: $id) { id } }', { id: item.refs.issue }));
         const issueId = (found.body?.data as { issue?: { id?: string } } | undefined)?.issue?.id;
         if (!issueId) throw new ConvexError('The Linear connection can’t find that issue.');
-        const sent = await post('https://api.linear.app/graphql', token, {
-          query: 'mutation RenoCorrection($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success comment { url } } }',
-          variables: { issueId, body: text },
-        }, raw);
-        const created = (sent.body?.data as { commentCreate?: { success?: boolean; comment?: { url?: string } } } | undefined)?.commentCreate;
+        const reply = await sent(linearApi(token,
+          'mutation RenoCorrection($issueId: String!, $body: String!) { commentCreate(input: { issueId: $issueId, body: $body }) { success comment { url } } }',
+          { issueId, body: text }));
+        const created = (reply.body?.data as { commentCreate?: { success?: boolean; comment?: { url?: string } } } | undefined)?.commentCreate;
         if (!created?.success) throw new ConvexError('Linear didn’t accept the comment. The connection may not be allowed to comment.');
         url = created.comment?.url;
       } else {

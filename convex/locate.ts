@@ -10,6 +10,7 @@ import { commentOperation, defaultSettings, linearReviewLocation, redact } from 
 import { githubCommentLocation, linearCommentId } from '../packages/core/comments';
 import { githubAccess } from './githubApp';
 import { workspaceId } from './validators';
+import { github as githubApi, repoPath } from './integrations/github';
 import { queueClaims } from './claims';
 
 const window = 3 * 60_000;
@@ -20,10 +21,7 @@ const comment = z.object({
 export type Located = { url: string; commentId: string; body?: string; author: string };
 
 async function github(path: string, token: string) {
-  const response = await fetch(`https://api.github.com/${path}`, {
-    redirect: 'error', signal: AbortSignal.timeout(8000),
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
-  });
+  const response = await githubApi(path, { token });
   if (response.status === 401 || response.status === 403 || response.status === 404) throw new ConvexError('The connected GitHub account can’t see this pull request.');
   if (!response.ok) throw new ConvexError('GitHub didn’t respond. Try again.');
   return response.json() as Promise<unknown>;
@@ -51,7 +49,7 @@ export const followUp = (item: Parameters<typeof locatable>[0] & { content?: str
 /** The text of a GitHub comment Reno has the exact link for, as GitHub shows it now. */
 export async function fetchGithubCommentText(token: string, location: NonNullable<ReturnType<typeof needsText>>): Promise<Located | 'none'> {
   const route = location.kind === 'review' ? 'pulls' : 'issues';
-  const repo = location.repo.split('/').map(encodeURIComponent).join('/');
+  const repo = repoPath(location.repo);
   const row = comment.parse(await github(`repos/${repo}/${route}/comments/${location.id}`, token));
   const found = githubCommentLocation(row.html_url);
   // The answer must be the same comment in the same place, or nothing is stored.
@@ -66,7 +64,7 @@ export async function findGithubComment(token: string, item: { at: number; conte
   const me = z.object({ login: z.string() }).parse(await github('user', token)).login.toLowerCase();
   const since = new Date(item.at - window).toISOString();
   const rows = z.array(comment).parse(await github(
-    `repos/${target.repo.split('/').map(encodeURIComponent).join('/')}/issues/${target.number}/comments?since=${encodeURIComponent(since)}&per_page=100`, token));
+    `repos/${repoPath(target.repo)}/issues/${target.number}/comments?since=${encodeURIComponent(since)}&per_page=100`, token));
   const captured = item.content?.trim();
   const matches = rows.filter((row) => {
     if (row.user?.login.toLowerCase() !== me) return false;
@@ -146,7 +144,7 @@ export async function findReviewPullRequest(token: (repo: string) => Promise<str
     const repo = /\/repos\/([\w.-]+\/[\w.-]+)$/.exec(hit.repository_url)?.[1];
     if (!repo || !hit.pull_request) continue;
     const comments = z.array(issueComment).parse(await github(
-      `repos/${repo.split('/').map(encodeURIComponent).join('/')}/issues/${hit.number}/comments?per_page=100`, await token(repo)));
+      `repos/${repoPath(repo)}/issues/${hit.number}/comments?per_page=100`, await token(repo)));
     // Linear's own link-back comment, posted by its bot, with this exact review link.
     if (comments.some((row) => row.user?.type === 'Bot' && (row.body ?? '').includes(review.url))) proven.push({ repo, pr: hit.number });
   }

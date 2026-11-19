@@ -3,6 +3,9 @@ import type { CheckResult, ClaimCheck, Evidence, SentryConnection } from '../pac
 import { filePath } from '../packages/core/claims';
 import { ConvexError } from 'convex/values';
 import { checkIssue, SentryReadError } from './sentry';
+import { checkRetry } from './integrations/http';
+import { github as githubApi, repoPath } from './integrations/github';
+import { linear as linearApi } from './integrations/linear';
 
 export type Connections = {
   /** A read-only token for one repository: a narrowed GitHub App token, or the personal token. */
@@ -16,28 +19,20 @@ export type Connections = {
 type Reply = { status: number; body: unknown };
 class ProviderError extends Error {}
 
-async function call(url: string, token: string, init?: RequestInit, raw = false): Promise<Reply> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await fetch(url, {
-        ...init, redirect: 'error', signal: AbortSignal.timeout(8000),
-        headers: { Authorization: raw ? token : `Bearer ${token}`, Accept: 'application/json', ...init?.headers },
-      });
-      if (response.status >= 500 || response.status === 429) throw new ProviderError(String(response.status));
-      return { status: response.status, body: response.ok ? await response.json() : null };
-    } catch (error) {
-      lastError = error;
-      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-  }
-  throw lastError instanceof ProviderError ? lastError : new ProviderError('network');
+/** A check's view of a reply: its status, and the JSON body when it succeeded. Failures worth retrying later throw. */
+async function reply(request: Promise<Response>): Promise<Reply> {
+  let response: Response;
+  try { response = await request; } catch { throw new ProviderError('network'); }
+  if (checkRetry.retryStatus(response.status)) throw new ProviderError(String(response.status));
+  return { status: response.status, body: response.ok ? await response.json() : null };
 }
+const github = (path: string, token: string) => reply(githubApi(path, { token, retry: checkRetry }));
+const linear = (token: string, query: string, variables: Record<string, string>) => reply(linearApi(token, query, variables, checkRetry));
+const linkedIssue = (token: string, repo: string, number: string) => github(`repos/${repoPath(repo)}/issues/${number}`, token);
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const list = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.map(record) : [];
 const text = (value: unknown) => typeof value === 'string' ? value : undefined;
-const repoPath = (repo: string) => repo.split('/').map(encodeURIComponent).join('/');
 
 const unavailable = (reason: NonNullable<CheckResult['unavailable']>, note: string): CheckResult => ({ state: 'unavailable', unavailable: reason, note, evidence: [] });
 
@@ -60,10 +55,6 @@ function evidence(label: string, value: string, url?: string): Evidence {
 // GitHub
 
 type Pull = Record<string, unknown> & { html_url?: string; state?: string; merged?: boolean };
-
-async function github(path: string, token: string) {
-  return call(`https://api.github.com/${path}`, token, { headers: { 'X-GitHub-Api-Version': '2022-11-28' } });
-}
 
 /** Loads a pull request, telling "doesn't exist" apart from "can't see it". */
 async function pull(token: string, repo: string, pr: number): Promise<{ pull: Pull } | { result: CheckResult }> {
@@ -284,19 +275,13 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
 // ---------------------------------------------------------------------------------------------
 // Linear and GitHub issues
 
-async function linear(token: string, query: string, variables: Record<string, string>) {
-  return call('https://api.linear.app/graphql', token, {
-    method: 'POST', body: JSON.stringify({ query, variables }), headers: { 'Content-Type': 'application/json' },
-  }, token.startsWith('lin_api_'));
-}
-
 async function issueDone(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
   const issue = check.args.issue ?? '';
   const github = /^([\w.-]+\/[\w.-]+)#(\d+)$/i.exec(issue);
   if (github) {
     const access = await githubToken(connections, github[1]);
     if (typeof access !== 'string') return access;
-    const reply = await call(`https://api.github.com/repos/${repoPath(github[1])}/issues/${github[2]}`, access);
+    const reply = await linkedIssue(access, github[1], github[2]);
     if (reply.status !== 200) return reply.status === 401 || reply.status === 403 || reply.status === 404
       ? unavailable('no_access', `The connected GitHub account can’t see ${issue}.`) : providerDown('GitHub');
     const body = record(reply.body);

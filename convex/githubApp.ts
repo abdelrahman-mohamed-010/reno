@@ -6,6 +6,7 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { decrypt, encrypt, randomToken, requireUser, sha256 } from './lib';
 import { workspaceId } from './validators';
+import { github as githubApi, githubTokenExchange, repoPath } from './integrations/github';
 
 /** Marker stored as the integration's "token" when the workspace uses the GitHub App instead of a personal token. */
 export const appMarker = 'reno:github-app';
@@ -62,13 +63,9 @@ export async function appJwt(settings = githubAppSettings(), now = Date.now()) {
   return `${unsigned}.${base64url(signature)}`;
 }
 
-async function call(path: string, auth: string, init?: RequestInit) {
-  return fetch(`https://api.github.com/${path}`, {
-    ...init, redirect: 'error', signal: AbortSignal.timeout(8000),
-    headers: { Authorization: `Bearer ${auth}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
-  });
-}
+/** GitHub's API as the app (a JWT) or as a user, with GitHub's own media type. */
+const call = (path: string, auth: string, options: { method?: string; json?: unknown } = {}) =>
+  githubApi(path, { token: auth, headers: { Accept: 'application/vnd.github+json' }, ...options });
 
 const installation = z.object({
   id: z.number(), repository_selection: z.enum(['all', 'selected']),
@@ -86,7 +83,6 @@ export async function readInstallation(id: number): Promise<Installation | undef
   return toInstallation(installation.parse(await response.json()));
 }
 
-const repoPath = (repo: string) => repo.split('/').map(encodeURIComponent).join('/');
 
 /**
  * A short-lived token for one repository, narrowed to what the caller needs. Only works for repositories
@@ -102,7 +98,7 @@ export async function installationToken(installations: Installation[], repo: str
   // The installation must be this workspace's: another org installing the app doesn't grant this workspace access.
   if (!installations.some((row) => row.id === id)) throw new ConvexError(`${repo} belongs to a GitHub installation this workspace hasn’t connected.`);
   const response = await call(`app/installations/${id}/access_tokens`, jwt, {
-    method: 'POST', body: JSON.stringify({ repositories: [repo.split('/')[1]], permissions: permissions[level] }),
+    method: 'POST', json: { repositories: [repo.split('/')[1]], permissions: permissions[level] },
   });
   if (response.status === 422 || response.status === 403) {
     throw new ConvexError(level === 'write'
@@ -219,12 +215,8 @@ export const finishVerify = action({
     if (!settings) throw new ConvexError('The GitHub App isn’t set up on this Reno server.');
     const intent = await ctx.runQuery(internal.githubApp.intentByState, { userId, stateHash: await sha256(state), now: Date.now() });
     if (!intent) throw new ConvexError('This GitHub sign-in expired or didn’t start here. Start again from Integrations.');
-    const exchange = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ client_id: settings.clientId, client_secret: settings.clientSecret, code, redirect_uri: redirectUri,
-        code_verifier: await decrypt(intent.verifier) }),
-    });
+    const exchange = await githubTokenExchange({ client_id: settings.clientId, client_secret: settings.clientSecret, code, redirect_uri: redirectUri,
+      code_verifier: await decrypt(intent.verifier) });
     const tokenReply = z.object({ access_token: z.string().optional(), error: z.string().optional() }).safeParse(await exchange.json().catch(() => null));
     const userToken = tokenReply.success ? tokenReply.data.access_token : undefined;
     if (!userToken) throw new ConvexError('GitHub didn’t confirm the sign-in. Start again from Integrations.');
