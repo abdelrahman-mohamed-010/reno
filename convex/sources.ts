@@ -10,7 +10,7 @@ import { findGithubComment, locatable } from './locate';
 import { githubAccess, readInstallation } from './githubApp';
 import { commentOperation, providerNames, redact, slackUserId, type CommentSource, type Provider, type SentryConnection,
   type SlackChannel, type SlackChannelPage, type SlackDestination, type SlackDirectoryPage, type SlackMember } from '../packages/core/index';
-import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../packages/core/comments';
+import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewComment } from '../packages/core/comments';
 import { sentryOrganization } from '../packages/core/sentry';
 
 class SourceError extends Error {
@@ -121,6 +121,7 @@ export const loadComment = action({
     const operation = item && commentOperation(item);
     if (!item || item.result !== 'ok' || operation !== 'post' && operation !== 'edit' ||
         item.app !== 'github' && item.app !== 'linear') throw new ConvexError('A posted comment is required.');
+    if (linearReviewComment(item)) throw new ConvexError('Linear doesn’t let apps read review comments. The captured text is what was posted.');
 
     const githubTarget = item.app === 'github' ? githubCommentLocation(item.refs.url) : undefined;
     const linearTarget = item.app === 'linear' ? linearCommentLocation(item.refs.url) : undefined;

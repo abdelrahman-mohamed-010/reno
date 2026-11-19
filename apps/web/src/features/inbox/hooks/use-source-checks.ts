@@ -1,6 +1,6 @@
 import { useAction } from 'convex/react';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
-import { commentLocation, commentOperation, sentryIssueId, sentryIssueLocation, slackId, type Action, type Integration } from '@reno/core';
+import { commentLocation, commentOperation, linearReviewComment, sentryIssueId, sentryIssueLocation, slackId, type Action, type Integration } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { activityTime, dateOf, timeOf } from '@/lib/format';
@@ -32,7 +32,9 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
   // Without a captured link, Reno can still find a GitHub comment by author, time and pull request.
   const findable = item.app === 'github' && item.result === 'ok' && operation === 'post' && !location.id && Boolean(item.refs.repo)
     && Boolean(item.refs.pr ?? /^#\d+$/.test(item.refs.issue ?? ''));
-  const canLoad = item.result === 'ok' && (operation === 'post' || operation === 'edit')
+  // Linear's API can't read review comments, so those are never loaded; the captured text is what was posted.
+  const review = linearReviewComment(item);
+  const canLoad = !review && item.result === 'ok' && (operation === 'post' || operation === 'edit')
     && (Boolean(location.id) || findable) && (!captured || !location.direct);
   const { data: source, isFetching: loading, error, refetch } = useQuery({
     queryKey: ['comment-source', workspaceId, item.id],
@@ -52,8 +54,10 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
   return {
     app, author, loading, heading, body, placeholder, canLoad,
     retry: () => { void refetch(); },
-    error: error && readableError(error, `Reno couldn’t load this comment from ${app}.`),
-    sourceUrl: !location.direct ? source?.url : undefined,
+    // With the text already captured, loading only looks for its link. A failure there changes nothing on screen.
+    error: error && !captured ? readableError(error, `Reno couldn’t load this comment from ${app}.`) : undefined,
+    sourceUrl: review ? item.refs.review : !location.direct ? source?.url : undefined,
+    sourceLabel: review ? 'Open review in Linear' : `Open comment in ${app}`,
     destination: source?.destination || item.destination || app,
     time: captured !== undefined ? activityTime(item.at) : undefined,
     connectHref: workspaceHref(settingsRoutes.integrations, workspaceId),
