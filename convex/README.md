@@ -13,7 +13,7 @@ file's path is its API path: `inbox/items.ts` → `api.inbox.items.list`.
 | Domain | Functions | Does |
 | --- | --- | --- |
 | `capture/` | `ingest`, `folders`, `devices` | Takes in what the collector sends: pairing devices, linked folders, actions and sessions. |
-| `inbox/` | `items`, `sessions`, `comments`, `undo` | What the app lists and opens, loading comment text, and reversing what the agent did. |
+| `inbox/` | `items`, `sessions`, `comments`, `commentEdits`, `undo` | What the app lists and opens, loading and editing comment text, and reversing what the agent did. |
 | `claims/` | `reading`, `checking`, `review` | Reads what an agent told people (AI), checks it against providers, and shows results and corrections. |
 | `integrations/` | `connections`, `githubApp`, `slackDirectory`, `sentry` | Connecting providers, the GitHub App install, Slack pickers, Sentry checks. Clients live in `providers/`. |
 | `notifications/` | `delivery` | Sends alerts and summaries, once each, outside quiet hours, through a channel (`lib/channels.ts`). |
