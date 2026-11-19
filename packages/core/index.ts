@@ -3,7 +3,7 @@ import { shellWrite } from './shell';
 import type { FolderStatus } from './folders';
 import type { CaptureMode, CaptureRules } from './capture-rules';
 import type { ClaimState } from './claims';
-import { commentOperation, linearReviewComment } from './comments';
+import { commentOperation, linearReviewComment, linearReviewSubmission, linearReviewTitle } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
 export type { Capture, Refs } from './capture-schema';
@@ -119,12 +119,12 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   function comment(app: ActionData['app'], type: string) {
     const operation = commentOperation({ app, type });
     if (!operation) return;
-    if (event.result === 'error') return make(app, type, `Tried to ${operation} a comment`);
+    if (event.result === 'error') return make(app, type, linearReviewSubmission({ app, type }) ? 'Tried to submit a Linear code review' : `Tried to ${operation} a comment`);
     if (operation === 'draft') return make(app, type, 'Drafted a review comment');
     if (operation === 'edit') return make(app, type, 'Edited a comment');
     if (operation === 'delete') return make(app, type, 'Deleted a comment');
     if (linearReviewComment({ app, type, refs: event.refs })) {
-      return make(app, type, event.refs.pr ? `Commented on PR #${event.refs.pr} in Linear` : 'Commented on a Linear review');
+      return make(app, type, linearReviewTitle({ app, type }, event.refs.pr));
     }
     return make(app, type, app === 'github' && (event.refs.pr || /^gh pr comment\b/i.test(event.command ?? '') || type.includes('pull_request'))
       ? 'Commented on a pull request' : 'Commented on an issue');
@@ -154,6 +154,7 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
       }
       if (app === 'github' && /merge.*(?:pull|pr)/.test(normalized)) return make(app, 'pr_merge', 'Merged a pull request');
       if (app === 'vercel' && /^(?:create_deployment|deploy|promote|rollback)/.test(normalized)) return make(app, 'deploy', 'Started a deployment');
+      if (linearReviewSubmission({ app, type: normalized })) return comment(app, normalized) ?? null;
       if (/(?:^|_)(?:post|send|reply|create|add|save|update|edit|set|comment|merge|close|delete|remove|push|deploy|publish|move|write|archive)(?:_|$)/.test(normalized)) {
         return comment(app, normalized) ?? make(app, normalized, normalized.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase()));
       }

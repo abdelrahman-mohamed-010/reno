@@ -727,11 +727,17 @@ describe('Convex collector and workspace capture', () => {
     const encryptedToken = await encrypt('fixture-slack-token');
     const linearToken = await encrypt('lin_api_fixture');
     const channel = 'C0RELEASE42';
+    const readableChannel = 'C0READABLE42';
     const thread = '1790000000.000001';
     const timestamp = '1790000000.000002';
     const writes: { text: string; blocks: unknown[] }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input);
+      if (url.pathname === '/api/conversations.info') {
+        return Response.json(url.searchParams.get('channel') === readableChannel
+          ? { ok: true, channel: { id: readableChannel, name: 'release-notes' } }
+          : { ok: false, error: 'no_permission' });
+      }
       if (url.pathname === '/api/chat.getPermalink') {
         expect(url.searchParams.get('channel')).toBe(channel);
         const ts = url.searchParams.get('message_ts');
@@ -756,7 +762,17 @@ describe('Convex collector and workspace capture', () => {
         ...defaultSettings, activityNotifications: 'all', slackChannel: { id: destination.id, name: 'fixture-alerts', private: true },
       } });
     });
-    const cases: { action: Pick<Action, 'app' | 'type' | 'refs' | 'title'>; url?: string }[] = [
+    const cases: { action: Pick<Action, 'app' | 'type' | 'refs' | 'title'>; url?: string; label?: string; source?: string }[] = [
+      {
+        action: { app: 'linear', type: 'submit_diff_review', title: 'Submitted a Linear code review', refs: {
+          review: 'https://linear.app/example/review/task-123456abcdef',
+        } },
+        url: 'https://linear.app/example/review/task-123456abcdef',
+      },
+      {
+        action: { app: 'slack', type: 'message', title: 'Sent a Slack message', refs: { channel: readableChannel } },
+        label: 'Sent a Slack message · #release-notes', source: readableChannel,
+      },
       {
         action: { app: 'github', type: 'pr_open', title: 'Opened PR #42', refs: { repo: 'example/target', pr: 42 } },
         url: 'https://github.com/example/target/pull/42',
@@ -797,22 +813,23 @@ describe('Convex collector and workspace capture', () => {
         action: { app: 'slack', type: 'message', title: 'Sent a Slack message <!here>', refs: {
           channel, messageId: thread, url: `https://slack.com.example.com/archives/${channel}/p1790000000000001`,
         } },
+        source: channel,
       },
     ];
-    for (const [index, { action, url }] of cases.entries()) {
+    for (const [index, { action, url, label = action.title, source = '' }] of cases.entries()) {
       const id = `action-${index}`;
       await t.run((ctx) => ctx.db.insert('actions', {
-        userId: user, workspaceId, id, sessionId: 'fixture-session', at: Date.now(), result: 'ok', destination: '', tool: 'fixture', ...action,
+        userId: user, workspaceId, id, sessionId: 'fixture-session', at: Date.now(), result: 'ok', destination: source, tool: 'fixture', ...action,
       }));
       await t.action(internal.notifications.delivery.deliverNotification, {
         notification: { kind: 'activity', id, userId: user, workspaceId, destination },
       });
       const reno = `https://reno.example.com/actions/${id}?workspace=${workspaceId}`;
       expect(writes.at(-1)).toMatchObject({
-        text: `Fixture alerts · ${action.title}`,
+        text: `Fixture alerts · ${label}`,
         blocks: [
           { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [
-            { type: 'text', text: 'Fixture alerts · ' }, { type: 'link', text: action.title, url: url ?? reno },
+            { type: 'text', text: 'Fixture alerts · ' }, { type: 'link', text: label, url: url ?? reno },
           ] }] },
           { type: 'actions', elements: [{ type: 'button', url: reno }] },
         ],

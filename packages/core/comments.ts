@@ -3,7 +3,11 @@ import type { Refs } from './capture-schema';
 
 export type CommentSource = { body: string; url?: string; author?: string; destination?: string };
 
+export const linearReviewSubmission = (item: { app: string; type: string }) =>
+  item.app === 'linear' && item.type === 'submit_diff_review';
+
 export function commentOperation({ app, type }: Pick<ActionData, 'app' | 'type'>) {
+  if (linearReviewSubmission({ app, type })) return 'post';
   if (app !== 'github' && app !== 'linear' || !/(?:^|_)comments?(?:_|$)/.test(type)) return;
   if (/^(?:add|remove)_reaction_/.test(type)) return;
   if (/(?:^|_)(?:delete|remove)(?:_|$)/.test(type)) return 'delete';
@@ -65,6 +69,11 @@ export function linearReviewLocation(value?: string) {
 /** Linear review comments are pull request comments, not issue comments. */
 export const linearReviewComment = (item: { app: string; type: string; refs: { review?: string } }) =>
   item.app === 'linear' && (Boolean(item.refs.review) || /diff/i.test(item.type));
+
+export function linearReviewTitle(item: { app: string; type: string }, pr?: number) {
+  if (linearReviewSubmission(item)) return pr ? `Submitted a review on PR #${pr} in Linear` : 'Submitted a Linear code review';
+  return pr ? `Commented on PR #${pr} in Linear` : 'Commented on a Linear review';
+}
 
 export function commentLocation({ app, refs }: { app: ActionData['app']; refs: Refs }) {
   const location = app === 'github' ? githubCommentLocation(refs.url) : app === 'linear' ? linearCommentLocation(refs.url) : undefined;

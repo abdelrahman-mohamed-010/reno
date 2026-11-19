@@ -46,14 +46,14 @@ const linearIssueResponse = z.object({ data: z.object({
 }) });
 
 async function linearUrl(ctx: ActionCtx, scope: Scope, item: Action) {
+  const review = linearReviewLocation(item.refs.review);
+  if (review) return review.url;
   const issue = item.refs.issue;
   const key = issue && /^[a-z][a-z\d_-]*-\d+$/i.test(issue) ? issue.toUpperCase() : undefined;
   const location = linearCommentLocation(item.refs.url);
   if (location && (!key || location.issue === key)) {
     return commentOperation(item) === 'delete' ? location.parentUrl : location.url;
   }
-  const review = linearReviewLocation(item.refs.review);
-  if (review) return review.url;
   const id = key ?? linearCommentId(issue);
   if (!id) return;
   const connection = await ctx.runQuery(internal.integrations.connections.get, { ...scope, provider: 'linear' });

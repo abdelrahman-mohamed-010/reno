@@ -36,6 +36,23 @@ describe('comments on a Linear review', () => {
     const plan = undoPlan({ app: 'linear', type: 'save_diff_comment', result: 'ok', destination: '', refs: { commentId: '4634cb84-7235-49a6-825c-571b86e6b39b', review: reviewUrl } });
     expect(plan).toMatchObject({ ok: false });
   });
+
+  it('captures a submitted review and its returned comment independently of an earlier review comment', () => {
+    const tool = 'mcp__claude_ai_Linear__submit_diff_review';
+    const body = 'Approved. CI is green on all three shards.';
+    const record = normalize({
+      hook_event_name: 'PostToolUse', session_id: 'second-session', tool_name: tool, tool_use_id: 'submit-review',
+      tool_input: { urlOrId: reviewUrl },
+      tool_response: JSON.stringify({ success: true, comment: {
+        id: '4634cb84-7235-49a6-825c-571b86e6b39b', body, author: { name: 'Example Reviewer' },
+      } }),
+    })!.record;
+    expect(record).toMatchObject({ tool, sessionId: 'second-session', result: 'ok', content: body,
+      refs: { review: reviewUrl, commentId: '4634cb84-7235-49a6-825c-571b86e6b39b', author: 'Example Reviewer' } });
+    expect(classify(record)).toMatchObject({ app: 'linear', type: 'submit_diff_review', title: 'Submitted a Linear code review' });
+    expect(classify({ ...record, refs: { ...record.refs, pr: 317 } })?.title).toBe('Submitted a review on PR #317 in Linear');
+    expect(classify({ ...record, result: 'error' })?.title).toBe('Tried to submit a Linear code review');
+  });
 });
 
 describe('finding the pull request a Linear review mirrors', () => {
