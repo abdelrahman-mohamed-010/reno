@@ -37,6 +37,14 @@ function flag(args: string[], names: string[]) {
   }
 }
 
+function githubShellTarget(source?: string) {
+  if (!source || !/^gh\s+(?:pr|issue)\s/i.test(source)) return;
+  const args = shellArgs(source);
+  const direct = githubCommentLocation(args[3]);
+  const repo = flag(args.filter((_, index) => !['--body', '-b', '--body-file', '-F', '--title', '-t'].includes(args[index - 1])), ['--repo', '-R']);
+  return { direct, repo: direct?.repo ?? /^(?:github\.com\/)?([\w.-]+\/[\w.-]+)$/.exec(repo ?? '')?.[1] };
+}
+
 /** The title and description of a Linear issue the agent created or updated. */
 function linearIssueText(input: Record<string, unknown>) {
   return [string(input.title), string(input.description)].filter(Boolean).join('\n\n') || undefined;
@@ -121,7 +129,8 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
       const location = matches(candidate);
       return location?.id ? [[location.url, location] as const] : [];
     }));
-    const location = returned.find(({ id }) => id) ?? (printed.size === 1 ? [...printed.values()][0] : undefined) ?? returned[0];
+    const location = returned.find(({ id }) => id) ?? (printed.size === 1 ? [...printed.values()][0] : undefined) ?? returned[0]
+      ?? (base.refs.url ? matches(base.refs.url) : undefined);
     const destination = location ? `${location.parent === 'pull' ? 'PR' : 'Issue'} #${location.number}` :
       base.refs.pr ? `PR #${base.refs.pr}` : expectedIssue ? `Issue #${expectedIssue}` : base.destination;
     return { content, destination, refs: { ...base.refs, author,
@@ -187,15 +196,17 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const remote = tool && /^(bash|powershell)$/i.test(tool) && typeof input.command === 'string'
     ? shellWrite(input.command, tool)
     : undefined;
+  const shellTarget = githubShellTarget(remote?.source);
   const issue = object(response.issue);
   const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
+    (shellTarget?.direct?.parent === 'pull' ? shellTarget.direct.number : undefined) ??
     remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit)\s+#?(\d+)/i)?.[1] ??
     (/^gh pr /i.test(remote?.command ?? '') || /pull_request|pullrequest/i.test(tool ?? '') ? input.number ?? response.number : undefined);
   const number = Number(prNumber);
   const stringifiedResponse = typeof parsed.data.tool_response === 'string' ? parsed.data.tool_response.slice(0, 1000) : '';
   const refs = refsSchema.parse({
     pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
-    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : undefined,
+    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(shellTarget?.repo, 160),
     issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
       remote?.source.match(/^gh\s+issue\s+comment\s+(\d+)/i)?.[1], 80),
     channel: text(response.channel ?? input.channel ?? input.channel_id, 100),
@@ -204,7 +215,8 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     project: text(input.project ?? input.projectId ?? response.project, 100),
     // Linear's save_issue creates an issue when it is called without one.
     created: /linear/i.test(tool ?? '') && /(?:^|_)save_issue$/i.test(tool ?? '') && !(input.id ?? input.issueId ?? input.issue_id) ? true : undefined,
-    url: safeUrl(string(response.html_url ?? response.permalink ?? response.url) ?? stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]),
+    url: safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url) ??
+      stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]),
   });
   const destination = text(input.channel_name ?? input.channel ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
   const mutation = object(object(response.data).commentCreate ?? object(response.data).commentUpdate);
@@ -224,17 +236,19 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   // gh prints the new pull request's URL. Its repo and number travel together: the PR may be in another repo
   // than the working folder (gh pr create --repo, or a cd first), and pairing the folder's repo with the URL's
   // number would point at a different pull request. Only a single, unambiguous URL is used.
-  const printedUrls = pullRequest && !refs.pr
+  const printedUrls = pullRequest && (!refs.pr || !refs.repo)
     ? [...new Map([refs.url ?? '', ...outputUrls(parsed.data.tool_response)]
       .map((url) => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})\/?$/.exec(url))
-      .flatMap((match) => match && (!refs.repo || match[1].toLowerCase() === refs.repo.toLowerCase()) ? [[`${match[1].toLowerCase()}#${match[2]}`, match] as const] : [])).values()]
+      .flatMap((match) => match && (!refs.pr || Number(match[2]) === refs.pr) && (!refs.repo || match[1].toLowerCase() === refs.repo.toLowerCase())
+        ? [[`${match[1].toLowerCase()}#${match[2]}`, match] as const] : [])).values()]
     : [];
   const printedUrl = printedUrls.length === 1 ? printedUrls[0] : undefined;
   const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
       : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
-    ...(printedUrl && printedPr && Number.isSafeInteger(printedPr) && { refs: { ...refs, repo: printedUrl[1], pr: printedPr } }),
+    ...(printedUrl && printedPr && { refs: { ...refs, repo: printedUrl[1], pr: printedPr, url: `https://github.com/${printedUrl[1]}/pull/${printedPr}` } }),
+    ...(printedUrls.length > 1 && { refs: { ...refs, url: undefined } }),
     ...comment,
     error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });

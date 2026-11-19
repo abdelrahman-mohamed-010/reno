@@ -262,6 +262,13 @@ describe('Cursor’s agent', async () => {
 });
 
 describe('pull request identity', () => {
+  it('keeps repo overrides and direct PR targets even when gh prints no URL', () => {
+    expect(captureShell('Bash', 'gh pr edit 57 --repo example/target --title "Updated title"').refs)
+      .toMatchObject({ repo: 'example/target', pr: 57 });
+    expect(captureShell('Bash', 'gh pr edit https://github.com/example/target/pull/57 --title "Updated title"').refs)
+      .toMatchObject({ repo: 'example/target', pr: 57, url: 'https://github.com/example/target/pull/57' });
+  });
+
   it('keeps the repo and number of the pull request gh printed, even when it is not the working folder’s repo', () => {
     const record = captureShell('Bash', 'gh pr create --repo acme/api --title "Checkout switch" --body "ENG-1463"', {
       stdout: 'https://github.com/acme/api/pull/2170\n',
