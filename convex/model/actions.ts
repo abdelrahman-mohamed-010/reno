@@ -1,0 +1,21 @@
+// Captured actions as the app sees them.
+import type { QueryCtx } from '../_generated/server';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { Action, Session } from '../../packages/core/index';
+import { assertWorkspace } from './auth';
+import { sessionsWithDevices } from './sessions';
+
+export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, ...row }: Doc<'actions'>) {
+  return row;
+}
+
+/** One action with its session, as the inbox shows it. Null when it isn't in this workspace. */
+export async function loadItemDetail(ctx: QueryCtx, userId: string, workspaceId: Id<'workspaces'> | undefined, id: string): Promise<{ item: Action; session?: Session } | null> {
+  await assertWorkspace(ctx, userId, workspaceId);
+  const action = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+  if (!action || action.workspaceId !== workspaceId) return null;
+  const session = await ctx.db.query('sessions')
+    .withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', action.sessionId)).unique();
+  const [metadata] = await sessionsWithDevices(ctx, [session], { userId, workspaceId });
+  return { item: toAction(action), session: metadata };
+}

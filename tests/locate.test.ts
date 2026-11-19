@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { findGithubComment } from '../convex/locate';
+import { findGithubComment } from '../convex/model/githubComments';
 import { undoPlan } from '../packages/core/index';
 
 const at = Date.parse('2026-11-18T16:07:08Z');
@@ -57,7 +57,7 @@ describe('finding a GitHub comment without its link', () => {
 });
 
 describe('filling in the text of a linked comment', async () => {
-  const { fetchGithubCommentText, needsText } = await import('../convex/locate');
+  const { fetchGithubCommentText, needsText } = await import('../convex/model/githubComments');
   const linked = { app: 'github', type: 'comment', result: 'ok', refs: { url: 'https://github.com/acme/web/pull/314#issuecomment-6985103763' } };
 
   it('fetches the posted text when the agent used --body-file', async () => {

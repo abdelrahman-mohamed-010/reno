@@ -2,7 +2,7 @@ import { cronJobs } from 'convex/server';
 import { internal } from './_generated/api';
 
 const crons = cronJobs();
-crons.interval('Remove expired activity', { minutes: 30 }, internal.workspace.retention);
+crons.interval('Remove expired activity', { minutes: 30 }, internal.maintenance.retention);
 // Off the top of the hour, when scheduled work across Convex peaks.
-crons.daily('Check stale connections', { hourUTC: 4, minuteUTC: 17 }, internal.sources.checkStale);
+crons.daily('Check stale connections', { hourUTC: 4, minuteUTC: 17 }, internal.connections.checkStale);
 export default crons;

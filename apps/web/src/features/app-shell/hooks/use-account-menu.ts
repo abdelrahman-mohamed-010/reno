@@ -7,7 +7,7 @@ import { readableError, type Toast } from '@/lib/feedback';
 
 export function useAccountMenu(user: Snapshot['user'], toast: Toast) {
   const { signOut } = useAuthActions();
-  const remove = useMutation(api.workspace.deleteData);
+  const remove = useMutation(api.account.deleteData);
   const trigger = useRef<HTMLButtonElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const name = user?.name && user.name !== 'Reno' ? user.name : user?.login?.split('@')[0] || 'Account';

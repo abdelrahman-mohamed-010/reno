@@ -1,13 +1,14 @@
 import { v, type Infer } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, type ActionCtx, env } from './_generated/server';
 import { internal } from './_generated/api';
+import type { Doc } from './_generated/dataModel';
 import {
   attentionReason, checkLabel, claimAlarm, correction, defaultSettings, displayTitle, quietHoursActive, redact, slackActivityDestination, slackDestination,
   type Action, type ClaimCheck, type Settings,
 } from '../packages/core/index';
-import type { Doc } from './_generated/dataModel';
-import { decrypt } from './lib';
-import { sendSlack, SlackRateLimit } from './sources';
+import { decrypt } from './model/crypto';
+import { workspaceRow } from './model/settings';
+import { sendSlack, SlackRateLimit } from './integrations/slack';
 import { workspaceId } from './validators';
 
 const minute = 60_000;
@@ -56,7 +57,7 @@ export const claimContext = internalQuery({
     if (!claim || claim.workspaceId !== workspaceId) return null;
     const [item, config, workspace, thread] = await Promise.all([
       ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique(),
-      ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique(),
+      workspaceRow(ctx, { userId, workspaceId }),
       workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
       ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId).eq('key', `activity:${claim.actionId}`)).unique(),
     ]);
@@ -82,7 +83,7 @@ export const activityContext = internalQuery({
   handler: async (ctx, { userId, workspaceId, id }) => {
     const [item, config, workspace] = await Promise.all([
       ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique(),
-      ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique(),
+      workspaceRow(ctx, { userId, workspaceId }),
       workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
     ]);
     if (!item || item.workspaceId !== workspaceId) return null;
@@ -158,7 +159,7 @@ async function deliver(ctx: ActionCtx, job: Notification, attempt = 0): Promise<
   const thread = 'thread' in content ? content.thread : undefined;
   const urgent = 'urgent' in content && content.urgent;
   const { userId, workspaceId } = job;
-  const connection = await ctx.runQuery(internal.workspace.getConnection, { userId, workspaceId, provider: 'slack' });
+  const connection = await ctx.runQuery(internal.connections.get, { userId, workspaceId, provider: 'slack' });
   if (!connection) return;
   if (quiet(settings) && !urgent) {
     await ctx.scheduler.runAfter(30 * minute, internal.pipeline.deliverNotification, { notification: job, attempt });
@@ -175,12 +176,12 @@ async function deliver(ctx: ActionCtx, job: Notification, attempt = 0): Promise<
       await ctx.runMutation(internal.pipeline.retryNotification, { reservation, notification: job, attempt: attempt + 1, delay });
       return;
     }
-    await ctx.runMutation(internal.workspace.connectionStatus, {
+    await ctx.runMutation(internal.connections.setStatus, {
       id: connection._id, encryptedToken: connection.encryptedToken, error: 'Slack couldn’t deliver the Reno notification. Check the destination and permissions.',
     });
     return;
   }
-  if (connection.error) await ctx.runMutation(internal.workspace.connectionStatus, {
+  if (connection.error) await ctx.runMutation(internal.connections.setStatus, {
     id: connection._id, encryptedToken: connection.encryptedToken,
   });
 }

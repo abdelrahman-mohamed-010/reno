@@ -6,10 +6,10 @@ import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
-import { appJwt, appMarker, githubAccess, installationToken, pkcs8 } from '../convex/githubApp';
-import { githubTokenWarning } from '../convex/sources';
-import { runCheck } from '../convex/checks';
-import { encrypt } from '../convex/lib';
+import { appJwt, appMarker, githubAccess, installationToken, pkcs8 } from '../convex/integrations/githubApp';
+import { githubTokenWarning } from '../convex/integrations/github';
+import { runCheck } from '../convex/model/claimChecks';
+import { encrypt } from '../convex/model/crypto';
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 // GitHub downloads private keys as PKCS#1 ("BEGIN RSA PRIVATE KEY").
@@ -125,7 +125,7 @@ describe('installing the app', () => {
     workpool.register(t, 'claimChecks');
     const [me, other] = await t.run(async (ctx) => [await ctx.db.insert('users', { name: 'Me' }), await ctx.db.insert('users', { name: 'Other' })]);
     const account = t.withIdentity({ subject: me });
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Acme' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Acme' });
     return { t, account, stranger: t.withIdentity({ subject: other }), workspaceId };
   }
   const redirectUri = 'http://127.0.0.1:5173/integrations/github/callback';
@@ -149,7 +149,7 @@ describe('installing the app', () => {
     const verifier = String(calls[0].body?.code_verifier);
     const { createHash } = await import('node:crypto');
     expect(createHash('sha256').update(verifier).digest('base64url')).toBe(authorize.searchParams.get('code_challenge'));
-    const snapshot = await account.query(api.workspace.snapshot, { workspaceId });
+    const snapshot = await account.query(api.workspaces.snapshot, { workspaceId });
     expect(snapshot?.integrations.find((row) => row.provider === 'github')).toMatchObject({
       connected: true, githubApp: { installations: [{ account: 'acme', type: 'Organization', selection: 'selected' }] },
     });
@@ -165,7 +165,7 @@ describe('installing the app', () => {
     githubFor([3]);
     await expect(account.action(api.githubApp.finishVerify, { code: 'c', state: authorize.searchParams.get('state')!, redirectUri }))
       .rejects.toThrow('isn’t one your GitHub account can access');
-    expect((await account.query(api.workspace.snapshot, { workspaceId }))?.integrations.find((row) => row.provider === 'github')?.connected).toBe(false);
+    expect((await account.query(api.workspaces.snapshot, { workspaceId }))?.integrations.find((row) => row.provider === 'github')?.connected).toBe(false);
   });
 
   it('refuses a sign-in started by someone else, or without starting from Reno', async () => {

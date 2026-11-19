@@ -7,7 +7,7 @@ import { readableError, type Toast } from '@/lib/feedback';
 export function useSlackSettings({ workspaceId, settings, connected, toast }: {
   workspaceId?: Id<'workspaces'>; settings: Settings; connected: boolean; toast: Toast;
 }) {
-  const update = useMutation(api.workspace.updateSettings);
+  const update = useMutation(api.settings.update);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const destination = slackDestination(settings);

@@ -5,8 +5,8 @@ import { classify, undoPlan } from '../packages/core/index';
 import { linearReviewLocation } from '../packages/core/comments';
 import { groundStatements, type ClaimContext } from '../packages/core/claims';
 import { normalize } from '../packages/cli/hooks';
-import { findReviewPullRequest } from '../convex/locate';
-import { runCheck } from '../convex/checks';
+import { findReviewPullRequest } from '../convex/model/githubComments';
+import { runCheck } from '../convex/model/claimChecks';
 
 const reviewUrl = 'https://linear.app/acme/review/feateng-1438-the-report-page-545a09643e08';
 const statement = (quote: string, checks: unknown[]) => ({ quote, meaning: quote, confidence: 0.9, checks });

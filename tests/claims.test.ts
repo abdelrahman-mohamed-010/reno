@@ -83,7 +83,7 @@ async function setup() {
     return { user, machineId };
   });
   const account = t.withIdentity({ subject: user });
-  const workspaceId = await account.mutation(api.workspace.create, { name: 'Acme' });
+  const workspaceId = await account.mutation(api.workspaces.create, { name: 'Acme' });
   const folderId = await account.mutation(api.folders.link, { workspaceId, machineId, path: '/work/acme' });
   const before = await t.mutation(internal.folders.sync, { tokenHash: 'test-hash', checks: [] });
   const routes = await t.mutation(internal.folders.sync, { tokenHash: 'test-hash', revision: before?.revision, checks: [{ id: folderId, status: 'linked' }] });
@@ -112,10 +112,10 @@ describe('claim checks', () => {
       said('all three are up', [{ name: 'unsupported', what: 'every pull request is open' }, { name: 'pr.open', pr: 309 }]),
     ]);
     const { t, account, workspaceId, route, at, runJobs } = await setup();
-    await account.action(api.sources.connect, { workspaceId, provider: 'slack', token: 'xoxb-fixture-token' });
-    await account.action(api.sources.selectSlackRecipient, { workspaceId, memberId: 'U123456789' });
-    await account.action(api.sources.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
-    await account.mutation(api.workspace.updateSettings, { workspaceId, value: { claimChecks: true, activityNotifications: 'all' } });
+    await account.action(api.connections.connect, { workspaceId, provider: 'slack', token: 'xoxb-fixture-token' });
+    await account.action(api.slackDirectory.selectRecipient, { workspaceId, memberId: 'U123456789' });
+    await account.action(api.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
+    await account.mutation(api.settings.update, { workspaceId, value: { claimChecks: true, activityNotifications: 'all' } });
 
     await t.mutation(internal.capture.ingest, { ...route, capture: {
       id: 'post', sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__slack__post_message', result: 'ok',
@@ -127,7 +127,7 @@ describe('claim checks', () => {
     await runJobs();
     expect(fake.calls()).toBe(1);
 
-    const [item] = (await account.query(api.workspace.inbox, { workspaceId, attention: true, apps: [], sessions: [], search: '',
+    const [item] = (await account.query(api.inbox.list, { workspaceId, attention: true, apps: [], sessions: [], search: '',
       paginationOpts: { cursor: null, numItems: 20 } })).page.map(({ item }) => item);
     expect(item).toMatchObject({ app: 'slack', claimState: 'false', claimAttention: true, claimCount: 4 });
 
@@ -149,7 +149,7 @@ describe('claim checks', () => {
     expect(String(fake.slack[1].text)).toContain('A claim isn’t true');
     expect(String(fake.slack[1].text)).toContain('Suggested correction: Correction: #308 isn’t merged yet.');
 
-    await account.mutation(api.workspace.review, { workspaceId, ids: [item.id], reviewed: true });
+    await account.mutation(api.inbox.review, { workspaceId, ids: [item.id], reviewed: true });
     await expect(account.action(api.claims.postCorrection, { workspaceId, id: claims[1].id })).rejects.toThrow('There is no correction');
     await account.action(api.claims.postCorrection, { workspaceId, id: claims[0].id });
     expect(fake.slack.at(-1)).toMatchObject({ channel: 'C111', thread_ts: '1700000000.111111', text: 'Correction: #308 isn’t merged yet. I’ll update you when it is.' });
@@ -160,7 +160,7 @@ describe('claim checks', () => {
   it('checks only what the agent sends: its final message to the user is dropped', async () => {
     const fake = fixtures(() => [said('Merged #42 and CI is green', [{ name: 'pr.merged', pr: 42 }])]);
     const { t, account, workspaceId, route, at, runJobs } = await setup();
-    await account.mutation(api.workspace.updateSettings, { workspaceId, value: { claimChecks: true } });
+    await account.mutation(api.settings.update, { workspaceId, value: { claimChecks: true } });
     for (const kind of ['report', 'stop'] as const) {
       await expect(t.mutation(internal.capture.ingest, { ...route, capture: {
         id: kind, sessionId: 'session', at: at(), kind, content: 'Merged #42 and CI is green, so the fix is in main now.', refs: {},
@@ -168,7 +168,7 @@ describe('claim checks', () => {
     }
     await runJobs();
     expect(fake.calls()).toBe(0);
-    const { page } = await account.query(api.workspace.inbox, { workspaceId, attention: false, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } });
+    const { page } = await account.query(api.inbox.list, { workspaceId, attention: false, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } });
     expect(page).toEqual([]);
   });
 
@@ -182,10 +182,10 @@ describe('claim checks', () => {
     await runJobs();
     expect(fake.calls()).toBe(0);
 
-    await account.mutation(api.workspace.updateSettings, { workspaceId, value: { claimChecks: true } });
+    await account.mutation(api.settings.update, { workspaceId, value: { claimChecks: true } });
     await post('no-github');
     await runJobs();
-    const { page } = await account.query(api.workspace.inbox, { workspaceId, attention: false, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } });
+    const { page } = await account.query(api.inbox.list, { workspaceId, attention: false, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } });
     const item = page.find(({ item }) => item.id.endsWith(':no-github'))!.item;
     expect(item).toMatchObject({ claimState: 'cant_tell' });
     expect(item.claimAttention).toBeUndefined();
@@ -215,7 +215,7 @@ describe('claim checks', () => {
       await ctx.db.insert('actions', { userId, workspaceId, id: 'msg', sessionId: 'session', at: mergedAt, app: 'slack', type: 'message', title: 'Sent a message',
         destination: '#eng', tool: 'mcp__slack__post_message', result: 'ok', content: 'Fixed the crash in #42', refs: {} });
     });
-    const { encrypt } = await import('../convex/lib');
+    const { encrypt } = await import('../convex/model/crypto');
     await t.run(async (ctx) => {
       await ctx.db.insert('integrations', { userId, workspaceId, provider: 'github', encryptedToken: await encrypt('github-token') });
       await ctx.db.insert('integrations', { userId, workspaceId, provider: 'sentry', encryptedToken: await encrypt('sentry-token'), sentry: { organization: 'acme', region: 'us' } });

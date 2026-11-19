@@ -1,11 +1,11 @@
 // Deterministic claim checks against provider APIs. No AI here: see docs/claims.md, section 4.
-import type { CheckResult, ClaimCheck, Evidence, SentryConnection } from '../packages/core/index';
-import { filePath } from '../packages/core/claims';
 import { ConvexError } from 'convex/values';
-import { checkIssue, SentryReadError } from './sentry';
-import { checkRetry } from './integrations/http';
-import { github as githubApi, repoPath } from './integrations/github';
-import { linear as linearApi } from './integrations/linear';
+import type { CheckResult, ClaimCheck, Evidence, SentryConnection } from '../../packages/core/index';
+import { filePath } from '../../packages/core/claims';
+import { checkIssue, SentryReadError } from '../integrations/sentry';
+import { checkRetry } from '../integrations/http';
+import { github as githubApi, repoPath } from '../integrations/github';
+import { linear as linearApi } from '../integrations/linear';
 
 export type Connections = {
   /** A read-only token for one repository: a narrowed GitHub App token, or the personal token. */

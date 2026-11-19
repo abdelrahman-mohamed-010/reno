@@ -1,5 +1,5 @@
-import { env } from './_generated/server';
-import { checkNames } from '../packages/core/claims';
+import { env } from '../_generated/server';
+import { checkNames } from '../../packages/core/claims';
 
 export class AiError extends Error {
   constructor(readonly status: number, readonly detail = '') { super(`The AI provider request failed (${status})`); }

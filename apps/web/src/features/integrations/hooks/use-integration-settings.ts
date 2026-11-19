@@ -10,8 +10,8 @@ export function useIntegrationSettings({ snapshot, toast, workspaceId }: Workspa
   const [selected, setSelected] = useState<Provider | null>(null);
   const [region, setRegion] = useState<SentryConnection['region']>('us');
   const [connecting, run] = useTransition();
-  const connect = useAction(api.sources.connect);
-  const disconnect = useMutation(api.workspace.disconnect);
+  const connect = useAction(api.connections.connect);
+  const disconnect = useMutation(api.connections.disconnect);
   const connection = snapshot.integrations.find((item) => item.provider === selected);
   const disconnectRequest = useRequest({
     mutationFn: (provider: Provider) => disconnect({ provider, workspaceId }),

@@ -5,7 +5,7 @@ import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
-import { encrypt } from '../convex/lib';
+import { encrypt } from '../convex/model/crypto';
 import { defaultSettings, needsAttention } from '../packages/core/index';
 
 function instance() {
@@ -43,7 +43,7 @@ describe('Convex collector and workspace capture', () => {
   it('fills in a previously captured Slack channel after permission is granted and keeps existing mention names', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     const { t, user, other, account } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture Slack lookup' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture Slack lookup' });
     const token = 'fixture-slack-bot-token';
     const channel = 'C0FIXTURE42';
     const member = { id: 'U0FIXTURE42', name: 'Fixture User' };
@@ -62,18 +62,18 @@ describe('Convex collector and workspace capture', () => {
         : { ok: false, error: 'missing_scope' });
     });
     vi.stubGlobal('fetch', fetch);
-    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toMatchObject({ error: expect.stringContaining('Connect Slack') });
-    await t.mutation(internal.workspace.saveConnection, { userId: user, workspaceId, provider: 'slack', encryptedToken: await encrypt(token) });
-    await expect(t.withIdentity({ subject: other }).action(api.sources.loadSlackNames, args)).rejects.toThrow();
+    await expect(account.action(api.slackDirectory.loadNames, args)).resolves.toMatchObject({ error: expect.stringContaining('Connect Slack') });
+    await t.mutation(internal.connections.save, { userId: user, workspaceId, provider: 'slack', encryptedToken: await encrypt(token) });
+    await expect(t.withIdentity({ subject: other }).action(api.slackDirectory.loadNames, args)).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
-    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toMatchObject({ error: expect.stringContaining('channels:read') });
+    await expect(account.action(api.slackDirectory.loadNames, args)).resolves.toMatchObject({ error: expect.stringContaining('channels:read') });
     permitted = true;
-    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toEqual({ channel: '#release-notes' });
-    await expect(account.query(api.workspace.itemDetail, { workspaceId, id: args.actionId })).resolves.toMatchObject({
+    await expect(account.action(api.slackDirectory.loadNames, args)).resolves.toEqual({ channel: '#release-notes' });
+    await expect(account.query(api.inbox.item, { workspaceId, id: args.actionId })).resolves.toMatchObject({
       item: { title: 'Sent a message in #release-notes', destination: '#release-notes', content,
         refs: { channel }, slackNames: { channel: '#release-notes', people: [member] } },
     });
-    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toEqual({});
+    await expect(account.action(api.slackDirectory.loadNames, args)).resolves.toEqual({});
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -83,7 +83,7 @@ describe('Convex collector and workspace capture', () => {
     const token = 'fixture-slack-bot-token';
     const recipient = 'U0FIXTURE42';
     const args = { actionId: 'slack-direct-message' };
-    await t.mutation(internal.workspace.saveConnection, { userId: user, provider: 'slack', encryptedToken: await encrypt(token) });
+    await t.mutation(internal.connections.save, { userId: user, provider: 'slack', encryptedToken: await encrypt(token) });
     await t.run((ctx) => ctx.db.insert('actions', {
       userId: user, id: args.actionId, sessionId: 'fixture', at: Date.now(), app: 'slack', type: 'message',
       title: 'Sent a Slack message', tool: 'slack_send_message', result: 'ok', destination: recipient,
@@ -97,10 +97,10 @@ describe('Convex collector and workspace capture', () => {
         : { ok: false, error: 'missing_scope' });
     });
     vi.stubGlobal('fetch', fetch);
-    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toMatchObject({ error: expect.stringContaining('users:read') });
+    await expect(account.action(api.slackDirectory.loadNames, args)).resolves.toMatchObject({ error: expect.stringContaining('users:read') });
     permitted = true;
-    await expect(account.action(api.sources.loadSlackNames, args)).resolves.toEqual({ channel: 'DM with Fixture User' });
-    await expect(account.query(api.workspace.itemDetail, { id: args.actionId })).resolves.toMatchObject({
+    await expect(account.action(api.slackDirectory.loadNames, args)).resolves.toEqual({ channel: 'DM with Fixture User' });
+    await expect(account.query(api.inbox.item, { id: args.actionId })).resolves.toMatchObject({
       item: { title: 'Sent a message to Fixture User', destination: 'DM with Fixture User', refs: { channel: 'D0FIXTURE42' } },
     });
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -108,8 +108,8 @@ describe('Convex collector and workspace capture', () => {
 
   it('paginates scoped inbox and session results without losing older or sparse matches', async () => {
     const { t, account, user: userId, machineId, other } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture inbox' });
-    const anotherWorkspace = await account.mutation(api.workspace.create, { name: 'Outside inbox' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture inbox' });
+    const anotherWorkspace = await account.mutation(api.workspaces.create, { name: 'Outside inbox' });
     const now = Date.now();
     await t.run(async (ctx) => {
       const base = { userId, workspaceId, startedAt: now };
@@ -129,39 +129,39 @@ describe('Convex collector and workspace capture', () => {
         url: 'https://fixture.sentry.io/issues/1/', issueStatus: 'resolved' } });
     });
     const args = { workspaceId, attention: false, apps: [], sessions: [], search: '' };
-    const first = await account.query(api.workspace.inbox, { ...args, paginationOpts: { cursor: null, numItems: 30 } });
+    const first = await account.query(api.inbox.list, { ...args, paginationOpts: { cursor: null, numItems: 30 } });
     expect(first.page).toHaveLength(30);
     expect(first.page[0].item.id).toBe('recent-219');
     expect(first.isDone).toBe(false);
-    const second = await account.query(api.workspace.inbox, { ...args, paginationOpts: { cursor: first.continueCursor, numItems: 30 } });
+    const second = await account.query(api.inbox.list, { ...args, paginationOpts: { cursor: first.continueCursor, numItems: 30 } });
     expect(second.page[0].item.id).toBe('recent-189');
-    const filtered = await account.query(api.workspace.inbox, { ...args, apps: ['github', 'linear'], sessions: ['alpha', 'beta'],
+    const filtered = await account.query(api.inbox.list, { ...args, apps: ['github', 'linear'], sessions: ['alpha', 'beta'],
       paginationOpts: { cursor: null, numItems: 10 } });
     expect(filtered.page.map(({ item }) => item.id)).toEqual(['old-github', 'old-linear', 'reviewed']);
     expect(filtered.page[0].session?.machineLabel).toBe('Test machine');
-    const attention = await account.query(api.workspace.inbox, { ...args, attention: true, paginationOpts: { cursor: null, numItems: 10 } });
+    const attention = await account.query(api.inbox.list, { ...args, attention: true, paginationOpts: { cursor: null, numItems: 10 } });
     expect(attention.page.map(({ item }) => item.id)).toEqual(['old-github', 'more-events']);
-    const pendingMatch = await account.query(api.workspace.inbox, { ...args, search: 'fix/Older', paginationOpts: { cursor: null, numItems: 30 } });
+    const pendingMatch = await account.query(api.inbox.list, { ...args, search: 'fix/Older', paginationOpts: { cursor: null, numItems: 30 } });
     expect(pendingMatch.page).toEqual([]);
     expect(pendingMatch.isDone).toBe(false);
-    const oldMatch = await account.query(api.workspace.inbox, { ...args, search: 'fix/Older', sessions: ['alpha'],
+    const oldMatch = await account.query(api.inbox.list, { ...args, search: 'fix/Older', sessions: ['alpha'],
       paginationOpts: { cursor: null, numItems: 10 } });
     expect(oldMatch.page.map(({ item }) => item.id)).toEqual(['old-github', 'reviewed']);
-    const sessions = await account.query(api.workspace.sessionOptions, { workspaceId, search: 'test machine', paginationOpts: { cursor: null, numItems: 1 } });
+    const sessions = await account.query(api.sessions.options, { workspaceId, search: 'test machine', paginationOpts: { cursor: null, numItems: 1 } });
     expect(sessions.page).toEqual([]);
-    const nextSessions = await account.query(api.workspace.sessionOptions, { workspaceId, search: 'test machine',
+    const nextSessions = await account.query(api.sessions.options, { workspaceId, search: 'test machine',
       paginationOpts: { cursor: sessions.continueCursor, numItems: 1 } });
     expect(nextSessions.page).toMatchObject([{ id: 'alpha', branch: 'fix/older' }]);
-    expect(await account.query(api.workspace.selectedSessions, { workspaceId, ids: ['alpha', 'external'] })).toMatchObject([{ id: 'alpha' }]);
-    await expect(t.withIdentity({ subject: other }).query(api.workspace.inbox, { ...args, paginationOpts: { cursor: null, numItems: 10 } })).rejects.toThrow();
-    const overview = await account.query(api.workspace.snapshot, { workspaceId, overviewOnly: true });
+    expect(await account.query(api.sessions.selected, { workspaceId, ids: ['alpha', 'external'] })).toMatchObject([{ id: 'alpha' }]);
+    await expect(t.withIdentity({ subject: other }).query(api.inbox.list, { ...args, paginationOpts: { cursor: null, numItems: 10 } })).rejects.toThrow();
+    const overview = await account.query(api.workspaces.snapshot, { workspaceId, overviewOnly: true });
     expect(overview).toMatchObject({ actions: [], sessions: [], activity: { total: 50, partial: true } });
   });
 
   it('checks a captured Sentry resolution on demand with the workspace token and stores evidence on the same action', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     const { t, account, machineId, other } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture Sentry workspace' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture Sentry workspace' });
     const link = await account.mutation(api.folders.link, { machineId, workspaceId, path: '/fixture/sentry' });
     const route = await confirmRoute(t, 'test-hash', link);
     const token = 'fixture-sentry-read-only-token';
@@ -188,14 +188,14 @@ describe('Convex collector and workspace capture', () => {
     });
     vi.stubGlobal('fetch', fetch);
     try {
-      await account.action(api.sources.connect, { provider: 'sentry', workspaceId, token, sentry: { organization: ' Fixture-Sentry ', region: 'de' } });
+      await account.action(api.connections.connect, { provider: 'sentry', workspaceId, token, sentry: { organization: ' Fixture-Sentry ', region: 'de' } });
       expect(fetch).toHaveBeenCalledTimes(1);
       const capture = { id: 'sentry-resolve', sessionId: 'fixture-session', at, kind: 'tool' as const, tool: 'mcp__sentry__update_issue', result: 'ok' as const,
         refs: { issue: 'WEB-42', sentryOrganization: 'fixture-sentry', sentryResolution: true } };
       await t.mutation(internal.capture.ingest, { ...route, capture });
       await t.mutation(internal.capture.ingest, { ...route, capture });
       expect(fetch).toHaveBeenCalledTimes(1);
-      const snapshot = () => account.query(api.workspace.snapshot, { workspaceId });
+      const snapshot = () => account.query(api.workspaces.snapshot, { workspaceId });
       const [action] = (await snapshot())!.actions;
       expect(action).toMatchObject({ app: 'sentry', type: 'issue_resolve' });
       expect(action.sentryOutcome).toBeUndefined();
@@ -208,7 +208,7 @@ describe('Convex collector and workspace capture', () => {
       expect(actions[0]).toMatchObject({ id: action.id, result: 'ok', sentryOutcome: { events: 2, latestAt: at + 2000,
         checkedAt: at + 6000, issueStatus: 'unresolved', capped: false, url: 'https://fixture-sentry.sentry.io/issues/247/' } });
       expect(needsAttention(actions[0])).toBe(true);
-      await account.mutation(api.workspace.review, { workspaceId, ids: [action.id], reviewed: true });
+      await account.mutation(api.inbox.review, { workspaceId, ids: [action.id], reviewed: true });
       expect(needsAttention((await snapshot())!.actions[0])).toBe(false);
 
       await t.mutation(internal.capture.ingest, { ...route, capture: { ...capture, id: 'wrong-org', refs: { ...capture.refs, sentryOrganization: 'another-organization' } } });
@@ -228,13 +228,13 @@ describe('Convex collector and workspace capture', () => {
   it('loads exact GitHub and Linear comments using only the action’s workspace connection', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     const { t, user, account, other } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture comments' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture comments' });
     const personalToken = 'personal-token-for-fixture';
     const token = 'workspace-token-for-fixture';
     for (const provider of ['github', 'linear'] as const) {
-      await t.mutation(internal.workspace.saveConnection, { userId: user, workspaceId, provider, encryptedToken: await encrypt(token) });
+      await t.mutation(internal.connections.save, { userId: user, workspaceId, provider, encryptedToken: await encrypt(token) });
     }
-    await t.mutation(internal.workspace.saveConnection, { userId: user, provider: 'github', encryptedToken: await encrypt(personalToken) });
+    await t.mutation(internal.connections.save, { userId: user, provider: 'github', encryptedToken: await encrypt(personalToken) });
     const githubUrl = 'https://github.com/example/fixture/pull/12#issuecomment-4100';
     const linearUrl = 'https://linear.app/example/issue/DEMO-42/task#comment-bab2bab2';
     const linearId = 'bab2bab2-0101-4101-8101-bab2bab2bab2';
@@ -256,21 +256,21 @@ describe('Convex collector and workspace capture', () => {
         issue: { identifier: 'DEMO-42', id: 'fixture-issue' }, user: { name: 'Fixture User' } } } });
     });
     vi.stubGlobal('fetch', fetch);
-    await expect(account.action(api.sources.loadComment, { id: 'github-comment' })).rejects.toThrow();
-    await expect(account.action(api.sources.loadComment, { id: 'github-parent', workspaceId })).rejects.toThrow();
-    await expect(t.withIdentity({ subject: other }).action(api.sources.loadComment, { id: 'github-comment', workspaceId })).rejects.toThrow();
+    await expect(account.action(api.comments.load, { id: 'github-comment' })).rejects.toThrow();
+    await expect(account.action(api.comments.load, { id: 'github-parent', workspaceId })).rejects.toThrow();
+    await expect(t.withIdentity({ subject: other }).action(api.comments.load, { id: 'github-comment', workspaceId })).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
-    await expect(account.action(api.sources.loadComment, { id: 'github-comment', workspaceId })).resolves.toEqual({ body: 'Fixture body', url: githubUrl, author: 'fixture-user' });
-    await expect(account.action(api.sources.loadComment, { id: 'linear-comment', workspaceId })).resolves.toEqual({ body: 'Fixture Linear body', url: linearUrl, author: 'Fixture User', destination: 'DEMO-42' });
+    await expect(account.action(api.comments.load, { id: 'github-comment', workspaceId })).resolves.toEqual({ body: 'Fixture body', url: githubUrl, author: 'fixture-user' });
+    await expect(account.action(api.comments.load, { id: 'linear-comment', workspaceId })).resolves.toEqual({ body: 'Fixture Linear body', url: linearUrl, author: 'Fixture User', destination: 'DEMO-42' });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(await account.query(api.workspace.itemDetail, { id: 'linear-comment', workspaceId })).toMatchObject({
+    expect(await account.query(api.inbox.item, { id: 'linear-comment', workspaceId })).toMatchObject({
       item: { content: 'Fixture Linear body', refs: { url: linearUrl, commentId: linearId, author: 'Fixture User' } },
     });
   });
 
   it('counts aged unreviewed actions and combines review, tool result and agent filters', async () => {
     const { t, user, account } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture triage' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture triage' });
     const now = Date.now();
     const base = { userId: user, workspaceId, sessionId: 'triage-session', title: 'Fixture activity',
       app: 'slack' as const, type: 'message', tool: 'Fixture', result: 'ok' as const, destination: '', refs: {} };
@@ -280,12 +280,12 @@ describe('Convex collector and workspace capture', () => {
       await ctx.db.insert('actions', { ...base, id: 'claude-failure', at: now - 2, reviewed: false, result: 'error' });
       await ctx.db.insert('actions', { ...base, id: 'cursor-success', at: now - 3, agent: 'cursor' });
     });
-    const pending = () => account.query(api.workspace.snapshot, { workspaceId, overviewOnly: true });
+    const pending = () => account.query(api.workspaces.snapshot, { workspaceId, overviewOnly: true });
     expect((await pending())?.unread).toEqual({ total: 3, attention: 2, partial: false });
-    const page = await account.query(api.workspace.inbox, { workspaceId, attention: false, review: 'unreviewed', agent: 'cursor',
+    const page = await account.query(api.inbox.list, { workspaceId, attention: false, review: 'unreviewed', agent: 'cursor',
       result: 'error', apps: ['slack'], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 10 } });
     expect(page.page.map(({ item }) => item.id)).toEqual(['cursor-failure']);
-    await account.mutation(api.workspace.review, { workspaceId, ids: ['cursor-failure'], reviewed: true });
+    await account.mutation(api.inbox.review, { workspaceId, ids: ['cursor-failure'], reviewed: true });
     expect((await pending())?.unread).toEqual({ total: 2, attention: 1, partial: false });
   });
 
@@ -304,7 +304,7 @@ describe('Convex collector and workspace capture', () => {
     for (const route of [...routes, routes[0]]) {
       expect(await t.mutation(internal.capture.ingest, { capture, ...route })).toBe('accepted');
     }
-    const snapshot = await t.withIdentity({ subject: user }).query(api.workspace.snapshot, {});
+    const snapshot = await t.withIdentity({ subject: user }).query(api.workspaces.snapshot, {});
     expect(snapshot?.actions).toHaveLength(2);
     expect(new Set(snapshot?.actions.map(({ sessionId }) => sessionId)).size).toBe(2);
     expect(snapshot?.sessions.map(({ machineLabel }) => machineLabel).sort()).toEqual(['Second machine', 'Test machine']);
@@ -319,7 +319,7 @@ describe('Convex collector and workspace capture', () => {
     await expect(t.mutation(internal.capture.confirmPair, { codeHash: 'first', tokenHash: 'test-hash' })).resolves.toBe('paired');
     await expect(t.mutation(internal.capture.confirmPair, { codeHash: 'first', tokenHash: 'test-hash' })).resolves.toBe('invalid');
     expect(await t.mutation(internal.capture.redeem, { codeHash: 'second', label: 'New device', tokenHash: 'new-hash' })).toBe(true);
-    const snapshot = await t.withIdentity({ subject: user }).query(api.workspace.snapshot, {});
+    const snapshot = await t.withIdentity({ subject: user }).query(api.workspaces.snapshot, {});
     expect(snapshot?.machines).toHaveLength(2);
   });
 
@@ -335,13 +335,13 @@ describe('Convex collector and workspace capture', () => {
     expect(await t.mutation(internal.capture.ingest, { ...route, capture })).toBe('accepted');
     expect(await t.mutation(internal.capture.ingest, { ...route, capture })).toBe('accepted');
     expect(await t.mutation(internal.capture.ingest, { ...route, capture: { ...capture, id: 'read', tool: 'Read' } })).toBe('accepted');
-    const own = await t.withIdentity({ subject: user }).query(api.workspace.snapshot, {});
+    const own = await t.withIdentity({ subject: user }).query(api.workspaces.snapshot, {});
     expect(own?.actions).toHaveLength(1);
     expect(own?.actions[0].type).toBe('push');
     const outsider = t.withIdentity({ subject: other });
-    expect(await outsider.query(api.workspace.snapshot, {})).toMatchObject({ actions: [] });
-    expect(await outsider.query(api.workspace.sessionDetail, { id: 'session' })).toBeNull();
-    expect(await outsider.query(api.workspace.itemDetail, { kind: 'action', id: 'write' })).toBeNull();
+    expect(await outsider.query(api.workspaces.snapshot, {})).toMatchObject({ actions: [] });
+    expect(await outsider.query(api.sessions.detail, { id: 'session' })).toBeNull();
+    expect(await outsider.query(api.inbox.item, { kind: 'action', id: 'write' })).toBeNull();
     await t.mutation(internal.capture.logout, { tokenHash: 'test-hash' });
     expect(await t.mutation(internal.capture.ingest, { ...route, capture })).toBe('unauthorized');
   });
@@ -349,12 +349,12 @@ describe('Convex collector and workspace capture', () => {
   it('isolates workspaces, keeps legacy history in Personal, and rejects stale folder routes', async () => {
     vi.useFakeTimers();
     const { t, user, other, account, machineId } = await setup();
-    const alpha = await account.mutation(api.workspace.create, { name: 'Sample Alpha' });
-    const beta = await account.mutation(api.workspace.create, { name: 'Sample Beta' });
+    const alpha = await account.mutation(api.workspaces.create, { name: 'Sample Alpha' });
+    const beta = await account.mutation(api.workspaces.create, { name: 'Sample Beta' });
     const outsider = t.withIdentity({ subject: other });
-    await expect(outsider.query(api.workspace.snapshot, { workspaceId: alpha })).rejects.toThrow();
+    await expect(outsider.query(api.workspaces.snapshot, { workspaceId: alpha })).rejects.toThrow();
     await expect(outsider.mutation(api.folders.link, { machineId, path: '/fixture/other' })).rejects.toThrow();
-    await expect(account.mutation(api.workspace.create, { name: ' sample   alpha  ' })).rejects.toThrow();
+    await expect(account.mutation(api.workspaces.create, { name: ' sample   alpha  ' })).rejects.toThrow();
     await t.run((ctx) => ctx.db.insert('sessions', { userId: user, id: 'legacy', startedAt: Date.now() }));
     const parent = await account.mutation(api.folders.link, { workspaceId: alpha, machineId, path: '"C:\\Example"' });
     await expect(account.mutation(api.folders.link, { workspaceId: beta, machineId, path: 'c:/example/' })).rejects.toThrow();
@@ -369,15 +369,15 @@ describe('Convex collector and workspace capture', () => {
     await expect(t.mutation(internal.capture.ingest, { ...second, capture: { ...capture, at: capture.at - 1 } })).resolves.toBe('unlinked');
     await expect(t.mutation(internal.capture.ingest, { ...second, capture })).resolves.toBe('accepted');
     await expect(t.mutation(internal.capture.ingest, { ...second, folderLinkId: parent, capture })).resolves.toBe('accepted');
-    const read = (workspaceId?: typeof alpha) => account.query(api.workspace.snapshot, { workspaceId });
+    const read = (workspaceId?: typeof alpha) => account.query(api.workspaces.snapshot, { workspaceId });
     expect((await read())?.sessions.map(({ id }) => id)).toEqual(['legacy']);
     const left = (await read(alpha))?.actions[0];
     const right = (await read(beta))?.actions[0];
     if (!left || !right) throw new Error('Expected an action in each workspace');
     expect(left.sessionId).not.toBe(right.sessionId);
-    await expect(account.query(api.workspace.sessionDetail, { workspaceId: beta, id: left.sessionId })).resolves.toBeNull();
-    await expect(account.query(api.workspace.itemDetail, { workspaceId: alpha, kind: 'action', id: right.id })).resolves.toBeNull();
-    await account.mutation(api.workspace.review, { workspaceId: beta, ids: [left.id], reviewed: true });
+    await expect(account.query(api.sessions.detail, { workspaceId: beta, id: left.sessionId })).resolves.toBeNull();
+    await expect(account.query(api.inbox.item, { workspaceId: alpha, kind: 'action', id: right.id })).resolves.toBeNull();
+    await account.mutation(api.inbox.review, { workspaceId: beta, ids: [left.id], reviewed: true });
     expect((await read(alpha))?.actions[0].reviewed).not.toBe(true);
     await account.mutation(api.folders.unlink, { workspaceId: beta, id: child });
     const afterUnlink = await t.mutation(internal.folders.sync, { tokenHash: 'test-hash', checks: [] });
@@ -412,27 +412,27 @@ describe('Convex collector and workspace capture', () => {
     vi.stubGlobal('fetch', fetch);
     const { t, user, other, account } = await setup();
     await t.run((ctx) => ctx.db.patch(user, { email: 'sample@example.com' }));
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Sample Team' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Sample Team' });
     const connect = { workspaceId, provider: 'slack' as const, token: 'synthetic-slack-token' };
-    await expect(t.withIdentity({ subject: other }).action(api.sources.connect, connect)).rejects.toThrow();
-    await expect(t.withIdentity({ subject: other }).action(api.sources.slackMembers, { workspaceId })).rejects.toThrow();
+    await expect(t.withIdentity({ subject: other }).action(api.connections.connect, connect)).rejects.toThrow();
+    await expect(t.withIdentity({ subject: other }).action(api.slackDirectory.members, { workspaceId })).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
-    await account.action(api.sources.connect, connect);
+    await account.action(api.connections.connect, connect);
     expect(fetch).toHaveBeenCalledTimes(1);
-    const page = await account.action(api.sources.slackMembers, { workspaceId });
+    const page = await account.action(api.slackDirectory.members, { workspaceId });
     expect(page).toEqual({ me: { id: person.id, name: 'Sample Person', handle: 'sample' }, members: [{ id: person.id, name: 'Sample Person', handle: 'sample' }], nextCursor: 'example-next' });
-    const next = await account.action(api.sources.slackMembers, { workspaceId, cursor: page.nextCursor });
+    const next = await account.action(api.slackDirectory.members, { workspaceId, cursor: page.nextCursor });
     expect(next).toEqual({ members: [{ id: 'W234567890', name: 'Sample Teammate' }], nextCursor: '' });
-    await account.action(api.sources.selectSlackRecipient, { workspaceId, memberId: person.id });
-    await account.mutation(api.workspace.updateSettings, { workspaceId, value: { summaries: true } });
-    await account.mutation(api.workspace.disconnect, { provider: 'slack' });
-    const personal = await account.query(api.workspace.snapshot, {});
+    await account.action(api.slackDirectory.selectRecipient, { workspaceId, memberId: person.id });
+    await account.mutation(api.settings.update, { workspaceId, value: { summaries: true } });
+    await account.mutation(api.connections.disconnect, { provider: 'slack' });
+    const personal = await account.query(api.workspaces.snapshot, {});
     expect(personal?.settings.summaries).toBe(false);
     expect(personal?.integrations.find(({ provider }) => provider === 'slack')?.connected).toBe(false);
-    const team = await account.query(api.workspace.snapshot, { workspaceId });
+    const team = await account.query(api.workspaces.snapshot, { workspaceId });
     expect(team?.settings).toMatchObject({ slackUser: person.id, slackRecipientName: 'Sample Person', summaries: true });
     expect(team?.integrations.find(({ provider }) => provider === 'slack')?.connected).toBe(true);
-    const stored = await t.query(internal.workspace.getConnection, { userId: user, workspaceId, provider: 'slack' });
+    const stored = await t.query(internal.connections.get, { userId: user, workspaceId, provider: 'slack' });
     expect(stored?.encryptedToken).toBeTruthy();
     expect(stored?.encryptedToken).not.toContain(connect.token);
     const sessionId = 'sample-session';
@@ -447,14 +447,14 @@ describe('Convex collector and workspace capture', () => {
     const message = fetch.mock.calls[1][1];
     expect(message?.headers).toMatchObject({ Authorization: `Bearer ${connect.token}` });
     expect(message?.body).toContain(`https://reno.example.com/sessions/${sessionId}?workspace=${workspaceId}`);
-    await account.mutation(api.workspace.disconnect, { provider: 'slack', workspaceId });
-    const disconnected = await account.query(api.workspace.snapshot, { workspaceId });
+    await account.mutation(api.connections.disconnect, { provider: 'slack', workspaceId });
+    const disconnected = await account.query(api.workspaces.snapshot, { workspaceId });
     expect(disconnected?.settings.slackUser).toBe('');
   });
 
   it('identifies a folder’s workspace and moves its route without moving history', async () => {
     const { t, user, other, account, machineId } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture destination' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture destination' });
     const id = await account.mutation(api.folders.link, { machineId, path: 'C:/Fixture/Shared folder' });
     const before = await confirmRoute(t, 'test-hash', id);
     const draft = { id: 'captured-before-move', sessionId: 'fixture-session', kind: 'start' as const, at: Date.now(), refs: {} };
@@ -465,10 +465,10 @@ describe('Convex collector and workspace capture', () => {
     await expect(t.withIdentity({ subject: other }).mutation(api.folders.move, { id })).rejects.toThrow();
     await account.mutation(api.folders.move, { id, workspaceId });
     await account.mutation(api.folders.move, { id, workspaceId });
-    const personal = await account.query(api.workspace.snapshot, {});
+    const personal = await account.query(api.workspaces.snapshot, {});
     expect(personal?.folders).toEqual([]);
     expect(personal?.sessions).toHaveLength(1);
-    const destination = await account.query(api.workspace.snapshot, { workspaceId });
+    const destination = await account.query(api.workspaces.snapshot, { workspaceId });
     expect(destination?.folders).toEqual([expect.objectContaining({ id, status: 'linked' })]);
     expect(destination?.sessions).toEqual([]);
     const route = await t.mutation(internal.folders.sync, { tokenHash: before.tokenHash, checks: [] });
@@ -511,11 +511,11 @@ describe('Convex collector and workspace capture', () => {
     });
     vi.stubGlobal('fetch', fetch);
     const { t, user, other, account, machineId } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Fixture alerts' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Fixture alerts' });
     const folderId = await account.mutation(api.folders.link, { workspaceId, machineId, path: '/fixture/notifications' });
     const route = await confirmRoute(t, 'test-hash', folderId);
     const captureTime = (await t.run((ctx) => ctx.db.get('folderLinks', folderId)))!.createdAt + 1;
-    const read = () => account.query(api.workspace.inbox, { workspaceId, attention: true, apps: [], sessions: [], search: '',
+    const read = () => account.query(api.inbox.list, { workspaceId, attention: true, apps: [], sessions: [], search: '',
       paginationOpts: { cursor: null, numItems: 20 } });
     function send(id: string, command: string, result: 'ok' | 'error' = 'ok') {
       return t.mutation(internal.capture.ingest, { ...route, capture: { id, sessionId: 'fixture-session', at: Math.max(captureTime, Date.now()),
@@ -523,14 +523,14 @@ describe('Convex collector and workspace capture', () => {
     }
     const runJobs = () => t.finishAllScheduledFunctions(vi.runAllTimers);
     const change = (activityNotifications: 'off' | 'attention' | 'all') =>
-      account.mutation(api.workspace.updateSettings, { workspaceId, value: { activityNotifications } });
+      account.mutation(api.settings.update, { workspaceId, value: { activityNotifications } });
 
-    await account.action(api.sources.connect, { workspaceId, provider: 'slack', token: 'fixture-token' });
-    await account.action(api.sources.selectSlackRecipient, { workspaceId, memberId: person.id });
-    await account.mutation(api.workspace.updateCaptureRule, { workspaceId, rule: 'github_force_push', mode: 'attention' });
-    await account.mutation(api.workspace.updateCaptureRule, { workspaceId, rule: 'github_comment', mode: 'skip' });
+    await account.action(api.connections.connect, { workspaceId, provider: 'slack', token: 'fixture-token' });
+    await account.action(api.slackDirectory.selectRecipient, { workspaceId, memberId: person.id });
+    await account.mutation(api.settings.updateCaptureRule, { workspaceId, rule: 'github_force_push', mode: 'attention' });
+    await account.mutation(api.settings.updateCaptureRule, { workspaceId, rule: 'github_comment', mode: 'skip' });
     await expect(send('off', 'git push --force')).resolves.toBe('accepted');
-    expect((await account.query(api.workspace.snapshot, { workspaceId }))?.actions).toMatchObject([
+    expect((await account.query(api.workspaces.snapshot, { workspaceId }))?.actions).toMatchObject([
       { type: 'force_push', result: 'ok', reviewRequested: true },
     ]);
     await runJobs();
@@ -552,15 +552,15 @@ describe('Convex collector and workspace capture', () => {
     expect(JSON.stringify(writes)).toContain(`?workspace=${workspaceId}`);
     expect(JSON.stringify(writes)).toContain('https://reno.example.com/actions/');
     const flagged = (await read()).page.find(({ item }) => item.id.endsWith(':flagged'))!.item;
-    await account.mutation(api.workspace.review, { workspaceId, ids: [flagged.id], reviewed: true });
+    await account.mutation(api.inbox.review, { workspaceId, ids: [flagged.id], reviewed: true });
     expect((await read()).page.some(({ item }) => item.id === flagged.id)).toBe(false);
 
-    await expect(t.withIdentity({ subject: other }).action(api.sources.slackChannels, { workspaceId })).rejects.toThrow();
-    await expect(account.action(api.sources.slackChannels, { workspaceId })).resolves.toEqual({
+    await expect(t.withIdentity({ subject: other }).action(api.slackDirectory.channels, { workspaceId })).rejects.toThrow();
+    await expect(account.action(api.slackDirectory.channels, { workspaceId })).resolves.toEqual({
       channels: [{ id: channel.id, name: channel.name, private: true }], nextCursor: 'next',
     });
-    await expect(account.action(api.sources.selectSlackChannel, { workspaceId, channelId: inaccessible.id })).rejects.toThrow();
-    await account.action(api.sources.selectSlackChannel, { workspaceId, channelId: channel.id });
+    await expect(account.action(api.slackDirectory.selectChannel, { workspaceId, channelId: inaccessible.id })).rejects.toThrow();
+    await account.action(api.slackDirectory.selectChannel, { workspaceId, channelId: channel.id });
     await change('all');
     rateLimit = true;
     await send('routine-all', 'git push');
@@ -569,7 +569,7 @@ describe('Convex collector and workspace capture', () => {
     expect(writes).toHaveLength(3);
     expect(writes[2]).toMatchObject({ channel: channel.id, text: expect.stringContaining('Fixture alerts') });
     expect(writes[2].text).not.toContain('Needs attention');
-    const settings = (await account.query(api.workspace.snapshot, { workspaceId }))?.settings;
+    const settings = (await account.query(api.workspaces.snapshot, { workspaceId }))?.settings;
     expect(settings).toMatchObject({ slackUser: '', slackChannel: { id: channel.id, name: channel.name } });
 
     const sentryConnection = await t.run((ctx) => ctx.db.insert('integrations', {
@@ -579,7 +579,7 @@ describe('Convex collector and workspace capture', () => {
       kind: 'tool', tool: 'mcp__sentry__update_issue', refs: { issue: 'WEB-2', sentryResolution: true } } });
     await runJobs();
     expect(writes).toHaveLength(4);
-    const sentry = (await account.query(api.workspace.snapshot, { workspaceId }))!.actions.find(({ app }) => app === 'sentry')!;
+    const sentry = (await account.query(api.workspaces.snapshot, { workspaceId }))!.actions.find(({ app }) => app === 'sentry')!;
     const check = { id: sentry.id, connectionId: sentryConnection, encryptedToken: 'fixture-sentry',
       outcome: { checkedAt: Date.now(), events: 1, capped: false, url: 'https://fixture.sentry.io/issues/2/', issueStatus: 'unresolved' as const } };
     await t.mutation(internal.sentry.saveCheck, check);
@@ -592,7 +592,7 @@ describe('Convex collector and workspace capture', () => {
     const quietTime = new Date(Date.now() + 24 * 60 * 60 * 1_000);
     quietTime.setUTCHours(22, 0, 0, 0);
     vi.setSystemTime(quietTime);
-    await account.mutation(api.workspace.updateSettings, { workspaceId,
+    await account.mutation(api.settings.update, { workspaceId,
       value: { quietStart: '22:00', quietEnd: '22:01', timeZone: 'UTC' } });
     await send('during-quiet-hours', 'git push');
     await vi.advanceTimersByTimeAsync(1);
@@ -602,21 +602,21 @@ describe('Convex collector and workspace capture', () => {
     expect(writes).toHaveLength(6);
     expect(writes[5].channel).toBe(channel.id);
     vi.setSystemTime(new Date(quietTime.getTime() + 24 * 60 * 60 * 1_000));
-    await account.mutation(api.workspace.updateSettings, { workspaceId, value: { quietHoursEnabled: false } });
-    expect((await account.query(api.workspace.snapshot, { workspaceId }))?.settings).toMatchObject({
+    await account.mutation(api.settings.update, { workspaceId, value: { quietHoursEnabled: false } });
+    expect((await account.query(api.workspaces.snapshot, { workspaceId }))?.settings).toMatchObject({
       quietHoursEnabled: false, quietStart: '22:00', quietEnd: '22:01', timeZone: 'UTC',
     });
     await send('quiet-hours-off', 'git push');
     await vi.advanceTimersByTimeAsync(1);
     await t.finishInProgressScheduledFunctions();
     expect(writes).toHaveLength(7);
-    await account.mutation(api.workspace.disconnect, { provider: 'slack', workspaceId });
-    expect((await account.query(api.workspace.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
+    await account.mutation(api.connections.disconnect, { provider: 'slack', workspaceId });
+    expect((await account.query(api.workspaces.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
   });
 
   it('applies capture rules at ingestion and keeps Slack settings and other workspaces separate', async () => {
     const { t, user, other, account, machineId } = await setup();
-    const workspaceId = await account.mutation(api.workspace.create, { name: 'Sample Capture' });
+    const workspaceId = await account.mutation(api.workspaces.create, { name: 'Sample Capture' });
     const firstFolder = await account.mutation(api.folders.link, { workspaceId, machineId, path: '/fixture/first' });
     const personalFolder = await account.mutation(api.folders.link, { machineId, path: '/fixture/personal' });
     const route = await confirmRoute(t, 'test-hash', firstFolder);
@@ -630,21 +630,21 @@ describe('Convex collector and workspace capture', () => {
     const send = (capture: typeof base) => t.mutation(internal.capture.ingest, { ...route, capture });
     await expect(send(base)).resolves.toBe('accepted');
     const rule = 'github_comment';
-    await expect(t.withIdentity({ subject: other }).mutation(api.workspace.updateCaptureRule, { workspaceId, rule, enabled: false })).rejects.toThrow();
-    await account.mutation(api.workspace.updateCaptureRule, { workspaceId, rule, enabled: false });
+    await expect(t.withIdentity({ subject: other }).mutation(api.settings.updateCaptureRule, { workspaceId, rule, enabled: false })).rejects.toThrow();
+    await account.mutation(api.settings.updateCaptureRule, { workspaceId, rule, enabled: false });
     await send({ ...base, id: 'skipped-shell' });
     await send({ ...base, id: 'skipped-mcp', tool: 'mcp__github__add_issue_comment', command: '' });
     await send({ ...base, id: 'still-pushed', command: 'git push' });
     await t.mutation(internal.capture.ingest, { ...personal, capture: { ...base, id: 'personal-comment' } });
     const events = await t.run((ctx) => ctx.db.query('events').collect());
     expect(events.map(({ capture }) => capture.id.split(':').at(-1)).sort()).toEqual(['first-comment', 'personal-comment', 'still-pushed']);
-    const named = await account.query(api.workspace.snapshot, { workspaceId });
+    const named = await account.query(api.workspaces.snapshot, { workspaceId });
     expect(named?.actions.map(({ type }) => type).sort()).toEqual(['comment', 'push']);
     expect(named?.settings.summaries).toBe(true);
-    expect((await account.query(api.workspace.snapshot, {}))?.actions.map(({ type }) => type)).toEqual(['comment']);
-    await account.mutation(api.workspace.updateCaptureRule, { workspaceId, rule, enabled: true });
+    expect((await account.query(api.workspaces.snapshot, {}))?.actions.map(({ type }) => type)).toEqual(['comment']);
+    await account.mutation(api.settings.updateCaptureRule, { workspaceId, rule, enabled: true });
     await send({ ...base, id: 'enabled-again' });
-    expect((await account.query(api.workspace.snapshot, { workspaceId }))?.actions).toHaveLength(3);
+    expect((await account.query(api.workspaces.snapshot, { workspaceId }))?.actions).toHaveLength(3);
   });
 
   it('discards legacy final responses and safely completes queued analysis jobs', async () => {
@@ -662,6 +662,6 @@ describe('Convex collector and workspace capture', () => {
     await t.action(internal.pipeline.processEvent, { eventId });
     expect(fetch).not.toHaveBeenCalled();
     expect(await t.run((ctx) => ctx.db.query('claims').collect())).toEqual([]);
-    expect((await account.query(api.workspace.snapshot, {}))?.sessions).toEqual([]);
+    expect((await account.query(api.workspaces.snapshot, {}))?.sessions).toEqual([]);
   });
 });

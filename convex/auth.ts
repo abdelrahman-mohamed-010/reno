@@ -1,11 +1,11 @@
-import { env } from './_generated/server';
 import GitHub from '@auth/core/providers/github';
 import Resend from '@auth/core/providers/resend';
 import { Password } from '@convex-dev/auth/providers/Password';
 import { convexAuth } from '@convex-dev/auth/server';
 import { ConvexError } from 'convex/values';
 import { z } from 'zod';
-import { emailAuthConfigured, githubAuthConfigured } from './lib';
+import { env } from './_generated/server';
+import { emailAuthConfigured, githubAuthConfigured } from './model/features';
 
 const emailAddress = z.string().trim().toLowerCase().max(254).email();
 

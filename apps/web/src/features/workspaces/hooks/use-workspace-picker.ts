@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { api, type Id } from '@/lib/convex';
 
 export function useWorkspacePicker(onCreate: (id: Id<'workspaces'>) => void, onError: (error: unknown) => void) {
-  const create = useConvexMutation(api.workspace.create);
+  const create = useConvexMutation(api.workspaces.create);
   const trigger = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);

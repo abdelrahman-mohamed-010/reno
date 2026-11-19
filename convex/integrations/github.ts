@@ -18,3 +18,18 @@ export function githubTokenExchange(fields: Record<string, string>) {
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
   });
 }
+
+// Scopes that let a token change repositories. Reno reads, and writes only for Undo and corrections.
+const writeScopes = /^(?:repo|public_repo|workflow|delete_repo|write:.+|admin:.+)$/;
+
+/** A plain warning when a personal token can do more than Reno needs. Classic and OAuth tokens report their scopes. */
+export async function githubTokenWarning(token: string) {
+  try {
+    const response = await github('user', { token });
+    const header = response.headers.get('x-oauth-scopes');
+    if (header === null) return 'Reno can’t see this token’s permissions. Make sure it is read-only, or install the GitHub App instead.';
+    const scopes = header.split(',').map((scope) => scope.trim()).filter(Boolean);
+    const risky = scopes.filter((scope) => writeScopes.test(scope));
+    return risky.length ? `This token can change every repository it can reach (${risky.join(', ')}). Reno only reads, and writes only for Undo. Install the GitHub App instead.` : undefined;
+  } catch { return undefined; }
+}

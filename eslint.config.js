@@ -7,7 +7,8 @@ export default ts.config(
   { ignores: ['**/dist/**', 'convex/_generated/**', '.reno/**', '.convex/**', 'storybook-static/**'] },
   { files: ['**/*.ts', '**/*.tsx'], extends: [js.configs.recommended, ...ts.configs.recommended] },
   { files: ['**/*.tsx'], plugins: { 'react-hooks': hooks }, rules: hooks.configs.recommended.rules },
-  { files: ['convex/workspace.ts'], rules: { '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }] } },
+  // toAction strips storage fields by destructuring them away.
+  { files: ['convex/model/actions.ts'], rules: { '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }] } },
   // The backend follows Convex's own rules (docs.convex.dev/eslint), with type information so promises are always awaited.
   ...convexPlugin.configs.recommended,
   {

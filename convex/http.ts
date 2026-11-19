@@ -5,7 +5,7 @@ import { internal } from './_generated/api';
 import { clean, redact } from '../packages/core/index';
 import { captureSchema } from '../packages/core/capture-schema';
 import { folderCheck } from '../packages/core/folders';
-import { randomToken, sha256 } from './lib';
+import { randomToken, sha256 } from './model/crypto';
 import { auth } from './auth';
 
 const http = httpRouter();

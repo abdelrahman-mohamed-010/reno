@@ -5,7 +5,7 @@ import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
-import { encrypt } from '../convex/lib';
+import { encrypt } from '../convex/model/crypto';
 
 type Call = { method: string; url: string; body?: unknown };
 
@@ -23,7 +23,7 @@ async function setup(routes: (call: Call) => Response) {
   workpool.register(t, 'claimChecks');
   const userId = await t.run((ctx) => ctx.db.insert('users', { name: 'Test user' }));
   const account = t.withIdentity({ subject: userId });
-  const workspaceId = await account.mutation(api.workspace.create, { name: 'Acme' });
+  const workspaceId = await account.mutation(api.workspaces.create, { name: 'Acme' });
   await t.run(async (ctx) => {
     await ctx.db.insert('integrations', { userId, workspaceId, provider: 'github', encryptedToken: await encrypt('github-token') });
     await ctx.db.insert('integrations', { userId, workspaceId, provider: 'linear', encryptedToken: await encrypt('lin_api_fixture') });
