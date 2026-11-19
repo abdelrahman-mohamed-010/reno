@@ -149,7 +149,7 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
   const location = exact ?? locations.find((candidate) => !candidate.id);
   const issueId = text(location?.issue ?? issue.identifier ?? input.issueId ?? input.issue_id, 80);
   // A comment on a Linear code review: keep the review's link, which Reno resolves to the GitHub pull request.
-  const review = [input.urlOrId, input.url, input.reviewUrl, input.diffUrl, input.id, ...returnedLinks]
+  const review = [input.urlOrId, input.url, input.reviewUrl, input.review_url, input.diffUrl, input.id, response.reviewUrl, ...returnedLinks]
     .flatMap((candidate) => linearReviewLocation(string(candidate)) ?? [])[0];
   return { content, destination: issueId, refs: { ...base.refs, author,
     issue: issueId, url: location?.url, commentId: id ?? linearCommentId(exact?.id), review: review?.url,
@@ -244,11 +244,14 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     : [];
   const printedUrl = printedUrls.length === 1 ? printedUrls[0] : undefined;
   const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
+  const canonicalPr = real?.app === 'github' && refs.repo && refs.pr && /^[\w.-]+\/[\w.-]+$/.test(refs.repo)
+    ? `https://github.com/${refs.repo}/pull/${refs.pr}` : undefined;
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
       : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
     ...(printedUrl && printedPr && { refs: { ...refs, repo: printedUrl[1], pr: printedPr, url: `https://github.com/${printedUrl[1]}/pull/${printedPr}` } }),
     ...(printedUrls.length > 1 && { refs: { ...refs, url: undefined } }),
+    ...(canonicalPr && !refs.url && !printedUrl && { refs: { ...refs, url: canonicalPr } }),
     ...comment,
     error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });

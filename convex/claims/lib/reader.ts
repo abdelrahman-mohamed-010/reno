@@ -40,7 +40,7 @@ Return JSON that matches the schema. For each statement:
 - A statement often needs several checks. "Brief reads calls_answered (F-1388): <PR link>" needs pr.links_issue and pr.diff_contains. "Fixed the crash in #42, merged and live" needs pr.ci_passed, pr.merged and unsupported("deployed to production").
 - "Fixed" or "resolved" with a pull request means pr.ci_passed, plus pr.merged only if the message says it merged, shipped or is live, plus sentry.quiet if a Sentry issue is named.
 - When session.postedOn is set, the message is a comment or review on that pull request. A statement about the change under review without its own number ("CI is green", "the migration is additive") is about postedOn. A statement about another pull request the message names keeps that one.
-- Use pr numbers and repos only from the message or the session. When the message gives a bare number like #308 next to links from one repo, use that repo. Never guess a number that isn't written.
+- Use pr numbers and repos only from the message or the known pull requests. A bare number like #308 is not evidence of a repository. For an explicit claim about #308 with no repository, return the number and leave the repo unspecified.
 - Use the person's name as written in the message.
 
 Do not list:

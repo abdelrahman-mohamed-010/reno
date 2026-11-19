@@ -3,17 +3,30 @@
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, env } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, redact, shareSignature, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
-import { sha256 } from '../model/crypto';
+import { claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, redact, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
+import { githubCommentLocation, linearReviewLocation } from '../../packages/core/comments';
+import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { AiError, aiFailure, extractStatements } from './lib/reader';
 import { refreshAction, schedule } from './lib/queue';
 import { claimCheck } from '../validators';
 import { scope } from './lib/queue';
+import { readLinearIssueLinks } from '../integrations/providers/linear';
 
 const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
 
 const sessionActions = 50;
+
+/** The working folder is context, not evidence of which repository a PR belongs to. */
+function capturedPull(item: Action) {
+  if (item.app === 'github') {
+    const location = githubCommentLocation(item.refs.url);
+    if (location?.parent === 'pull' && (!item.refs.pr || item.refs.pr === location.number)) return { repo: location.repo, pr: location.number };
+  }
+  if (item.app === 'linear' && linearReviewLocation(item.refs.review) && item.refs.repo && item.refs.pr) {
+    return { repo: item.refs.repo, pr: item.refs.pr };
+  }
+}
 
 export const extractionInput = internalQuery({
   args: { ...scope, actionId: v.string() },
@@ -36,17 +49,19 @@ export const extractionInput = internalQuery({
     const sentryIssues = new Set<string>();
     for (const row of recent) {
       const rowRepo = row.refs.repo ?? repo;
-      if (row.refs.pr && rowRepo) prs.set(`${rowRepo.toLowerCase()}#${row.refs.pr}`, { repo: rowRepo, pr: row.refs.pr });
+      const captured = capturedPull(row);
+      const mentioned = row.result === 'ok' && row.content ? textReferences(row.content).prs : [];
+      for (const pull of captured ? [captured, ...mentioned] : mentioned) prs.set(`${pull.repo.toLowerCase()}#${pull.pr}`, pull);
       if (row.app === 'sentry' && row.refs.issue) sentryIssues.add(row.refs.issue);
       else if (row.refs.issue && /^[A-Z][A-Z0-9]*-\d+$/i.test(row.refs.issue)) issues.add(row.refs.issue.toUpperCase());
       else if (row.refs.issue && rowRepo && /^#\d+$/.test(row.refs.issue)) issues.add(`${rowRepo}${row.refs.issue}`);
     }
     const text = item.content;
-    const subjectRepo = item.refs.repo ?? repo;
-    const subject = item.refs.pr && subjectRepo ? { repo: subjectRepo, pr: item.refs.pr } : undefined;
+    const subject = capturedPull(item);
     if (subject) prs.set(`${subject.repo.toLowerCase()}#${subject.pr}`, subject);
     return {
       text, source: source.source, destination: item.destination, sessionId,
+      linearIssue: item.app === 'linear' && /^[A-Z][A-Z0-9]*-\d+$/i.test(item.refs.issue ?? '') ? item.refs.issue : undefined,
       context: { text, repo, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues], subject } satisfies ClaimContext,
       session: { repo, branch: session?.branch },
     };
@@ -103,13 +118,27 @@ export const extract = internalAction({
       return;
     }
     let raw: unknown;
+    const refs = textReferences(input.text);
+    const context: ClaimContext = input.context;
+    if (input.linearIssue && refs.numbers.some((pr) => !refs.prs.some((known) => known.pr === pr))) {
+      try {
+        const connection = await ctx.runQuery(internal.integrations.connections.get, { userId, workspaceId, provider: 'linear' });
+        if (connection) {
+          const links = await readLinearIssueLinks(await decrypt(connection.encryptedToken), input.linearIssue);
+          context.relatedPrs = links.flatMap((url) => {
+            const found = githubCommentLocation(url);
+            return found?.parent === 'pull' && refs.numbers.includes(found.number) ? [{ pr: found.number, repo: found.repo }] : [];
+          });
+        }
+      } catch { /* Unavailable attachments leave the pull request unresolved. */ }
+    }
     try {
       const result = await extractStatements({
         source: input.source, destination: input.destination, text: redact(input.text).slice(0, 5000),
         session: {
           repo: input.session.repo, branch: input.session.branch, issues: input.context.issues, sentryIssues: input.context.sentryIssues,
           postedOn: input.context.subject && `${input.context.subject.repo}#${input.context.subject.pr}`,
-          pullRequests: input.context.prs.map(({ repo, pr }) => `${repo}#${pr}`),
+          pullRequests: [...context.prs, ...(context.relatedPrs ?? [])].map(({ repo, pr }) => `${repo}#${pr}`),
         },
       });
       raw = result.statements;

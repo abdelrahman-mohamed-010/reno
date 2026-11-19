@@ -9,14 +9,14 @@ import { api, internal } from '../convex/_generated/api';
 const repo = 'acme/web';
 const sha = 'a'.repeat(40);
 const slackText = `@Fahad all three are up:
-#308 is merged. Your round 7 note is pinned in https://github.com/acme/web/pull/309
+#308 is merged. See https://github.com/acme/web/pull/308. Your round 7 note is pinned in https://github.com/acme/web/pull/309
 Brief reads calls_answered and calls_ai_answered (F-1388): https://github.com/acme/web/pull/311
-@Sam Rivera #310 and #311 are on you for review.`;
+@Sam Rivera #310 and #311 are on you for review. The export is at https://github.com/acme/web/pull/310.`;
 
 type Statement = { quote: string; meaning: string; confidence: number; checks: Record<string, unknown>[] };
 const said = (quote: string, checks: Record<string, unknown>[]): Statement => ({ quote, meaning: quote, confidence: 0.95, checks });
 
-function fixtures(statements: () => Statement[]) {
+function fixtures(statements: () => Statement[], attachments: string[] = []) {
   const slack: Record<string, unknown>[] = [];
   const github: { path: string; body?: unknown }[] = [];
   let ai = 0;
@@ -51,6 +51,9 @@ function fixtures(statements: () => Statement[]) {
       const path = url.pathname;
       github.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (path === '/user') return Response.json({ login: 'me' });
+      if (path === '/repos/acme/dialer/pulls/2175') {
+        return Response.json({ state: 'closed', merged: true, html_url: 'https://github.com/acme/dialer/pull/2175' });
+      }
       if (path === `/repos/${repo}`) return Response.json({ full_name: repo });
       const pull = /^\/repos\/acme\/web\/pulls\/(\d+)$/.exec(path);
       if (pull) return pulls[Number(pull[1])] ? Response.json(pulls[Number(pull[1])]) : new Response(null, { status: 404 });
@@ -61,6 +64,13 @@ function fixtures(statements: () => Statement[]) {
       if (path.endsWith('/check-runs')) return Response.json({ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'success' }] });
       if (path.endsWith('/status')) return Response.json({ state: 'success', statuses: [] });
       if (/\/issues\/\d+\/comments$/.test(path)) return Response.json({ html_url: `https://github.com/${repo}/pull/308#issuecomment-1` }, { status: 201 });
+    }
+    if (url.hostname === 'api.linear.app') {
+      const request = JSON.parse(String(init?.body));
+      if (request.query.includes('viewer')) return Response.json({ data: { viewer: { id: 'fixture-viewer' } } });
+      if (request.query.includes('RenoIssueAttachments') && request.variables.id === 'ENG-42') {
+        return Response.json({ data: { issue: { identifier: 'ENG-42', attachments: { nodes: attachments.map((url) => ({ url })) } } } });
+      }
     }
     throw new Error(`Unexpected request ${url.hostname}${url.pathname}`);
   });
@@ -196,6 +206,26 @@ describe('claim checks', () => {
     const [claim] = await account.query(api.claims.review.forAction, { workspaceId, actionId: item.id });
     expect(claim.checks[0]).toMatchObject({ state: 'unavailable', unavailable: 'not_connected', note: 'GitHub isn’t connected in this workspace.' });
     expect(fake.github).toEqual([]);
+  });
+
+  it('checks a bare PR number using its Linear attachment across repositories', async () => {
+    const fake = fixtures(() => [said('#2175 is merged', [{ name: 'pr.merged', repo, pr: 2175 }])],
+      ['https://github.com/acme/dialer/pull/2175', 'https://github.com/acme/web/pull/317']);
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'linear', token: 'lin_api_fixture' });
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true } });
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id: 'linear-message', kind: 'tool', sessionId: 'frontend-session', tool: 'mcp__linear__save_comment',
+      at: at(), result: 'ok', content: '#2175 is merged. Can I start step 2?', repo, destination: 'ENG-42', refs: { repo, issue: 'ENG-42' },
+    } });
+    await runJobs();
+    const item = (await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.actions[0];
+    expect(item).toMatchObject({ claimState: 'true' });
+    const [claim] = await account.query(api.claims.review.forAction, { workspaceId, actionId: item!.id });
+    expect(claim.checks[0]).toMatchObject({ state: 'holds', args: { repo: 'acme/dialer', pr: 2175 } });
+    expect(fake.github.map(({ path }) => path)).toContain('/repos/acme/dialer/pulls/2175');
+    expect(fake.github.map(({ path }) => path)).not.toContain('/repos/acme/web/pulls/2175');
   });
 
   it('flags a Sentry fix that stops holding, counting errors only after the pull request merged', async () => {
