@@ -263,7 +263,7 @@ export const record = internalMutation({
     await refreshAction(ctx, item, settings);
     const destination = slackDestination(settings);
     if (raised && destination && settings.activityNotifications && settings.activityNotifications !== 'off') {
-      await ctx.scheduler.runAfter(0, internal.pipeline.deliverNotification, {
+      await ctx.scheduler.runAfter(0, internal.notifications.deliverNotification, {
         notification: { kind: 'claim', userId: claim.userId, workspaceId: claim.workspaceId, id: claim.id, destination },
       });
     }
