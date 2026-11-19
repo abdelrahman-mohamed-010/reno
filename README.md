@@ -18,7 +18,7 @@ Claude Code and Cursor now comment on pull requests, post in Slack and close Lin
 - **Claims, checked.** When an agent tells someone "#310 is merged and CI is green", Reno checks GitHub, Linear and Sentry and marks it true, partly true or false, with the evidence. If it changes later, for example an error comes back, you hear about it.
 - **Undo.** Delete a comment, close a pull request or trash a ticket the agent created, in one confirmed click.
 - **Needs attention, not noise.** Force pushes, failures and wrong claims go to the top. Everything else stays quiet unless you ask for it.
-- **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send enabled Slack notifications, and perform supported actions such as Undo or Post correction when you request them. Stored integration tokens are encrypted.
+- **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send the Slack messages and emails your workflows ask for, and perform supported actions such as Undo or Post correction when you request them (or when a workflow you opted in does, after a cancel window). Stored integration tokens are encrypted.
 
 Works with **Claude Code** and **Cursor's agent**, and checks against **GitHub**, **Linear**, **Slack** and **Sentry**.
 

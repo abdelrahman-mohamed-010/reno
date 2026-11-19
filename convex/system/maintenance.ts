@@ -1,10 +1,13 @@
 // Scheduled housekeeping: removing activity past its retention period.
 import { internalMutation } from '../_generated/server';
+import { cancelEngine, cleanupEngine } from '../workflows/engine';
+
+const day = 24 * 60 * 60 * 1000;
 
 export const retention = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - 7 * day;
     for (const table of ['actions', 'claims', 'statements', 'notifications', 'deliveries'] as const) {
       const rows = await ctx.db.query(table).withIndex('by_at', (q) => q.lt('at', cutoff)).take(200);
       for (const row of rows) {
@@ -16,6 +19,16 @@ export const retention = internalMutation({
     for (const row of await ctx.db.query('events').withIndex('by_at', (q) => q.lt('capture.at', cutoff)).take(200)) await ctx.db.delete('events', row._id);
     for (const row of await ctx.db.query('sessions').withIndex('by_started', (q) => q.lt('startedAt', cutoff)).take(200)) {
       await ctx.db.delete('sessions', row._id);
+    }
+    // "Only once per…" windows last at most seven days.
+    for (const row of await ctx.db.query('workflowMarks').withIndex('by_at', (q) => q.lt('at', cutoff)).take(200)) await ctx.db.delete('workflowMarks', row._id);
+    // Runs can wait up to seven days, so their history is kept a day longer. The engine's copy goes with them.
+    for (const run of await ctx.db.query('workflowRuns').withIndex('by_at', (q) => q.lt('at', cutoff - day)).take(100)) {
+      if (run.engineId) {
+        if (run.status === 'running') await cancelEngine(ctx, run.engineId);
+        await cleanupEngine(ctx, run.engineId);
+      }
+      await ctx.db.delete('workflowRuns', run._id);
     }
   },
 });

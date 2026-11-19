@@ -1,34 +1,46 @@
 import type { Action, Settings } from './index';
-import type { CaptureMode } from './capture-rules';
+import { actionCaptureRule, captureRuleLabel, type CaptureMode } from './capture-rules';
 
 
 export type ActivityNotifications = 'off' | 'attention' | 'all';
 export type SlackChannel = { id: string; name: string; private: boolean };
-export type SlackChannelPage = { channels: SlackChannel[]; nextCursor: string };
+export type SlackChannelPage = { channels: SlackChannel[]; nextCursor: string; team?: string };
 export type SlackDestination = { kind: 'dm' | 'channel'; id: string };
 
 export function quietHoursActive({ quietStart, quietEnd, quietHoursEnabled }: Pick<Settings, 'quietStart' | 'quietEnd' | 'quietHoursEnabled'>) {
   return quietHoursEnabled !== false && Boolean(quietStart && quietEnd && quietStart !== quietEnd);
 }
 
-export function slackDestination(settings: Settings): SlackDestination | undefined {
-  if (settings.slackChannel) return { kind: 'channel', id: settings.slackChannel.id };
-  if (settings.slackUser) return { kind: 'dm', id: settings.slackUser };
+type Attention = Pick<Action, 'reviewed' | 'result' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'app' | 'type' | 'title' | 'destination'>;
+
+/** Why an item is in Needs attention, most serious first: Reno's built-in rules, then your rules, then workflows. */
+export type FlagReason = { by: 'reno' | 'capture rule' | 'claim rule' | 'workflow'; label: string; message: string };
+
+export function flagReasons(item: Attention): FlagReason[] {
+  if (item.reviewed) return [];
+  const reasons: FlagReason[] = [];
+  if (item.result === 'error') reasons.push({ by: 'reno', label: 'failed write', message: 'The tool call returned an error.' });
+  if (item.claimState === 'false') reasons.push({ by: 'reno', label: 'false claim', message: 'A claim in this message isn’t true.' });
+  if (item.claimState === 'broke_later') reasons.push({ by: 'reno', label: 'claim stopped holding', message: 'A claim in this message stopped holding.' });
+  if (item.sentryOutcome?.events) reasons.push({ by: 'reno', label: 'Sentry error came back', message: 'Sentry found new events after resolution.' });
+  if (item.reviewRequested) {
+    reasons.push({ by: 'capture rule', label: captureRuleLabel(actionCaptureRule(item)), message: 'Your capture rule requires review.' });
+  }
+  if (item.claimAttention) reasons.push({ by: 'claim rule', label: 'review every claim', message: 'Your claim rule requires review.' });
+  if (item.workflowFlag) {
+    reasons.push({ by: 'workflow', label: item.workflowFlag.name, message: `The workflow “${item.workflowFlag.name}” flagged it.` });
+  }
+  return reasons;
 }
 
-export function attentionReason({ reviewed, result, sentryOutcome, reviewRequested, claimState, claimAttention }: Action) {
-  if (reviewed) return undefined;
-  if (result === 'error') return 'The tool call returned an error.';
-  if (claimState === 'false') return 'A claim in this message isn’t true.';
-  if (claimState === 'broke_later') return 'A claim in this message stopped holding.';
-  if (sentryOutcome?.events) return 'Sentry found new events after resolution.';
-  if (reviewRequested) return 'Your capture rule requires review.';
-  if (claimAttention) return 'Your claim rule requires review.';
+/** "Flagged by: false claim", "Capture rule: Branch force-pushed", "Workflow: Deploy check". */
+export function flagLabel({ by, label }: FlagReason) {
+  if (by === 'reno') return `Flagged by: ${label}`;
+  return `${by === 'workflow' ? 'Workflow' : by === 'capture rule' ? 'Capture rule' : 'Claim rule'}: ${label}`;
 }
 
-export function slackActivityDestination(settings: Settings, item: Action) {
-  if (settings.activityNotifications === 'all' ||
-      (settings.activityNotifications === 'attention' && attentionReason(item))) return slackDestination(settings);
+export function attentionReason(item: Attention) {
+  return flagReasons(item)[0]?.message;
 }
 
 /** Claim checks need the workspace switch on. The rule decides whether a false claim or every claim needs review. */

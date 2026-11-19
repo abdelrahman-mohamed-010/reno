@@ -1,0 +1,57 @@
+// What provider steps read before they run: for a delivery, the workspace, account, Slack connection and the actions a
+// summary or digest covers; for an evidence check, the GitHub and Sentry connections and the session. Loaded from a
+// run's scope and event, so a real run (steps.ts) and a test run (test.ts) read exactly the same things.
+import type { QueryCtx } from '../../../_generated/server';
+import type { Doc } from '../../../_generated/dataModel';
+import { defaultSettings } from '../../../../packages/core/index';
+import { emailAuthConfigured } from '../../../model/features';
+import { toAction } from '../../../model/actions';
+import { workspaceRow } from '../../../model/settings';
+import type { DeliveryData } from './delivery';
+import type { EvidenceData } from './evidence';
+
+type RunScope = Pick<Doc<'workflowRuns'>, 'userId' | 'workspaceId' | 'event'>;
+
+/** Everything a Slack message or email needs except what earlier steps found, which only a real run has. */
+export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, event }: RunScope): Promise<Omit<DeliveryData, 'findings'>> {
+  const userKey = ctx.db.normalizeId('users', userId);
+  const [row, workspace, user, slack] = await Promise.all([
+    workspaceRow(ctx, { userId, workspaceId }), workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
+    userKey ? ctx.db.get('users', userKey) : null,
+    ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique(),
+  ]);
+  let rows: Doc<'actions'>[] = [];
+  let partial = false;
+  if (event.type === 'session') {
+    rows = (await ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) =>
+      q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', event.sessionId)).take(150));
+  } else if (event.type === 'schedule') {
+    const limit = 500;
+    rows = await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) =>
+      q.eq('userId', userId).eq('workspaceId', workspaceId).gte('at', event.since).lt('at', event.at)).order('desc').take(limit);
+    partial = rows.length === limit;
+  }
+  return {
+    settings: row?.settings ?? defaultSettings, name: workspace?.name ?? row?.personalName ?? 'Personal',
+    email: user?.email, emailEnabled: emailAuthConfigured(),
+    slack: slack && { _id: slack._id, encryptedToken: slack.encryptedToken, team: slack.team, error: slack.error },
+    actions: rows.map(toAction), partial,
+  };
+}
+
+export async function loadEvidenceData(ctx: QueryCtx, { userId, workspaceId, event }: RunScope): Promise<EvidenceData> {
+  const connection = (provider: 'github' | 'sentry') => ctx.db.query('integrations')
+    .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique();
+  const actionId = 'actionId' in event ? event.actionId : undefined;
+  const item = actionId ? await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique() : null;
+  const sessionId = event.type === 'session' ? event.sessionId : item && item.workspaceId === workspaceId ? item.sessionId : undefined;
+  const [github, sentry, session] = await Promise.all([
+    connection('github'), connection('sentry'),
+    sessionId ? ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique() : null,
+  ]);
+  return {
+    github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp },
+    sentry: sentry?.sentry ? { connection: sentry.sentry, encryptedToken: sentry.encryptedToken } : null,
+    session: session && session.workspaceId === workspaceId ? { repo: session.repo, branch: session.branch } : null,
+  };
+}

@@ -67,6 +67,13 @@ export function MessageBody({ author, via, service, time, children }: {
   </div>;
 }
 
+/** Lines of text while a message loads, in its place. */
+export function MessageSkeleton({ label }: { label: string }) {
+  return <div role="status" aria-label={label} className="grid gap-(--space-3) px-(--space-6) py-(--space-5) motion-safe:animate-pulse">
+    <Skeleton className="h-3 w-full"/><Skeleton className="h-3 w-4/5"/><Skeleton className="h-3 w-2/5"/>
+  </div>;
+}
+
 export function MessagePlaceholder({ children }: { children: ReactNode }) {
   return <p className="px-(--space-6) py-(--space-5) text-ink-3">{children}</p>;
 }

@@ -344,6 +344,10 @@ The inbox attention filter adds `claimAttention == true`. When a statement is ra
 
 ## 10. Notifications
 
+> **Now workflows.** Claim alerts are sent by workflows (see [workflows-plan.md](workflows-plan.md)): the *Claim isn't
+> true* trigger with a *Send a Slack message* step that replies in the item's thread. Workspaces that had the settings
+> below were converted to that workflow. The rest of this section is the original design.
+
 They use the existing Slack destination, quiet hours, deduplication and rate-limit retries.
 
 | Event | Sent when `activityNotifications` is |

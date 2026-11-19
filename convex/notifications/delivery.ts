@@ -1,12 +1,11 @@
-// Notifications: delivery, sending each one once, and the context each kind needs. The logic is in lib/deliver.ts.
+// Sending each message once, and remembering where it landed so later messages about the same item reply in its
+// thread. Workflow steps (workflows/lib/delivery.ts) decide what to send and where; messages live in lib/.
 import { v } from 'convex/values';
-import { internalAction, internalMutation, internalQuery } from '../_generated/server';
-import { internal } from '../_generated/api';
-import { defaultSettings } from '../../packages/core/index';
-import { workspaceRow } from '../model/settings';
-import { deliver, notification, scope } from './lib/deliver';
+import { internalMutation, internalQuery } from '../_generated/server';
 
-/** Reserves a notification key, so each one is sent once. Null when it was already sent. */
+const threadKey = (actionId: string, target: string) => `thread:${actionId}:${target}`;
+
+/** Reserves a message key, so each message is sent once. Null when it was already sent. */
 export const reserveNotification = internalMutation({
   args: { userId: v.string(), key: v.string() },
   handler: async (ctx, args) => {
@@ -16,66 +15,36 @@ export const reserveNotification = internalMutation({
   },
 });
 
-/** Remembers where a notification landed, so later ones about the same item reply in its thread. */
+/** Gives a reservation back when the provider refused the message (a rate limit), so it can be sent later. */
+export const releaseNotification = internalMutation({
+  args: { reservation: v.id('notifications') },
+  handler: async (ctx, { reservation }) => {
+    if (await ctx.db.get('notifications', reservation)) await ctx.db.delete('notifications', reservation);
+  },
+});
+
+/**
+ * Remembers where a message landed. The first message about an item at a destination becomes the thread that later
+ * messages about it reply in.
+ */
 export const saveDelivery = internalMutation({
-  args: { reservation: v.id('notifications'), target: v.string(), channel: v.string(), ts: v.optional(v.string()) },
-  handler: async (ctx, { reservation, target, channel, ts }) => {
+  args: { userId: v.string(), reservation: v.id('notifications'), target: v.string(), channel: v.string(), ts: v.optional(v.string()), actionId: v.optional(v.string()) },
+  handler: async (ctx, { userId, reservation, target, channel, ts, actionId }) => {
     if (await ctx.db.get('notifications', reservation)) await ctx.db.patch('notifications', reservation, { target, channel, ts });
+    if (!actionId || !ts) return;
+    const key = threadKey(actionId, target);
+    const thread = await ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId).eq('key', key)).unique();
+    if (!thread) await ctx.db.insert('notifications', { userId, key, at: Date.now(), target, channel, ts });
   },
 });
 
-/** Releases a reservation and schedules another attempt, after a rate limit. */
-export const retryNotification = internalMutation({
-  args: { notification, reservation: v.id('notifications'), delay: v.number(), attempt: v.number() },
-  handler: async (ctx, { reservation, delay, notification, attempt }) => {
-    if (!await ctx.db.get('notifications', reservation)) return;
-    await ctx.db.delete('notifications', reservation);
-    await ctx.scheduler.runAfter(delay, internal.notifications.delivery.deliverNotification, { notification, attempt });
-  },
-});
-
-export const claimContext = internalQuery({
-  args: { ...scope, id: v.string() },
-  handler: async (ctx, { userId, workspaceId, id }) => {
-    const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
-    if (!claim || claim.archivedAt || claim.workspaceId !== workspaceId) return null;
-    const [item, config, workspace, thread] = await Promise.all([
-      ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique(),
-      workspaceRow(ctx, { userId, workspaceId }),
-      workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
-      ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId).eq('key', `activity:${claim.actionId}`)).unique(),
-    ]);
-    if (!item || item.workspaceId !== workspaceId) return null;
-    return {
-      claim, item, settings: config?.settings ?? defaultSettings, name: workspace?.name ?? config?.personalName ?? 'Personal',
-      thread: thread?.channel && thread.ts && thread.target ? { target: thread.target, channel: thread.channel, ts: thread.ts } : undefined,
-    };
-  },
-});
-
-export const activityContext = internalQuery({
-  args: { ...scope, id: v.string() },
-  handler: async (ctx, { userId, workspaceId, id }) => {
-    const [item, config, workspace] = await Promise.all([
-      ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique(),
-      workspaceRow(ctx, { userId, workspaceId }),
-      workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
-    ]);
-    if (!item || item.workspaceId !== workspaceId) return null;
-    return { item, settings: config?.settings ?? defaultSettings, name: workspace?.name ?? config?.personalName ?? 'Personal' };
-  },
-});
-
-export const deliverNotification = internalAction({
-  args: { notification, attempt: v.optional(v.number()) },
-  handler: async (ctx, { notification, attempt }): Promise<void> => deliver(ctx, notification, attempt),
-});
-
-/** A session ended: send its summary. Action and claim alerts go through deliverNotification instead. */
-export const notify = internalAction({
-  args: { ...scope, sessionId: v.string(), claimId: v.optional(v.id('statements')), actionId: v.optional(v.id('actions')) },
-  handler: async (ctx, { claimId, actionId, ...job }): Promise<void> => {
-    if (claimId || actionId) return;
-    await deliver(ctx, { ...job, kind: 'summary' });
+/** The thread of Reno's earlier message about an item at this destination, if there is one. */
+export const threadFor = internalQuery({
+  args: { userId: v.string(), actionId: v.string(), target: v.string() },
+  handler: async (ctx, { userId, actionId, target }) => {
+    const find = (key: string) => ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId).eq('key', key)).unique();
+    // Alerts sent before workflows were keyed by the action alone. They stay usable until retention removes them.
+    const row = await find(threadKey(actionId, target)) ?? await find(`activity:${actionId}`);
+    return row?.channel && row.ts && row.target === target ? { channel: row.channel, ts: row.ts } : null;
   },
 });

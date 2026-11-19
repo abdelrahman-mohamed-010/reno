@@ -3,17 +3,20 @@ import { convexTest } from 'convex-test';
 import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
+import { registerWorkflow } from './support/workflow-test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { encrypt } from '../convex/model/crypto';
 import { defaultSettings, needsAttention, type Action } from '../packages/core/index';
 import { normalize } from '../packages/cli/hooks';
+import { eventSubject } from '../convex/workflows/lib/subject';
 
 function instance() {
   const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
   retrier.register(t);
   limiter.register(t);
   workpool.register(t, 'claimChecks');
+  registerWorkflow(t);
   return t;
 }
 async function setup() {
@@ -78,7 +81,8 @@ describe('Convex collector and workspace capture', () => {
     expect(updated).toMatchObject({ id: original.id, sessionId: original.sessionId, content: after, reviewed: false,
       agentEdit: { original: before, tool: edit, at: at + 20 } });
     expect(await account.query(api.claims.review.forAction, { actionId: original.id })).toEqual([]);
-    expect(await t.query(internal.notifications.delivery.claimContext, { userId: user, id: `${original.id}#0` })).toBeNull();
+    // The old text's claim is archived: workflows reading it find nothing to act on.
+    expect(await t.run((ctx) => eventSubject(ctx, { userId: user }, { type: 'claim', actionId: original.id, claimId: `${original.id}#0`, state: 'false', topic: 'x' }))).toBeNull();
     await t.mutation(internal.claims.reading.save, { ...claimScope, statements: claimFor('In-flight old extraction') });
     const revision = updated.agentEdit?.revision;
     await t.mutation(internal.claims.reading.save, { ...claimScope, revision, statements: claimFor(after) });
@@ -459,7 +463,7 @@ describe('Convex collector and workspace capture', () => {
     await t.finishInProgressScheduledFunctions();
   });
 
-  it('keeps connection credentials and notification settings in their own workspace', async () => {
+  it('keeps connection credentials and the Slack directory in their own workspace', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'example-test-encryption-key-abcdefghijklmnopqrstuvwxyz');
     vi.stubEnv('SITE_URL', 'https://reno.example.com');
     const person = { id: 'U123456789', name: 'sample', profile: { display_name: 'Sample Person', email: 'sample@example.com' } };
@@ -488,21 +492,26 @@ describe('Convex collector and workspace capture', () => {
     await account.action(api.integrations.connections.connect, connect);
     expect(fetch).toHaveBeenCalledTimes(1);
     const page = await account.action(api.integrations.slackDirectory.members, { workspaceId });
-    expect(page).toEqual({ me: { id: person.id, name: 'Sample Person', handle: 'sample' }, members: [{ id: person.id, name: 'Sample Person', handle: 'sample' }], nextCursor: 'example-next' });
+    expect(page).toEqual({ me: { id: person.id, name: 'Sample Person', handle: 'sample' }, members: [{ id: person.id, name: 'Sample Person', handle: 'sample' }], nextCursor: 'example-next', team: 'T123456789' });
     const next = await account.action(api.integrations.slackDirectory.members, { workspaceId, cursor: page.nextCursor });
-    expect(next).toEqual({ members: [{ id: 'W234567890', name: 'Sample Teammate' }], nextCursor: '' });
-    await account.action(api.integrations.slackDirectory.selectRecipient, { workspaceId, memberId: person.id });
-    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { summaries: true } });
+    expect(next).toEqual({ members: [{ id: 'W234567890', name: 'Sample Teammate' }], nextCursor: '', team: 'T123456789' });
     await account.mutation(api.integrations.connections.disconnect, { provider: 'slack' });
     const personal = await account.query(api.workspaces.manage.snapshot, {});
-    expect(personal?.settings.summaries).toBe(false);
     expect(personal?.integrations.find(({ provider }) => provider === 'slack')?.connected).toBe(false);
     const team = await account.query(api.workspaces.manage.snapshot, { workspaceId });
-    expect(team?.settings).toMatchObject({ slackUser: person.id, slackRecipientName: 'Sample Person', summaries: true });
-    expect(team?.integrations.find(({ provider }) => provider === 'slack')?.connected).toBe(true);
+    expect(team?.integrations.find(({ provider }) => provider === 'slack')).toMatchObject({ connected: true, team: 'T123456789' });
     const stored = await t.query(internal.integrations.connections.get, { userId: user, workspaceId, provider: 'slack' });
     expect(stored?.encryptedToken).toBeTruthy();
     expect(stored?.encryptedToken).not.toContain(connect.token);
+    // A session summary goes through this workspace's workflow and Slack connection, never another workspace's.
+    vi.useFakeTimers();
+    const workflowId = await account.mutation(api.workflows.manage.create, { workspaceId, template: 'session-summary' });
+    const saved = (await account.query(api.workflows.manage.get, { workspaceId, id: workflowId }))!;
+    const to = { kind: 'dm', id: person.id, name: 'Sample Person', team: 'T123456789' };
+    await account.mutation(api.workflows.manage.save, { workspaceId, id: workflowId, revision: saved.revision, name: saved.name, definition: {
+      ...saved.definition, nodes: saved.definition.nodes.map((node) => node.type === 'act.slack' ? { ...node, settings: { ...node.settings, to } } : node),
+    } });
+    await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id: workflowId, enabled: true });
     const sessionId = 'sample-session';
     await t.run(async (ctx) => {
       await ctx.db.insert('sessions', { userId: user, workspaceId, id: sessionId, startedAt: Date.now(), endedAt: Date.now() });
@@ -510,15 +519,17 @@ describe('Convex collector and workspace capture', () => {
         type: 'push', title: 'Pushed to GitHub', destination: '', result: 'ok', tool: 'Bash', refs: {} });
     });
     fetch.mockClear();
-    await t.action(internal.notifications.delivery.notify, { userId: user, sessionId });
+    await t.mutation(internal.workflows.dispatch.dispatch, { userId: user, event: { type: 'session', sessionId } });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetch).not.toHaveBeenCalled();
-    await t.action(internal.notifications.delivery.notify, { userId: user, workspaceId, sessionId });
+    await t.mutation(internal.workflows.dispatch.dispatch, { userId: user, workspaceId, event: { type: 'session', sessionId } });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       'https://slack.com/api/conversations.open', 'https://slack.com/api/chat.postMessage',
     ]);
     const message = fetch.mock.calls[1][1];
     expect(message?.headers).toMatchObject({ Authorization: `Bearer ${connect.token}` });
-    expect(message?.body).toContain(`https://reno.example.com/sessions/${sessionId}?workspace=${workspaceId}`);
+    expect(message?.body).toContain(`https://reno.example.com/all?session=${sessionId}&workspace=${workspaceId}`);
     await account.mutation(api.integrations.connections.disconnect, { provider: 'slack', workspaceId });
     const disconnected = await account.query(api.workspaces.manage.snapshot, { workspaceId });
     expect(disconnected?.settings.slackUser).toBe('');
@@ -550,140 +561,6 @@ describe('Convex collector and workspace capture', () => {
     await expect(t.mutation(internal.capture.ingest.ingest, { ...inputs, capture: { ...draft, at: route.folders[0].createdAt - 1 } })).resolves.toBe('unlinked');
     await expect(t.mutation(internal.capture.ingest.ingest, { ...inputs, capture: { ...draft, at: route.folders[0].createdAt + 1 } })).resolves.toBe('accepted');
     expect(await t.run((ctx) => ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', user).eq('workspaceId', workspaceId)).collect())).toHaveLength(1);
-  });
-
-  it('alerts a DM only for review activity, then sends all recorded actions to a selected Slack channel', async () => {
-    vi.useFakeTimers();
-    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
-    vi.stubEnv('SITE_URL', 'https://reno.example.com');
-    const person = { id: 'U123456789', real_name: 'Sample Person' };
-    const channel = { id: 'C123456789', name: 'my-reno', is_member: true, is_private: true };
-    const inaccessible = { ...channel, id: 'C234567890', name: 'other-channel', is_member: false };
-    const writes: { channel: string; text: string; blocks: unknown[] }[] = [];
-    let rateLimit = false;
-    const fetch = vi.fn(async (input: string, init?: RequestInit) => {
-      const url = new URL(input);
-      switch (url.pathname) {
-        case '/api/auth.test': return Response.json({ ok: true, team_id: 'T123456789' });
-        case '/api/users.info': return Response.json({ ok: true, user: person });
-        case '/api/conversations.open': return Response.json({ ok: true, channel: { id: 'D123456789' } });
-        case '/api/conversations.list':
-          return Response.json({ ok: true, channels: [channel, inaccessible], response_metadata: { next_cursor: 'next' } });
-        case '/api/conversations.info':
-          return Response.json({ ok: true, channel: url.searchParams.get('channel') === channel.id ? channel : inaccessible });
-        case '/api/chat.postMessage':
-          if (rateLimit) {
-            rateLimit = false;
-            return new Response(null, { status: 429, headers: { 'Retry-After': '2' } });
-          }
-          writes.push(JSON.parse(String(init?.body)));
-          return Response.json({ ok: true });
-        default: throw new Error(`Unexpected fixture request ${url.pathname}`);
-      }
-    });
-    vi.stubGlobal('fetch', fetch);
-    const { t, user, other, account, machineId } = await setup();
-    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture alerts' });
-    const folderId = await account.mutation(api.capture.folders.link, { workspaceId, machineId, path: '/fixture/notifications' });
-    const route = await confirmRoute(t, 'test-hash', folderId);
-    const captureTime = (await t.run((ctx) => ctx.db.get('folderLinks', folderId)))!.createdAt + 1;
-    const read = () => account.query(api.inbox.items.list, { workspaceId, attention: true, apps: [], sessions: [], search: '',
-      paginationOpts: { cursor: null, numItems: 20 } });
-    function send(id: string, command: string, result: 'ok' | 'error' = 'ok') {
-      return t.mutation(internal.capture.ingest.ingest, { ...route, capture: { id, sessionId: 'fixture-session', at: Math.max(captureTime, Date.now()),
-        kind: 'tool', tool: 'Bash', command, result, content: 'private tool output', error: result === 'error' ? 'private error' : undefined, refs: {} } });
-    }
-    const runJobs = () => t.finishAllScheduledFunctions(vi.runAllTimers);
-    const change = (activityNotifications: 'off' | 'attention' | 'all') =>
-      account.mutation(api.workspaces.settings.update, { workspaceId, value: { activityNotifications } });
-
-    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'slack', token: 'fixture-token' });
-    await account.action(api.integrations.slackDirectory.selectRecipient, { workspaceId, memberId: person.id });
-    await account.mutation(api.workspaces.settings.updateCaptureRule, { workspaceId, rule: 'github_force_push', mode: 'attention' });
-    await account.mutation(api.workspaces.settings.updateCaptureRule, { workspaceId, rule: 'github_comment', mode: 'skip' });
-    await expect(send('off', 'git push --force')).resolves.toBe('accepted');
-    expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.actions).toMatchObject([
-      { type: 'force_push', result: 'ok', reviewRequested: true },
-    ]);
-    await runJobs();
-    expect(writes).toHaveLength(0);
-    expect((await read()).page).toMatchObject([{ item: { result: 'ok', reviewRequested: true } }]);
-
-    await change('attention');
-    await send('routine', 'git push');
-    await send('skipped', 'gh pr comment 5');
-    await send('flagged', 'git push --force');
-    await send('flagged', 'git push --force');
-    await send('failed', 'git push', 'error');
-    await runJobs();
-    expect(writes).toHaveLength(2);
-    expect(writes.every(({ channel }) => channel === 'D123456789')).toBe(true);
-    expect(writes.map(({ text }) => text).join('\n')).toContain('Your capture rule requires review.');
-    expect(writes.map(({ text }) => text).join('\n')).toContain('The tool call returned an error.');
-    expect(JSON.stringify(writes)).not.toContain('private');
-    expect(JSON.stringify(writes)).toContain(`?workspace=${workspaceId}`);
-    expect(JSON.stringify(writes)).toContain('https://reno.example.com/actions/');
-    const flagged = (await read()).page.find(({ item }) => item.id.endsWith(':flagged'))!.item;
-    await account.mutation(api.inbox.items.review, { workspaceId, ids: [flagged.id], reviewed: true });
-    expect((await read()).page.some(({ item }) => item.id === flagged.id)).toBe(false);
-
-    await expect(t.withIdentity({ subject: other }).action(api.integrations.slackDirectory.channels, { workspaceId })).rejects.toThrow();
-    await expect(account.action(api.integrations.slackDirectory.channels, { workspaceId })).resolves.toEqual({
-      channels: [{ id: channel.id, name: channel.name, private: true }], nextCursor: 'next',
-    });
-    await expect(account.action(api.integrations.slackDirectory.selectChannel, { workspaceId, channelId: inaccessible.id })).rejects.toThrow();
-    await account.action(api.integrations.slackDirectory.selectChannel, { workspaceId, channelId: channel.id });
-    await change('all');
-    rateLimit = true;
-    await send('routine-all', 'git push');
-    await send('still-skipped', 'gh pr comment 5');
-    await runJobs();
-    expect(writes).toHaveLength(3);
-    expect(writes[2]).toMatchObject({ channel: channel.id, text: expect.stringContaining('Fixture alerts') });
-    expect(writes[2].text).not.toContain('Needs attention');
-    const settings = (await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.settings;
-    expect(settings).toMatchObject({ slackUser: '', slackChannel: { id: channel.id, name: channel.name } });
-
-    const sentryConnection = await t.run((ctx) => ctx.db.insert('integrations', {
-      userId: user, workspaceId, provider: 'sentry', encryptedToken: 'fixture-sentry',
-    }));
-    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: { id: 'sentry', sessionId: 'fixture-session', at: Date.now(),
-      kind: 'tool', tool: 'mcp__sentry__update_issue', refs: { issue: 'WEB-2', sentryResolution: true } } });
-    await runJobs();
-    expect(writes).toHaveLength(4);
-    const sentry = (await account.query(api.workspaces.manage.snapshot, { workspaceId }))!.actions.find(({ app }) => app === 'sentry')!;
-    const check = { id: sentry.id, connectionId: sentryConnection, encryptedToken: 'fixture-sentry',
-      outcome: { checkedAt: Date.now(), events: 1, capped: false, url: 'https://fixture.sentry.io/issues/2/', issueStatus: 'unresolved' as const } };
-    await t.mutation(internal.integrations.sentry.saveCheck, check);
-    await t.mutation(internal.integrations.sentry.saveCheck, { ...check, outcome: { ...check.outcome, events: 2, checkedAt: Date.now() + 1 } });
-    await runJobs();
-    expect(writes).toHaveLength(5);
-    expect(writes[4].text).toContain('Sentry found new events after resolution.');
-    expect((await read()).page.some(({ item }) => item.id === sentry.id)).toBe(true);
-
-    const quietTime = new Date(Date.now() + 24 * 60 * 60 * 1_000);
-    quietTime.setUTCHours(22, 0, 0, 0);
-    vi.setSystemTime(quietTime);
-    await account.mutation(api.workspaces.settings.update, { workspaceId,
-      value: { quietStart: '22:00', quietEnd: '22:01', timeZone: 'UTC' } });
-    await send('during-quiet-hours', 'git push');
-    await vi.advanceTimersByTimeAsync(1);
-    await t.finishInProgressScheduledFunctions();
-    expect(writes).toHaveLength(5);
-    await runJobs();
-    expect(writes).toHaveLength(6);
-    expect(writes[5].channel).toBe(channel.id);
-    vi.setSystemTime(new Date(quietTime.getTime() + 24 * 60 * 60 * 1_000));
-    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { quietHoursEnabled: false } });
-    expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.settings).toMatchObject({
-      quietHoursEnabled: false, quietStart: '22:00', quietEnd: '22:01', timeZone: 'UTC',
-    });
-    await send('quiet-hours-off', 'git push');
-    await vi.advanceTimersByTimeAsync(1);
-    await t.finishInProgressScheduledFunctions();
-    expect(writes).toHaveLength(7);
-    await account.mutation(api.integrations.connections.disconnect, { provider: 'slack', workspaceId });
-    expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
   });
 
   it('edits exact GitHub discussion and review comments while preserving captured text', async () => {
@@ -787,6 +664,7 @@ describe('Convex collector and workspace capture', () => {
   });
 
   it('links Slack activity titles to their source and falls back to the Reno action', async () => {
+    vi.useFakeTimers();
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     vi.stubEnv('SITE_URL', 'https://reno.example.com');
     const { t, user, account } = await setup();
@@ -826,10 +704,12 @@ describe('Convex collector and workspace capture', () => {
     await t.run(async (ctx) => {
       await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'slack', encryptedToken });
       await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'linear', encryptedToken: linearToken });
+      // Alerts for every action, set up before workflows. They now come from the workflow the settings became.
       await ctx.db.insert('workspace', { userId: user, workspaceId, settings: {
-        ...defaultSettings, activityNotifications: 'all', slackChannel: { id: destination.id, name: 'fixture-alerts', private: true },
+        ...defaultSettings, workflowsMigrated: undefined, activityNotifications: 'all', slackChannel: { id: destination.id, name: 'fixture-alerts', private: true },
       } });
     });
+    await account.mutation(api.workflows.manage.prepare, { workspaceId });
     const cases: { action: Pick<Action, 'app' | 'type' | 'refs' | 'title'>; url?: string; label?: string; source?: string }[] = [
       {
         action: { app: 'linear', type: 'submit_diff_review', title: 'Submitted a Linear code review', refs: {
@@ -889,9 +769,8 @@ describe('Convex collector and workspace capture', () => {
       await t.run((ctx) => ctx.db.insert('actions', {
         userId: user, workspaceId, id, sessionId: 'fixture-session', at: Date.now(), result: 'ok', destination: source, tool: 'fixture', ...action,
       }));
-      await t.action(internal.notifications.delivery.deliverNotification, {
-        notification: { kind: 'activity', id, userId: user, workspaceId, destination },
-      });
+      await t.mutation(internal.workflows.dispatch.dispatch, { userId: user, workspaceId, event: { type: 'action', actionId: id } });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
       const reno = `https://reno.example.com/actions/${id}?workspace=${workspaceId}`;
       expect(writes.at(-1)).toMatchObject({
         text: `Fixture alerts · ${label}`,
@@ -915,8 +794,9 @@ describe('Convex collector and workspace capture', () => {
     const encryptedToken = await encrypt('fixture-slack-token');
     await t.run(async (ctx) => {
       await ctx.db.insert('integrations', { userId: user, provider: 'slack', encryptedToken });
+      // Session summaries, set up before workflows: the workspace's first event turns them into a workflow.
       await ctx.db.insert('workspace', { userId: user, settings: {
-        ...defaultSettings, summaries: true, slackChannel: { id: 'C0FIXTURE42', name: 'fixture-alerts', private: true },
+        ...defaultSettings, workflowsMigrated: undefined, summaries: true, slackChannel: { id: 'C0FIXTURE42', name: 'fixture-alerts', private: true },
       } });
     });
     const folder = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/summary' });

@@ -1,13 +1,14 @@
 import { ConvexError, v } from 'convex/values';
 import { action, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, slackId, slackMentions, type Action } from '../../packages/core/index';
+import { actionCaptureRule, captureMode, classify, defaultSettings, slackId, slackMentions, type Action } from '../../packages/core/index';
+import { queueWorkflowEvent } from '../workflows/lib/events';
 import { randomToken, sha256 } from '../model/crypto';
 import { requireUser } from '../model/auth';
 import { workspaceRow } from '../model/settings';
 import { followUp } from '../inbox/lib/githubComments';
 import { markChecking, queueClaims } from '../claims/lib/queue';
-import { capture, workspaceId } from '../validators';
+import { capture } from '../validators';
 import { mergeCapturedMessage } from './lib/messageEdits';
 
 export const pairCode = action({
@@ -131,12 +132,7 @@ export const ingest = internalMutation({
       if (followUp(action) && github) {
         await ctx.scheduler.runAfter(5_000, internal.inbox.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });
       }
-      const destination = slackActivityDestination(settings, action);
-      if (destination) {
-        await ctx.scheduler.runAfter(0, internal.notifications.delivery.deliverNotification, {
-          notification: { kind: 'activity', userId, workspaceId, id: action.id, destination },
-        });
-      }
+      await queueWorkflowEvent(ctx, { userId, workspaceId }, { type: 'action', actionId: action.id });
     }
     if (merged?.missingBody && action && (action.app === 'github' || action.app === 'linear')) {
       await ctx.scheduler.runAfter(0, internal.inbox.comments.readCapturedEdit, { userId, workspaceId, actionId: merged.id, revision: action.id });
@@ -152,25 +148,9 @@ export const ingest = internalMutation({
     await ctx.db.insert('events', {
       userId, workspaceId, id: record.id, capture: { ...record, command: undefined, content: undefined }, processed: true,
     });
-    if (record.kind === 'end' && settings.summaries && slackDestination(settings)) {
-      await ctx.scheduler.runAfter(10_000, internal.notifications.delivery.notify, { userId, workspaceId, sessionId: record.sessionId });
-    }
+    // Actions captured just before the session ended still land in its summary.
+    if (record.kind === 'end') await queueWorkflowEvent(ctx, { userId, workspaceId }, { type: 'session', sessionId: record.sessionId }, { delay: 10_000 });
     return 'accepted';
   },
 });
 
-export const context = internalQuery({
-  args: { userId: v.string(), sessionId: v.string(), workspaceId },
-  handler: async (ctx, { userId, sessionId, workspaceId }) => {
-    const [session, actions, workspace] = await Promise.all([
-      ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
-      ctx.db.query('actions').withIndex('by_user_session', (q) => q.eq('userId', userId).eq('sessionId', sessionId)).order('desc').take(150),
-      workspaceRow(ctx, { userId, workspaceId }),
-    ]);
-    return {
-      session: session?.workspaceId === workspaceId ? session : null,
-      actions: actions.filter((row) => row.workspaceId === workspaceId),
-      settings: workspace?.settings ?? defaultSettings,
-    };
-  },
-});

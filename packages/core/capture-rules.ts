@@ -65,3 +65,7 @@ export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
     case 'other': return 'other_action';
   }
 }
+
+const ruleLabels = new Map<string, string>(captureGroups.flatMap(({ rules }) => rules.map(([key, label]): [string, string] => [key, label])));
+/** A capture rule as people read it, such as "Branch force-pushed". */
+export const captureRuleLabel = (rule: CaptureRule) => ruleLabels.get(rule) ?? rule;

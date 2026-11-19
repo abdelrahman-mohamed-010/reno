@@ -152,6 +152,11 @@ svg {
   @apply text-ink-3;
   @apply opacity-100;
 }
+/* Text areas wrap, so they need room above and below the text, not only beside it. */
+textarea.uiInput {
+  @apply [padding:var(--space-3)_var(--space-4)];
+  @apply [line-height:1.45];
+}
 .uiInput:focus {
   @apply [border-color:var(--brand)];
   @apply [outline:none];
@@ -247,7 +252,9 @@ svg {
   @apply ml-auto;
   @apply text-brand;
 }
+/* A switch keeps its size in a row: squeezed by long text, its "on" knob would slide past its edge. */
 .uiSwitch {
+  @apply flex-none;
   @apply w-[32px];
   @apply h-[19px];
   @apply p-[2px];

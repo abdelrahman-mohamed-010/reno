@@ -11,6 +11,7 @@ import { AiError, aiFailure, extractStatements } from './lib/reader';
 import { currentClaims, refreshAction, schedule, scope } from './lib/queue';
 import { claimCheck } from '../validators';
 import { readLinearIssueLinks } from '../integrations/providers/linear';
+import { queueWorkflowEvent } from '../workflows/lib/events';
 
 const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
 
@@ -187,6 +188,12 @@ export const save = internalMutation({
       const job = await schedule(ctx, claimId, checks, 0);
       if (job) await ctx.db.patch('statements', claimId, { job });
       else await ctx.db.patch('statements', claimId, { closedAt: now });
+      // A statement Reno can't check at all settles right away; workflows hear about it like any other result.
+      if (state !== 'checking') {
+        await queueWorkflowEvent(ctx, { userId, workspaceId }, {
+          type: 'claim', actionId: item.id, claimId: `${item.id}#${revision ? `${revision}:` : ''}${index}`, state, topic: statement.shareKey,
+        });
+      }
     }
     await refreshAction(ctx, item, settings);
   },

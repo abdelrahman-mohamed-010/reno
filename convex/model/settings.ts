@@ -21,7 +21,3 @@ export async function saveSettings(ctx: MutationCtx, scope: WorkspaceScope, upda
   if (current) await ctx.db.patch('workspace', current._id, { settings });
   else await ctx.db.insert('workspace', { userId: scope.userId, workspaceId: scope.workspaceId, settings });
 }
-
-export function clearSlackDestination(current: Settings): Settings {
-  return { ...current, slackUser: '', slackRecipientName: undefined, slackChannel: undefined };
-}

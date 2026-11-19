@@ -1,14 +1,15 @@
-import type { ReactElement } from 'react';
+import { Suspense, type ReactElement } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router';
 import { Button, Empty } from '@reno/ui';
-import { WorkspacePage } from '@/features/app-shell';
+import { WorkspaceLoading, WorkspacePage } from '@/features/app-shell';
 import { DevicesSettings, Onboarding } from '@/features/devices';
 import { DocsPage } from '@/features/docs';
 import { ActionPage, InboxPage } from '@/features/inbox';
 import { GithubCallbackPage, GithubSetupPage, Integrations } from '@/features/integrations';
-import { NotificationSettings, RulesPage } from '@/features/settings';
+import { RulesPage } from '@/features/settings';
+import { RunsPage, TemplatesPage, WorkflowPage, WorkflowSettingsPage, WorkflowsPage } from '@/features/workflows';
 import { WorkspaceProfile } from '@/features/workspaces';
-import { routes, sessionUrl, settingsRoutes, workspaceHref } from '@/lib/routing';
+import { routes, sessionUrl, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 
 function SettingsPageOutlet() {
@@ -36,8 +37,9 @@ function IntegrationsRoute() {
   return <Integrations {...useWorkspace()}/>;
 }
 
-function NotificationsRoute() {
-  return <NotificationSettings {...useWorkspace()}/>;
+
+function WorkflowRoute() {
+  return <Suspense fallback={<WorkspaceLoading/>}><WorkflowPage/></Suspense>;
 }
 
 function WorkspaceRedirect({ to }: { to: string }) {
@@ -70,6 +72,11 @@ export function WorkspaceRoutes({ shell }: { shell: ReactElement }) {
       <Route path="/integrations/github/setup" element={<GithubSetupPage/>}/>
       <Route path="/integrations/github/callback" element={<GithubCallbackPage/>}/>
       <Route path="/integrations" element={<WorkspaceRedirect to={settingsRoutes.integrations}/>}/>
+      <Route path="/workflows/:workflowId" element={<WorkflowRoute/>}/>
+      <Route path="/workflows/:workflowId/runs" element={<WorkflowRoute/>}/>
+      <Route path="/workflows/:workflowId/runs/:runId" element={<WorkflowRoute/>}/>
+      {/* Notification settings became workflows. */}
+      <Route path="/settings/notifications" element={<WorkspaceRedirect to={workflowRoutes.settings}/>}/>
       <Route path="/settings/account" element={<WorkspaceRedirect to={settingsRoutes.profile}/>}/>
       <Route element={<SettingsPageOutlet/>}>
         <Route path={routes.onboarding} element={<SetupRoute/>}/>
@@ -77,7 +84,10 @@ export function WorkspaceRoutes({ shell }: { shell: ReactElement }) {
         <Route path={settingsRoutes.devices} element={<DevicesRoute/>}/>
         <Route path={settingsRoutes.rules} element={<RulesRoute/>}/>
         <Route path={settingsRoutes.integrations} element={<IntegrationsRoute/>}/>
-        <Route path={settingsRoutes.notifications} element={<NotificationsRoute/>}/>
+        <Route path={routes.workflows} element={<WorkflowsPage/>}/>
+        <Route path={workflowRoutes.templates} element={<TemplatesPage/>}/>
+        <Route path={workflowRoutes.allRuns} element={<RunsPage/>}/>
+        <Route path={workflowRoutes.settings} element={<WorkflowSettingsPage/>}/>
         <Route path="*" element={<UnavailableRoute/>}/>
       </Route>
     </Route>

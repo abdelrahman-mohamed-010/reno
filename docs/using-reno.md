@@ -24,9 +24,19 @@ Use **Settings → Capture rules** to skip a category, record it, or record it a
 
 Comment cards show the body, destination, and direct link when Claude Code reports them. For an action with an exact comment reference, use **Load from GitHub** or **Load from Linear** to read the current comment through that workspace’s connection. This is useful for GitHub CLI comments submitted with a body file. Run a fresh setup command to upgrade an existing collector and capture the new details.
 
-## Slack alerts
+## Workflows: alerts, digests and follow-ups
 
-Connect Slack in **Settings → Integrations** and choose a DM or channel under **Notifications**. Each workspace can send alerts for **Needs attention only** or **All recorded actions**, with activity alerts off by default. Session summaries have their own toggle. Quiet hours apply to both kinds of notifications.
+**Workflows** decide what Reno does when something happens: when a claim isn't true, a write fails, a Sentry error comes back, a session ends, or on a schedule. They live under **Automate** in the sidebar: **Workflows**, **Runs**, **Templates** and **Workflow settings**.
+
+Start from a template on the **Templates** page (for example **Ping me when a claim is false**, **Daily digest** or **Session summary**), fill in the blanks, and turn it on. Templates are grouped into alerts, checks (your own reasons to put something in Needs attention), follow-ups, auto-fix and digests. A workflow can send a Slack message or an email, put an item in Needs attention (the card then says **Workflow: <name>**), check a claim again, or check CI, a pull request, a branch or Sentry and go a different way on each result; the message says what the check found. Give a Slack message or email your own headline with fields such as `{repository}` or `{claim}`, and choose a detailed or short message; the step shows a preview.
+
+In the editor, press **+** at the end of a step to add the next one, already connected, and **Tidy up** to line the steps up. **Ask me first** pauses a workflow until you approve or decline (on the item's card, the Workflows page or the run), **Only once per…** lets a run through once per hour (or another period) per repository, app or item, and **Stop** ends a branch or the whole run. **Dry run**, under the canvas, runs the workflow on a recent event and shows what each step would do, including the exact message, without sending or changing anything.
+
+**Ask Reno** builds the workflow from a description. Reno adds the steps on the canvas as you watch; review the draft, then apply it (Undo takes it back), discard it, or ask for changes. **New chat** starts over, and **Chats** lists earlier ones. It never turns a workflow on, switches on steps that delete or post, or chooses where Slack messages go. Your message and the workflow's steps go to Google's Gemini API, and the server needs `GOOGLE_GENERATIVE_AI_API_KEY`.
+
+Steps that delete or post on their own (**Undo the agent's action**, **Post the correction**) run only on claims Reno confirmed are false, only after you switch them on or approve them with **Ask me first**, and only after a cancel window you can stop from the run history or the item's card. Reno can't delete Slack messages. The **Runs** page lists every run, filtered by workflow, status and date; each workflow's **Runs** tab shows what every step did.
+
+**Workflow settings** pause every workflow at once, switch off undo and corrections everywhere, set the default Slack destination for templates and new Slack steps, and set quiet hours: Slack messages and emails wait until they end, unless a step says to send right away. Notification settings from before workflows became equivalent workflows on their own.
 
 Slack posting uses `chat:write`. DMs use `users:read` and `im:write`, and **Send to me** uses `users:read.email`. For a channel, invite the connected Slack app and allow `channels:read` for public channels or `groups:read` for private channels.
 

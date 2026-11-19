@@ -18,10 +18,12 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@reno/core': fileURLToPath(new URL('../../packages/core/index.ts', import.meta.url)),
-      '@reno/ui': fileURLToPath(new URL('../../packages/ui/index.tsx', import.meta.url)),
-    },
+    // Exact matches: '@reno/ui' would otherwise also catch '@reno/ui/canvas', the editor's separate entry point.
+    alias: [
+      { find: /^@reno\/ui\/canvas$/, replacement: fileURLToPath(new URL('../../packages/ui/canvas.tsx', import.meta.url)) },
+      { find: /^@reno\/ui$/, replacement: fileURLToPath(new URL('../../packages/ui/index.tsx', import.meta.url)) },
+      { find: /^@reno\/core$/, replacement: fileURLToPath(new URL('../../packages/core/index.ts', import.meta.url)) },
+      { find: /^@\//, replacement: `${fileURLToPath(new URL('./src', import.meta.url))}/` },
+    ],
   },
 });

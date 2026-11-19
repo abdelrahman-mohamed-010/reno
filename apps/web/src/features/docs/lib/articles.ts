@@ -51,7 +51,7 @@ const integrations: Record<Provider, Omit<DocContent, 'action'>> = {
     ],
   },
   slack: {
-    title: 'Slack', summary: 'Connect a Slack bot for activity alerts and session summaries.',
+    title: 'Slack', summary: 'Connect a Slack bot so workflows can send alerts, digests and session summaries.',
     sections: [
       { heading: 'Get a bot token', body: 'In the [Slack App Dashboard](https://api.slack.com/apps), create an app called Reno in your Slack workspace. Open **OAuth & Permissions → Bot Token Scopes**, add the permissions below, and install the app. If Slack asks for approval, request it from your workspace admin.' },
       { heading: 'Permissions by destination', body: 'All destinations use `chat:write`.\n\n- **Direct messages** use `users:read` and `im:write`. Add `users:read.email` for **Send to me**.\n- **Public channels** use `channels:read`. **Private channels** use `groups:read`. Invite the Slack app to the destination channel.\n\nReinstall the app if you change its scopes after installation.' },

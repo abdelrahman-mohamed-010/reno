@@ -5,4 +5,6 @@
 @import "./components/settings.css";
 @import "./components/calendar.css";
 @import "./components/onboarding.css";
+@import "./components/table.css";
+@import "./components/workflows.css";
 @import "./components/responsive.css";

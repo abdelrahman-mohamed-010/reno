@@ -1,5 +1,5 @@
 import type { ChangeEventHandler, Ref } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import {
   Button, Disclosure, DisclosureContent, DisclosureTrigger, Icon, IconButton, Logo, SearchInput, StatusDot,
   type IconName,
@@ -7,22 +7,24 @@ import {
 import type { WorkspaceOption } from '@reno/core';
 import { WorkspacePicker } from '@/features/workspaces';
 import { readableError } from '@/lib/feedback';
-import { routes, settingsRoutes, workspaceHref } from '@/lib/routing';
+import { routes, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { AccountMenu } from './account-menu';
 
 const settingsSections = [
   { value: settingsRoutes.profile, label: 'Workspace profile', icon: 'workspace' },
   { value: settingsRoutes.devices, label: 'Devices', icon: 'laptop' },
-  { value: settingsRoutes.notifications, label: 'Notifications', icon: 'bell' },
   { value: settingsRoutes.rules, label: 'Capture rules', icon: 'captureRules' },
   { value: settingsRoutes.integrations, label: 'Integrations', icon: 'plug' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 
-function NavItem({ href, icon, logo, children, count, hot, trailing, end = true }: {
+function NavItem({ href, icon, logo, children, count, hot, trailing, end = true, active }: {
   href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean; trailing?: string[]; end?: boolean;
+  /** Overrides React Router's own matching, for an item that owns some paths under it but not others. */
+  active?: boolean;
 }) {
-  return <NavLink end={end} className={`navItem ${hot ? 'hot' : ''}`} to={href}>
+  return <NavLink end={end} className={({ isActive }) => `navItem ${hot ? 'hot' : ''} ${active ?? isActive ? 'active' : ''}`}
+    aria-current={active === undefined ? undefined : active ? 'page' : 'false'} to={href}>
     {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
     <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
     {/* Logos sit where counts do, so labels stay aligned with every other row. */}
@@ -54,6 +56,9 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
   inSettings: boolean; dark: boolean; toggleTheme: () => void;
 }) {
   const { snapshot, workspace, workspaceId, toast } = useWorkspace();
+  // Workflows owns the list and each workflow's editor and runs, but not the Runs, Templates and Settings pages.
+  const { pathname } = useLocation();
+  const inWorkflows = /^\/workflows(?:\/(?!(?:runs|templates|settings)(?:\/|$))[^/]+.*)?$/.test(pathname);
   const overview = snapshot.unread;
   const total = overview?.total ?? 0;
   const attention = overview?.attention ?? 0;
@@ -76,6 +81,11 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <NavItem href={pageUrl(routes.inbox)} icon="attention" count={count(attention)}
         hot={attention > 0}>Needs attention</NavItem>
       <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)}>All actions</NavItem>
+      <div className="navLabel">Automate</div>
+      <NavItem href={pageUrl(routes.workflows)} icon="workflow" end={false} active={inWorkflows}>Workflows</NavItem>
+      <NavItem href={pageUrl(workflowRoutes.allRuns)} icon="history">Runs</NavItem>
+      <NavItem href={pageUrl(workflowRoutes.templates)} icon="templates">Templates</NavItem>
+      <NavItem href={pageUrl(workflowRoutes.settings)} icon="cog">Workflow settings</NavItem>
       <div className="navLabel">Setup</div>
       <SettingsMenu active={inSettings}/>
       <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor']}>Link agents</NavItem>

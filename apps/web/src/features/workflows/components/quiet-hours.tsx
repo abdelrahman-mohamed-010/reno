@@ -7,7 +7,7 @@ import { useQuietHours } from '../hooks/use-quiet-hours';
 export function QuietHours({ workspaceId, settings, toast }: { workspaceId?: Id<'workspaces'>; settings: Settings; toast: Toast }) {
   const { enabled, hours, schedule, pending, sameTime, valid, setStart, setEnd, submit, toggle } = useQuietHours({ workspaceId, settings, toast });
   return <>
-    <SettingRow label="Quiet hours" description={schedule ?? 'Off. Slack notifications can arrive at any time.'}>
+    <SettingRow label="Quiet hours" description={schedule ?? 'Off. Workflow messages can arrive at any time.'}>
       <Switch label="Quiet hours" checked={enabled} disabled={pending} onChange={toggle}/>
     </SettingRow>
     {enabled && <div>

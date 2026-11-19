@@ -1,13 +1,13 @@
-// Workspace settings: notifications, quiet hours, capture rules and claim checks.
+// Workspace settings: quiet hours (for workflow messages), workflow settings, capture rules and claim checks.
 import { ConvexError, v } from 'convex/values';
 import { mutation } from '../_generated/server';
-import { isCaptureRule } from '../../packages/core/index';
+import { isCaptureRule, slackTarget } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { saveSettings } from '../model/settings';
-import { captureMode, settings, workspaceId } from '../validators';
+import { captureMode, settings, slackDestination, workspaceId } from '../validators';
 
 export const update = mutation({
-  args: { value: settings.pick('quietStart', 'quietEnd', 'quietHoursEnabled', 'timeZone', 'overrides', 'summaries', 'activityNotifications', 'claimChecks', 'urgentDuringQuiet').partial(), workspaceId },
+  args: { value: settings.pick('quietStart', 'quietEnd', 'quietHoursEnabled', 'timeZone', 'overrides', 'claimChecks').partial(), workspaceId },
   handler: async (ctx, { value, workspaceId }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
@@ -21,6 +21,29 @@ export const update = mutation({
       throw new ConvexError('Enter a tool name of up to 100 characters.');
     }
     await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, ...value }));
+  },
+});
+
+/** Workflow settings: pause every workflow, turn steps that undo or post corrections off, and the default Slack destination. */
+export const updateWorkflows = mutation({
+  args: {
+    workspaceId,
+    value: v.object({
+      workflowsPaused: v.optional(v.boolean()), workflowChangesOff: v.optional(v.boolean()),
+      // null clears the default destination.
+      workflowSlack: v.optional(v.union(v.null(), slackDestination)),
+    }),
+  },
+  handler: async (ctx, { value, workspaceId }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    if (value.workflowSlack && !slackTarget.safeParse(value.workflowSlack).success) throw new ConvexError('Choose a Slack person or channel again.');
+    await saveSettings(ctx, { userId, workspaceId }, (current) => ({
+      ...current,
+      ...value.workflowsPaused !== undefined && { workflowsPaused: value.workflowsPaused },
+      ...value.workflowChangesOff !== undefined && { workflowChangesOff: value.workflowChangesOff },
+      ...value.workflowSlack !== undefined && { workflowSlack: value.workflowSlack ?? undefined },
+    }));
   },
 });
 

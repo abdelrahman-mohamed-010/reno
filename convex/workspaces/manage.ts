@@ -85,6 +85,7 @@ export const snapshot = query({
       integrations: providers.map((key) => {
         const row = connections.find((entry) => entry.provider === key);
         return { provider: key, connected: Boolean(row), lastSyncAt: row?.lastSyncAt, error: row?.error, sentry: row?.sentry, warning: row?.warning,
+          team: key === 'slack' ? row?.team : undefined,
           githubApp: row?.githubApp && { installations: row.githubApp.installations.map(({ account, type, selection }) => ({ account, type, selection })) } };
       }),
       settings: workspace?.settings ?? defaultSettings,

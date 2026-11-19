@@ -79,7 +79,7 @@ export function AdvancedFilters({ values, date, onChange, onDateChange, onClear 
 }
 
 /** Date inside More: a quick range, or Custom range with the calendar right below it. */
-function DateField({ value, onChange }: { value?: DateFilterValue; onChange: (value?: DateFilterValue) => void }) {
+export function DateField({ value, onChange }: { value?: DateFilterValue; onChange: (value?: DateFilterValue) => void }) {
   const { choice, options, custom, choose, pick } = useDateField(value, onChange);
   return <>
     <Field label="Date"><Select value={choice} options={options} onChange={choose}/></Field>

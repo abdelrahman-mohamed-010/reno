@@ -2,7 +2,8 @@
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { applyResult, claimAlarm, combine, slackDestination, type ClaimCheck } from '../../packages/core/index';
+import { applyResult, claimAlarm, combine, type ClaimCheck } from '../../packages/core/index';
+import { queueWorkflowEvent } from '../workflows/lib/events';
 import { decrypt } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { githubAccess } from '../integrations/providers/githubApp';
@@ -75,7 +76,13 @@ export const record = internalMutation({
     const next = generation + 1;
     const job = await schedule(ctx, claimId, checks, next);
     const history = state === claim.state ? claim.history : [...claim.history, { at: now, state }].slice(-20);
-    await ctx.db.patch('statements', claimId, { checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now });
+    // A check a workflow asked for reports back to that workflow only, once the statement settles.
+    const fromWorkflow = claim.recheckedBy === 'workflow';
+    const settled = state !== 'checking';
+    await ctx.db.patch('statements', claimId, {
+      checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now,
+      ...(fromWorkflow && settled && { recheckedBy: undefined }),
+    });
 
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique();
     if (!item || item.workspaceId !== claim.workspaceId) return;
@@ -84,11 +91,10 @@ export const record = internalMutation({
     // A new problem needs a fresh look, even if the item was reviewed before.
     if (raised && item.reviewed) await ctx.db.patch('actions', item._id, { reviewed: false });
     await refreshAction(ctx, item, settings);
-    const destination = slackDestination(settings);
-    if (raised && destination && settings.activityNotifications && settings.activityNotifications !== 'off') {
-      await ctx.scheduler.runAfter(0, internal.notifications.delivery.deliverNotification, {
-        notification: { kind: 'claim', userId: claim.userId, workspaceId: claim.workspaceId, id: claim.id, destination },
-      });
+    if (settled && state !== claim.state) {
+      await queueWorkflowEvent(ctx, { userId: claim.userId, workspaceId: claim.workspaceId }, {
+        type: 'claim', actionId: claim.actionId, claimId: claim.id, state, topic: claim.shareKey,
+      }, { origin: fromWorkflow ? 'workflow' : 'agent' });
     }
   },
 });

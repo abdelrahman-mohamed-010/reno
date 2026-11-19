@@ -1,11 +1,10 @@
 import { ConvexError, v } from 'convex/values';
 import { action, internalMutation } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { needsAttention, slackActivityDestination } from '../../packages/core/index';
 import { sentryIssueId, sentryIssueLocation, sentryOrganization, type SentryOutcome } from '../../packages/core/sentry';
 import { decrypt } from '../model/crypto';
 import { requireUser } from '../model/auth';
-import { workspaceRow } from '../model/settings';
+import { queueWorkflowEvent } from '../workflows/lib/events';
 import { checkIssue, SentryReadError } from './providers/sentry';
 import { sentryOutcome, workspaceId } from '../validators';
 
@@ -55,16 +54,9 @@ export const saveCheck = internalMutation({
     }
     if ((item.sentryOutcome?.checkedAt ?? 0) <= outcome.checkedAt) {
       await ctx.db.patch('actions', item._id, { sentryOutcome: outcome });
-      const checkedItem = { ...item, sentryOutcome: outcome };
-      if (!needsAttention(item) && needsAttention(checkedItem)) {
-        const { userId, workspaceId } = connection;
-        const workspace = await workspaceRow(ctx, { userId, workspaceId });
-        const destination = workspace && slackActivityDestination(workspace.settings, checkedItem);
-        if (destination) {
-          await ctx.scheduler.runAfter(0, internal.notifications.delivery.deliverNotification, {
-            notification: { kind: 'sentry', userId, workspaceId, id, destination },
-          });
-        }
+      // The error came back after the agent resolved it: workflows that watch for that run once for this item.
+      if (!item.sentryOutcome?.events && outcome.events > 0 && !item.reviewed) {
+        await queueWorkflowEvent(ctx, { userId: connection.userId, workspaceId: connection.workspaceId }, { type: 'sentry', actionId: id });
       }
     }
     if ((connection.lastSyncAt ?? 0) <= outcome.checkedAt) await ctx.db.patch('integrations', connectionId, { lastSyncAt: outcome.checkedAt, error: undefined });

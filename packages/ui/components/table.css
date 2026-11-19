@@ -1,0 +1,38 @@
+@layer components {
+/* ---------------------------------------------------------------- tables */
+.uiTableWrap { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel); }
+.uiTableScroll { overflow-x: auto; }
+/* The footer pages through the rows, in the same quiet style as the inbox's pager. */
+.uiTablePager {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
+  border-top: 1px solid var(--line); background: var(--panel-2); color: var(--ink-3); font: var(--text-xs)/1 var(--mono); font-variant-numeric: tabular-nums;
+}
+.uiTablePager > span { margin-right: var(--space-3); }
+.uiTablePager .uiIconButton { width: 26px; height: 26px; }
+.uiTable { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.uiTable th {
+  padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); background: var(--panel-2);
+  color: var(--ink-3); font-size: var(--text-xs); font-weight: 600; text-align: start; white-space: nowrap;
+}
+.uiTable td { padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--line); vertical-align: middle; }
+.uiTable tbody tr:last-child td { border-bottom: 0; }
+.uiTable [data-align="end"] { text-align: end; }
+.uiTable [data-width="fit"] { width: 1%; white-space: nowrap; }
+.uiTable tbody tr { position: relative; transition: background 120ms ease; }
+.uiTable tbody tr:hover, .uiTable tbody tr:focus-within { background: var(--panel-2); }
+.uiTable tbody tr[data-selected] { background: var(--brand-soft); }
+/* The link in a row's first cell covers the whole row. */
+.uiRowLink { color: inherit; outline: none; }
+.uiRowLink::after { content: ""; position: absolute; inset: 0; }
+.uiRowLink:focus-visible::after { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--radius-card); }
+/* Controls in a row stay clickable above the row's link. */
+.uiTable td .uiButton, .uiTable td [data-raise] { position: relative; z-index: 1; }
+.uiCellText { display: grid; gap: 2px; min-width: 0; }
+.uiCellMain { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.uiCellSub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--text-xs); }
+.uiTable time { color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .uiTable [data-mobile="hide"] { display: none; }
+  .uiTable th, .uiTable td { padding-inline: var(--space-4); }
+}
+}

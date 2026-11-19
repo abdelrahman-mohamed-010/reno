@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { Link } from 'react-router';
 import {
   ActivitySection, Button, Disclosure, DisclosureContent, DisclosureTrigger, Form, FormError, Icon,
-  MarkdownEditor, MessageBody, MessagePlaceholder, MessageSurface, RichText,
+  MarkdownEditor, MessageBody, MessagePlaceholder, MessageSkeleton, MessageSurface, RichText,
 } from '@reno/ui';
 import { agentName, type Action } from '@reno/core';
 import type { Id } from '@/lib/convex';
@@ -29,7 +29,7 @@ export function CommentCard({ item, workspaceId, connected }: { item: Action; wo
       <FormError className="w-full">{edit.loadError ?? error}</FormError>
     </>}>
       {edit.draft !== undefined ? <Form className="gap-0" onSubmit={(event) => { event.preventDefault(); edit.submit(); }}>
-        <Suspense fallback={<MessagePlaceholder>Loading editor…</MessagePlaceholder>}>
+        <Suspense fallback={<MessageSkeleton label="Loading the editor"/>}>
           <MarkdownEditor value={edit.draft} onChange={edit.setDraft} disabled={edit.saving}/>
         </Suspense>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
@@ -38,11 +38,11 @@ export function CommentCard({ item, workspaceId, connected }: { item: Action; wo
           <Button size="sm" type="submit" variant="primary" disabled={!edit.canSave}>{edit.saving ? 'Saving…' : 'Save changes'}</Button>
         </div>
       </Form> : visibleBody === undefined
-        ? <MessagePlaceholder>{loading ? `Loading comment from ${app}…` : placeholder}</MessagePlaceholder>
+        ? loading ? <MessageSkeleton label={`Loading the comment from ${app}`}/> : <MessagePlaceholder>{placeholder}</MessagePlaceholder>
         : <MessageBody service={item.agent ?? 'claude'} author={author} via={edit.current ? undefined : agentName(item)} time={time}>
           {visibleBody || 'Empty comment body'}
         </MessageBody>}
-      {edit.loading && <p className="px-3 pb-3 text-ink-3" role="status">Loading the latest comment…</p>}
+      {edit.loading && <MessageSkeleton label="Loading the latest comment"/>}
       {original && original !== visibleBody && !editing && <Disclosure className="border-t border-line">
         <DisclosureTrigger asChild>
           <Button size="sm" variant="ghost" className="group m-2"><Icon name="down" size={13}/>Original captured text</Button>

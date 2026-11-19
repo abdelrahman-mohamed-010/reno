@@ -1,4 +1,4 @@
-import { forwardRef, type ComponentPropsWithoutRef } from 'react';
+import { forwardRef, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react';
 import { Slot, Tooltip } from 'radix-ui';
 import { Icon, type IconName } from './icon';
 
@@ -15,9 +15,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 });
 
 export function IconButton({ icon, label, boxed, ...props }: ButtonProps & { icon: IconName; label: string; boxed?: boolean }) {
+  return <Hint label={label}>
+    <Button {...props} variant={boxed ? 'default' : 'ghost'} className={`uiIconButton ${props.className ?? ''}`} aria-label={label}><Icon name={icon}/></Button>
+  </Hint>;
+}
+
+/**
+ * Reno's tooltip, for anything that needs one: never the browser's `title`, which looks different on every system
+ * and can't be styled. The child must take a ref (a button, or a span).
+ */
+export function Hint({ label, side = 'top', children }: { label: ReactNode; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactElement }) {
   return <Tooltip.Root>
-    <Tooltip.Trigger asChild><Button {...props} variant={boxed ? 'default' : 'ghost'} className={`uiIconButton ${props.className ?? ''}`} aria-label={label}><Icon name={icon}/></Button></Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Content className="uiTooltip" sideOffset={5}>{label}</Tooltip.Content></Tooltip.Portal>
+    <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="uiTooltip" side={side} sideOffset={5}>{label}</Tooltip.Content></Tooltip.Portal>
   </Tooltip.Root>;
 }
 export const TooltipProvider = Tooltip.Provider;

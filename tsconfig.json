@@ -14,7 +14,8 @@
     "paths": {
       "@/*": ["./apps/web/src/*"],
       "@reno/core": ["./packages/core/index.ts"],
-      "@reno/ui": ["./packages/ui/index.tsx"]
+      "@reno/ui": ["./packages/ui/index.tsx"],
+      "@reno/ui/canvas": ["./packages/ui/canvas.tsx"]
     }
   },
   "include": ["apps", "packages", "scripts", "e2e", ".storybook", "*.ts"]

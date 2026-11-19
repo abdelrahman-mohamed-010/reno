@@ -1,0 +1,427 @@
+@layer components {
+/* ---------------------------------------------------------------- glyphs, chains, templates */
+.wfGlyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius-card);
+  color: var(--wf-tone);
+  background: color-mix(in srgb, var(--wf-tone) 11%, transparent);
+}
+.wfGlyph[data-size="sm"] { width: 20px; height: 20px; border-radius: var(--radius-input); }
+.wfGlyph[data-size="md"] { width: 30px; height: 30px; }
+.wfGlyph[data-size="lg"] { width: 38px; height: 38px; border-radius: var(--radius-frame); }
+.wfGlyph[data-tone="trigger"] { --wf-tone: var(--claude); }
+.wfGlyph[data-tone="logic"] { --wf-tone: var(--ok); }
+.wfGlyph[data-tone="evidence"] { --wf-tone: var(--brand); }
+.wfGlyph[data-tone="action"] { --wf-tone: var(--merge); }
+.wfGlyph[data-tone="danger"] { --wf-tone: var(--bad); }
+.wfChain { display: inline-flex; align-items: center; min-width: 0; }
+.wfChainStep { display: inline-flex; align-items: center; }
+.wfChainBox { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: var(--radius-input); background: var(--panel); }
+.wfChainBox .wfGlyph { background: transparent; }
+.wfChainLine { width: 8px; height: 1px; background: var(--ink-4); }
+.wfChainMore { margin-left: var(--space-3); color: var(--ink-3); font-size: var(--text-sm); }
+.uiButton.wfTemplate {
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); height: auto; min-height: 0;
+  padding: var(--space-7); white-space: normal; text-align: left; font-weight: 400;
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel); color: var(--ink);
+}
+.uiButton.wfTemplate:hover:not(:disabled) { border-color: var(--ink-4); background: var(--panel); }
+.wfTemplate strong { font-weight: 600; font-size: var(--text-lg); }
+.wfTemplateTop { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.wfTemplateGroup { color: var(--ink-3); font-size: var(--text-xs); }
+.wfTemplateText { flex: 1; color: var(--ink-3); font-size: var(--text-sm); line-height: 1.45; }
+.wfTemplateAction { color: var(--brand); font-size: var(--text-sm); font-weight: 500; }
+.wfTemplates { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--space-5); }
+.wfTemplateSet { display: grid; gap: var(--space-3); }
+.wfTemplateSet + .wfTemplateSet { margin-top: var(--space-4); }
+.wfTemplateSet h2, .wfTemplateSet h3 { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-sm); font-weight: 600; }
+.wfTemplateSet h2 span, .wfTemplateSet h3 span { color: var(--ink-3); font-weight: 400; }
+
+/* ---------------------------------------------------------------- lists */
+.wfList { border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; background: var(--panel); }
+.wfRow { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--line-2); min-width: 0; }
+.wfRow:last-child { border-bottom: 0; }
+.wfRowMain { display: grid; gap: var(--space-2); min-width: 0; flex: 1; color: inherit; }
+.wfRowMain strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfRowMeta { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; color: var(--ink-3); font-size: var(--text-sm); min-width: 0; }
+.wfRowControls { display: flex; align-items: center; gap: var(--space-5); flex: none; }
+.wfRunIcon { display: inline-grid; place-items: center; flex: none; color: var(--ink-3); }
+.wfRunIcon[data-state="succeeded"], .wfRunIcon[data-state="done"] { color: var(--ok); }
+.wfRunIcon[data-state="failed"] { color: var(--bad); }
+.wfRunIcon[data-state="running"], .wfRunIcon[data-state="waiting"] { color: var(--warn); }
+.wfSection { display: grid; gap: var(--space-5); margin-top: var(--space-10); }
+.wfSection > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap; }
+.wfSection h2 { font-size: var(--text-lg); font-weight: 600; }
+.wfSection header p { color: var(--ink-3); font-size: var(--text-sm); }
+
+/* ---------------------------------------------------------------- multi-select */
+.uiButton.wfMultiSelect { justify-content: space-between; width: 100%; font-weight: 400; min-width: 0; }
+.wfPopover {
+  z-index: 50; width: min(300px, var(--radix-popover-content-available-width)); border: 1px solid var(--line);
+  border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
+}
+.wfPopoverList { max-height: 260px; overflow-y: auto; padding: var(--space-2); }
+.wfPopoverFooter { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: var(--space-2); }
+
+/* ---------------------------------------------------------------- editor frame */
+.wfEditor { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.wfTop {
+  display: flex; align-items: center; gap: var(--space-4); flex: none;
+  min-height: 48px; padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line); background: var(--panel);
+}
+/* The name gives way first, so the toolbar stays on one line. */
+.wfTop .uiInput.wfName { flex: 1 1 200px; width: auto; min-width: 120px; max-width: 360px; text-overflow: ellipsis; height: 30px; font-weight: 600; font-size: var(--text-lg); border-color: transparent; background: transparent; }
+.wfTop .uiInput.wfName:hover { border-color: var(--line); }
+.wfTop .uiInput.wfName:focus { border-color: var(--brand); background: var(--panel); }
+.wfTopGroup { display: flex; align-items: center; gap: var(--space-2); }
+.wfTopEnd { display: flex; flex: none; align-items: center; gap: var(--space-4); margin-left: auto; }
+.wfTopEnd > * { flex: none; }
+@media (max-width: 1320px) { .wfSavedText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+.wfSaved { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-3); font-size: var(--text-sm); white-space: nowrap; }
+.wfSaved[data-state="error"], .wfSaved[data-state="conflict"] { color: var(--bad); }
+.wfTabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-2); }
+.wfTabs a { padding: 3px var(--space-5); border-radius: var(--radius-input); color: var(--ink-3); font-size: var(--text-sm); font-weight: 500; }
+.wfTabs a[aria-current="page"] { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.wfBody { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.wfBanner { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); font-size: var(--text-sm); flex-wrap: wrap; }
+.wfBanner[data-tone="warn"] { background: var(--warn-bg); color: var(--warn); }
+.wfBanner[data-tone="bad"] { background: var(--bad-bg); color: var(--bad); }
+.wfBanner .uiButton { margin-left: auto; }
+
+/* ---------------------------------------------------------------- canvas */
+.wfCanvas { position: relative; flex: 1; min-width: 0; min-height: 0; background: var(--panel-2); }
+.wfCanvas .react-flow {
+  --xy-background-color: var(--panel-2); background: var(--panel-2);
+}
+.wfCanvas .react-flow__pane { cursor: default; }
+.wfCanvas .react-flow__pane.dragging { cursor: grabbing; }
+.wfCanvas .react-flow__background circle { fill: var(--ink-4); opacity: .5; }
+.wfCanvas .react-flow__edge-path, .wfCanvas .react-flow__connection-path { fill: none; stroke: var(--ink-4); stroke-width: 2.5; stroke-linecap: round; }
+.wfCanvas .wfEdgeArrow { fill: var(--ink-4); stroke: var(--ink-4); stroke-width: 1; stroke-linejoin: round; pointer-events: none; }
+.wfCanvas .react-flow__edge:hover .react-flow__edge-path { stroke: var(--ink-3); }
+.wfCanvas .react-flow__edge:hover .wfEdgeArrow { fill: var(--ink-3); stroke: var(--ink-3); }
+/* After hover, so a selected connection stays highlighted under the pointer. */
+.wfCanvas .react-flow__edge.selected .react-flow__edge-path, .wfCanvas .react-flow__edge:focus-visible .react-flow__edge-path { stroke: var(--brand); }
+.wfCanvas .react-flow__edge.selected .wfEdgeArrow, .wfCanvas .react-flow__edge:focus-visible .wfEdgeArrow { fill: var(--brand); stroke: var(--brand); }
+.wfCanvas .react-flow__connection-path { stroke: var(--brand); stroke-dasharray: 5 4; }
+.wfCanvas .react-flow__edge:focus-visible { outline: none; }
+.wfCanvas .react-flow__selection, .wfCanvas .react-flow__nodesselection-rect {
+  background: color-mix(in srgb, var(--brand) 8%, transparent); border: 1px dashed var(--brand);
+}
+.wfCanvas .react-flow__node { cursor: grab; border-radius: var(--radius-frame); }
+.wfCanvas .react-flow__node.dragging { cursor: grabbing; }
+.wfCanvas .react-flow__node:focus-visible { outline: none; }
+.wfCanvas .react-flow__node:focus-visible .wfTile { outline: 2px solid var(--brand); outline-offset: 3px; }
+.wfCanvas .react-flow__attribution { display: none; }
+.wfCanvasTools { position: absolute; z-index: 5; display: flex; gap: var(--space-2); }
+.wfCanvasTools[data-place="top-right"] { top: var(--space-6); right: var(--space-6); flex-direction: column; }
+.wfCanvasTools[data-place="bottom-left"] { bottom: var(--space-6); left: var(--space-6); }
+/* The Dry run button: one clear action, centered under the steps. */
+.wfCanvasTools[data-place="bottom-center"] { bottom: var(--space-6); left: 50%; transform: translateX(-50%); }
+.wfCanvasTools .uiButton.wfDryRun { height: 34px; padding: 0 var(--space-7); border-radius: 999px; background: var(--ink); color: var(--panel); box-shadow: var(--shadow); font-weight: 600; }
+.wfCanvasTools .uiButton { background: var(--panel); }
+.wfEmptyCanvas { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; pointer-events: none; }
+.wfEmptyCanvas > * { pointer-events: auto; }
+
+/* ---------------------------------------------------------------- nodes */
+.wfNode { display: flex; flex-direction: column; align-items: center; width: 172px; }
+.wfTile {
+  position: relative; display: grid; place-items: center; width: 64px; height: 64px;
+  border: 2px solid var(--ink-4); border-radius: var(--radius-frame); background: var(--panel);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+/* Taller tiles for more outputs, so each output's "+" has room. */
+.wfNode[data-ports="3"] .wfTile { height: 84px; }
+.wfNode[data-ports="4"] .wfTile { height: 108px; }
+.wfNode[data-trigger] .wfTile { border-radius: 30px var(--radius-frame) var(--radius-frame) 30px; }
+.wfNode:hover .wfTile { border-color: var(--ink-3); }
+.wfNode[data-selected] .wfTile { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.wfNode[data-blocked] .wfTile { border-style: dashed; }
+.wfNode[data-run="done"] .wfTile { border-color: var(--ok); }
+.wfNode[data-run="failed"] .wfTile { border-color: var(--bad); }
+.wfNode[data-run="waiting"] .wfTile, .wfNode[data-run="running"] .wfTile { border-color: var(--warn); }
+.wfNode[data-run="skipped"] .wfTile, .wfNode[data-run="canceled"] .wfTile { opacity: .55; }
+.wfBolt { position: absolute; left: -22px; top: 50%; transform: translateY(-50%); color: var(--claude); }
+.wfLabel { margin-top: var(--space-4); max-width: 172px; font-weight: 600; font-size: var(--text-sm); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.wfSub { margin-top: var(--space-1); max-width: 172px; color: var(--ink-3); font-size: var(--text-xs); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.wfSub[data-blocked] { color: var(--warn); }
+/* How many problems a step has: a soft red circle with the number in strong red, no border. */
+.wfBadge {
+  position: absolute; top: -9px; right: -9px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--bad-bg); color: var(--bad); font: 700 10px/1 var(--font); font-variant-numeric: tabular-nums;
+}
+.wfRunMark { position: absolute; right: 3px; bottom: 3px; color: var(--ok); }
+/* React Flow's stylesheet isn't layered, so it wins over these rules wherever both set the same property: colors go
+   through its --xy-handle-background-color variable, and positions sit on the tile's edge (centered, as it sets them). */
+.wfCanvas .react-flow__handle.wfHandle {
+  --xy-handle-background-color: var(--ink-3);
+  width: 11px; height: 11px; border: 2px solid var(--panel-2); border-radius: 50%;
+}
+.wfCanvas .react-flow__handle.wfOut[data-tone="ok"] { --xy-handle-background-color: var(--ok); }
+.wfCanvas .react-flow__handle.wfOut[data-tone="bad"] { --xy-handle-background-color: var(--bad); }
+.wfCanvas .react-flow__handle.wfHandle:hover, .wfCanvas .react-flow__handle.wfHandle.connectingto, .wfCanvas .react-flow__handle.wfHandle.valid {
+  --xy-handle-background-color: var(--brand);
+}
+.wfCanvas .react-flow__handle.wfHandle.wfIn { width: 8px; height: 18px; border-radius: 2px; }
+.wfPortLabel { position: absolute; z-index: 2; left: calc(100% + 11px); transform: translateY(-50%); color: var(--ink-3); font-size: 10.5px; line-height: 1; white-space: nowrap; pointer-events: none; }
+/* An output with nothing connected: a dashed line ending in "+", which adds the next step there. The line passes behind
+   the output's label, past the handle so dragging from the handle still works. */
+.wfStub { position: absolute; z-index: 1; top: 50%; left: calc(100% + 9px); display: flex; align-items: center; transform: translateY(-50%); pointer-events: none; }
+.wfStub::before { content: ""; width: 30px; border-top: 2px dashed var(--ink-4); }
+.wfStub[data-labelled]::before { width: 84px; }
+.wfStubAdd {
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 1.5px solid var(--ink-4); border-radius: 6px;
+  background: var(--panel); color: var(--ink-3); cursor: pointer; pointer-events: auto; transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.wfStubAdd:hover { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+/* A step's problems in its tooltip, one per line. */
+.wfHintList { display: grid; gap: var(--space-1); max-width: 280px; }
+.wfStubAdd:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wfPortLabel[data-tone="ok"] { color: var(--ok); }
+.wfPortLabel[data-tone="bad"] { color: var(--bad); }
+/* Outputs share the tile's right edge evenly; their `top` is set inline (workflow-canvas.tsx). */
+
+/* ---------------------------------------------------------------- drawers: step picker and inspector */
+.wfDrawer {
+  position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: 372px; max-width: 100%;
+  border-left: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wfDrawer { animation: wf-drawer 160ms cubic-bezier(.2, .7, .2, 1); }
+}
+@keyframes wf-drawer { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.wfDrawerHead { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--line); }
+.wfDrawerHead h2 { font-size: var(--text-lg); font-weight: 600; }
+.wfDrawerHead .uiInput { font-weight: 600; }
+.wfDrawerHead > :last-child { margin-left: auto; }
+.wfDrawerSearch { padding: var(--space-5) var(--space-6) var(--space-2); }
+.wfDrawerBody { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-8); }
+.wfDrawerFoot { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-top: 1px solid var(--line); }
+.wfPickerGroup { padding: var(--space-6) var(--space-3) var(--space-2); color: var(--ink-3); font-size: var(--text-xs); font-weight: 600; }
+.uiButton.wfPickerItem {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: var(--space-5); width: 100%; height: auto;
+  padding: var(--space-3) var(--space-3); white-space: normal; text-align: left; font-weight: 400;
+}
+.wfPickerItem strong { display: block; font-weight: 500; }
+.wfPickerItem small { display: block; color: var(--ink-3); font-size: var(--text-xs); line-height: 1.35; }
+.wfPickerItem small[data-tone="warn"] { color: var(--warn); }
+.wfInspector { display: grid; gap: var(--space-8); padding: var(--space-6) var(--space-3); }
+.wfInspectorIntro { color: var(--ink-3); font-size: var(--text-sm); }
+.wfFields { display: grid; gap: var(--space-7); }
+.wfFieldRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); align-items: end; }
+.wfToggle { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); }
+.wfToggle strong { display: block; font-weight: 500; }
+.wfToggle > div > span { display: block; color: var(--ink-3); font-size: var(--text-sm); }
+.wfRules { display: grid; gap: var(--space-4); }
+.wfRule { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .8fr) auto; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-2); }
+.wfRule > :nth-child(3) { grid-row: span 2; align-self: start; }
+.wfRule > :nth-child(4) { grid-column: 1 / 3; }
+.wfRule .uiSelect { width: 100%; min-width: 0; }
+.wfProblems { display: grid; gap: var(--space-2); }
+
+/* ---------------------------------------------------------------- run history */
+.wfRuns { display: grid; gap: var(--space-8); padding: var(--space-10) var(--space-11) 60px; width: min(100%, 940px); margin: 0 auto; }
+/* A run: its title and status, then its steps on a timeline (each step's icon on a rail, joined by a line). */
+.wfRunHead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); padding-bottom: var(--space-8); border-bottom: 1px solid var(--line); }
+.wfRunHead h1 { font-size: var(--text-title); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.wfRunMeta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); color: var(--ink-3); font-size: var(--text-sm); }
+.wfRunActions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.wfRunSection { color: var(--ink-3); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.wfTimeline { display: grid; margin: 0; padding: 0; list-style: none; }
+.wfTimelineItem { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: var(--space-5); padding-bottom: var(--space-7); }
+.wfTimelineItem:last-child { padding-bottom: 0; }
+.wfTimelineItem:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: 4px; left: 15px; width: 1px; background: var(--line); }
+.wfTimelineRail { display: grid; justify-items: center; }
+.wfTimelineDot { width: 10px; height: 10px; margin-top: 10px; border-radius: 999px; background: var(--ink-4); }
+.wfTimelineBody { display: grid; gap: var(--space-1); min-width: 0; padding-top: 5px; }
+.wfTimelineTop { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.wfTimelineTop strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.wfTimelineTop time { margin-left: auto; flex: none; color: var(--ink-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wfTimelineBody p { color: var(--ink-2); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.wfTimelineItem[data-state="skipped"] .wfGlyph, .wfTimelineItem[data-state="canceled"] .wfGlyph { opacity: .55; }
+.wfTimelineItem[data-state="skipped"] p, .wfTimelineItem[data-state="canceled"] p { color: var(--ink-3); }
+.wfTimelineItem[data-state="failed"] p { color: var(--bad); }
+.wfChange { display: grid; gap: var(--space-4); padding: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-2); }
+.wfChange pre { margin: 0; max-height: 160px; overflow: auto; padding: var(--space-5); border-radius: var(--radius-input); background: var(--panel); font: 400 var(--text-sm)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 740px) {
+  .wfDrawer { width: 100%; border-left: 0; }
+  .wfRow { flex-wrap: wrap; padding: var(--space-6); }
+  .wfRowControls { width: 100%; justify-content: space-between; }
+  .wfRuns { padding: var(--space-8) var(--space-6) 40px; }
+  .wfTop { flex-wrap: wrap; padding: var(--space-3) var(--space-5); }
+  .wfTopEnd { flex-wrap: wrap; }
+  .wfTop .uiInput.wfName { width: 100%; order: 1; }
+  .wfTopEnd { margin-left: 0; width: 100%; justify-content: space-between; order: 3; }
+  .wfRunHead { flex-direction: column; }
+  .wfRunActions { justify-content: flex-start; }
+}
+}
+@layer components {
+.wfScroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* Port labels sit over the canvas, so connections pass behind them instead of through the text. */
+.wfPortLabel { padding: 1px 3px; border-radius: var(--radius-chip); background: var(--panel-2); }
+}
+@layer components {
+/* ---------------------------------------------------------------- message headline and preview */
+.wfFieldChips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.wfFieldChips .uiButton { min-height: 24px; padding-inline: var(--space-2); border: 1px dashed var(--line-2); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-xs); color: var(--ink-2); }
+.wfFieldChips .uiButton:hover { border-style: solid; border-color: var(--brand); color: var(--brand); }
+.wfPreview {
+  display: grid; gap: 2px; padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-left: 3px solid var(--ink-4);
+  border-radius: var(--radius-card); background: var(--panel-2); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere;
+}
+.wfPreviewHeadline { margin-bottom: var(--space-2); font-weight: 600; }
+.wfPreviewButton {
+  justify-self: start; margin-top: var(--space-3); padding: 2px var(--space-4); border: 1px solid var(--line-2); border-radius: var(--radius-input);
+  background: var(--panel); font-size: var(--text-xs); font-weight: 600;
+}
+}
+@layer components {
+/* ---------------------------------------------------------------- test and builder panels */
+/* Testing and the builder sit beside the canvas (not over it), so the canvas fits what you can see. */
+.wfDrawer.wfSidePanel { position: relative; flex: none; z-index: auto; width: min(440px, 42%); box-shadow: none; }
+@media (max-width: 740px) {
+  .wfDrawer.wfSidePanel { position: absolute; z-index: 6; width: 100%; }
+}
+.wfCandidates { display: grid; grid-auto-rows: max-content; max-height: 272px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel); }
+.wfCandidate.uiButton {
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; justify-items: start; gap: 2px; width: 100%; min-height: 0; height: auto; padding: var(--space-3) var(--space-4);
+  border-radius: 0; text-align: left; font-weight: 400;
+}
+.wfCandidate + .wfCandidate { border-top: 1px solid var(--line); }
+.wfCandidate[aria-checked="true"] { background: var(--brand-soft); box-shadow: inset 2px 0 0 var(--brand); }
+.wfCandidateMain { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.wfCandidateSub { color: var(--ink-3); font-size: var(--text-xs); }
+.wfTestSteps { display: grid; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.wfTestSteps > li + li { padding-top: var(--space-5); border-top: 1px solid var(--line); }
+}
+@layer components {
+/* ---------------------------------------------------------------- AI builder */
+.wfSidePanel .wfDrawerHead h2 { display: flex; align-items: center; gap: var(--space-3); }
+.wfSidePanel .wfDrawerHead h2 .uiIconButton { margin-left: calc(-1 * var(--space-3)); }
+/* Earlier chats. */
+.wfChats { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.wfChat.uiButton {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); width: 100%; height: auto; min-height: 40px;
+  padding: var(--space-3) var(--space-4); font-weight: 400; text-align: left;
+}
+.wfChat.uiButton[aria-current] { background: var(--brand-soft); }
+.wfChatTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.wfChatWhen { color: var(--ink-3); font-size: var(--text-xs); white-space: nowrap; }
+.wfBuilderBody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-7); padding: var(--space-6); overflow-y: auto; }
+
+/* Before the first message. */
+.wfBuilderIntro { display: grid; justify-items: start; gap: var(--space-3); padding-top: var(--space-4); }
+/* Just the logo: no box around it. */
+.wfBuilderMark { display: block; margin-bottom: var(--space-2); color: var(--ink); }
+.wfBuilderMark svg { display: block; }
+.wfBuilderIntro h3 { font-size: var(--text-lg); font-weight: 600; }
+.wfBuilderIntro p { color: var(--ink-3); font-size: var(--text-sm); line-height: 1.5; }
+.wfIdeas { display: grid; width: 100%; margin: var(--space-4) 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; }
+.wfIdeas li + li { border-top: 1px solid var(--line); }
+.wfIdea.uiButton {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); width: 100%; height: auto; min-height: 40px;
+  padding: var(--space-3) var(--space-5); border-radius: 0; color: var(--ink-2); font-weight: 400; text-align: left; white-space: normal;
+}
+.wfIdea.uiButton svg { flex: none; color: var(--ink-4); transform: rotate(45deg); transition: color 120ms ease; }
+.wfIdea.uiButton:hover { background: var(--panel-2); color: var(--ink); }
+.wfIdea.uiButton:hover svg { color: var(--brand); }
+
+/* The conversation. */
+.wfBuilderMessage { display: grid; gap: var(--space-4); font-size: var(--text-sm); line-height: 1.55; }
+.wfBuilderMessage[data-role="user"] {
+  justify-self: end; align-self: flex-end; max-width: 86%; padding: var(--space-3) var(--space-5); border: 1px solid var(--line);
+  border-radius: var(--radius-frame) var(--radius-frame) var(--radius-input) var(--radius-frame); background: var(--panel-2); color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.wfBuilderText { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+/* What Reno changed, as a short timeline: a dot per change on a thin line, each dot centered on its line of text. */
+.wfToolLines { position: relative; display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.wfToolLines::before { content: ""; position: absolute; top: 9px; bottom: 9px; left: 3px; width: 1px; background: var(--line-2); }
+.wfToolLine { display: grid; grid-template-columns: 7px minmax(0, 1fr); column-gap: var(--space-4); color: var(--ink-2); font-size: var(--text-xs); line-height: 18px; }
+/* 7px circles centered on the 18px line, with a thin ring of the panel color so the line stops short of each dot. */
+.wfToolDot { position: relative; z-index: 1; box-sizing: border-box; width: 7px; height: 7px; margin-top: 5.5px; border-radius: 50%; background: var(--ink-4); box-shadow: 0 0 0 2px var(--panel); }
+.wfToolLine[data-state="done"] .wfToolDot { background: var(--brand); }
+.wfToolLine[data-state="refused"] .wfToolDot { background: var(--warn); }
+.wfToolNote { display: block; color: var(--ink-3); }
+@media (prefers-reduced-motion: no-preference) {
+  .wfToolLine[data-state="running"] .wfToolDot { animation: wf-pulse 1s ease-in-out infinite; }
+  .wfSpinner { animation: wf-spin 800ms linear infinite; }
+}
+@keyframes wf-pulse { 50% { opacity: .35; } }
+@keyframes wf-spin { to { transform: rotate(360deg); } }
+.wfSpinner { flex: none; width: 13px; height: 13px; border: 2px solid var(--line-2); border-top-color: var(--brand); border-radius: 999px; }
+
+/* Building, or the draft waiting for review: a small card just above the message box. */
+.wfBuilderBar {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel-2); font-size: var(--text-sm);
+}
+.wfBuilderBar[data-tone="warn"] { border-color: var(--warn-line, var(--line)); background: var(--warn-bg); }
+.wfBuilderBarText { display: flex; align-items: center; gap: var(--space-3); min-width: 0; color: var(--ink-2); font-size: var(--text-xs); }
+.wfBuilderBarText strong { color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
+
+/* The message box: one bordered box with the text and its send button, like a chat composer. */
+/* No line above it: the box's own border sets it apart. */
+.wfComposer { padding: var(--space-2) var(--space-6) var(--space-6); background: var(--panel); }
+.wfComposerBox { display: grid; border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.wfComposerBox:focus-within { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.wfComposerBox[data-disabled] { background: var(--panel-2); }
+.wfComposerBox textarea.uiInput {
+  min-height: 52px; max-height: 160px; padding: var(--space-4) var(--space-5) var(--space-2); border: 0; border-radius: var(--radius-frame);
+  background: transparent; box-shadow: none;
+  /* The text area's own resize-y is a utility, which outranks this layer. */
+  resize: none !important;
+}
+.wfBuilderThinking { display: flex; align-items: center; gap: var(--space-3); color: var(--ink-3); font-size: var(--text-sm); }
+.wfComposerBox textarea.uiInput:focus { box-shadow: none; }
+.wfComposerRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) var(--space-3) var(--space-3) var(--space-5); color: var(--ink-4); font-size: var(--text-xs); }
+.wfSend.uiButton { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: var(--radius-input); }
+
+/* The builder's draft on the canvas: a quiet frame, so it isn't mistaken for the saved workflow. */
+.wfPreviewFrame { position: relative; flex: 1; min-width: 0; display: flex; box-shadow: inset 0 0 0 2px var(--brand-soft); }
+.wfBanner[data-tone="brand"] { background: var(--brand-soft); color: var(--ink-2); }
+}
+@layer components {
+/* The step's name at the top of its settings: a title you can edit, like the workflow's name. */
+.wfDrawerHead .uiInput.wfStepName {
+  flex: 1; min-width: 0; height: 32px; padding-inline: var(--space-3); border-color: transparent; background: transparent;
+  font-size: var(--text-lg); font-weight: 600; text-overflow: ellipsis;
+}
+.wfDrawerHead .uiInput.wfStepName:hover { border-color: var(--line); }
+.wfDrawerHead .uiInput.wfStepName:focus { border-color: var(--brand); background: var(--panel); }
+/* With a panel open on the right, messages show over the canvas instead of covering the panel's buttons. */
+@media (min-width: 741px) {
+  body:has(.wfDrawer) .snackbar { right: auto; left: 50%; bottom: 80px; transform: translateX(-50%); }
+}
+}
+@layer components {
+/* Where a Slack step sends: a popover with a DM / channel switch, a search box and the list. */
+.wfSlackPicker { display: grid; gap: var(--space-3); width: 320px; max-width: 100%; padding: var(--space-3); }
+.wfSegment { display: grid; grid-template-columns: 1fr 1fr; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-2); }
+.wfSegment .uiButton { height: 26px; min-height: 0; border-radius: var(--radius-input); color: var(--ink-3); font-weight: 500; }
+.wfSegment .uiButton[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.wfSlackSearch { position: relative; display: flex; align-items: center; gap: var(--space-2); }
+.wfSlackSearch > svg { position: absolute; left: var(--space-4); color: var(--ink-3); pointer-events: none; }
+.wfSlackSearch .uiInput { padding-left: 30px; }
+.wfSlackSearch .uiIconButton.wfSlackClear { position: absolute; right: 2px; width: 26px; height: 26px; min-height: 0; color: var(--ink-3); }
+.wfSlackSearch:has(.uiIconButton[aria-label="Refresh channels"]) .wfSlackClear { right: 40px; }
+.wfSlackList { display: grid; grid-auto-rows: max-content; gap: 1px; max-height: 260px; overflow-y: auto; margin-inline: calc(-1 * var(--space-2)); }
+.uiButton.wfSlackOption {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); width: 100%; height: auto; min-height: 32px;
+  padding: var(--space-2) var(--space-3); font-weight: 400; text-align: left;
+}
+.uiButton.wfSlackOption[aria-pressed="true"] { background: var(--hover); }
+.uiButton.wfSlackOption > svg:last-child:not(:first-child) { margin-left: auto; flex: none; color: var(--ink-2); }
+.wfSlackName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.wfSlackDetail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--text-xs); }
+.wfSlackEmpty { padding: var(--space-3); color: var(--ink-3); font-size: var(--text-sm); }
+.wfSlackHint { color: var(--ink-3); font-size: var(--text-xs); line-height: 1.45; }
+}
+@layer components {
+/* The canvas while the workflow loads. */
+.wfCanvasSkeleton { background: var(--panel-2); }
+}

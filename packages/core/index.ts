@@ -14,12 +14,10 @@ export { commentOperation, commentLocation, editableComment, linearReviewComment
 export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
+import { providers, type Provider } from './providers';
+export { providers, providerNames, type Provider } from './providers';
+export * from './workflows/index';
 
-export const providers = ['slack', 'linear', 'github', 'vercel', 'sentry'] as const;
-export type Provider = typeof providers[number];
-export const providerNames: Record<Provider, string> = {
-  slack: 'Slack', linear: 'Linear', github: 'GitHub', vercel: 'Vercel', sentry: 'Sentry',
-};
 export type ActionData = {
   app: Provider | 'other';
   title: string;
@@ -36,6 +34,8 @@ export type Action = ActionData & {
   commentEdit?: { at: number; body: string };
   agentEdit?: { revision?: string; at: number; tool: string; sessionId: string; original?: string };
   agent?: 'cursor';
+  /** Set when a workflow put the item in Needs attention, naming the workflow as the reason. */
+  workflowFlag?: { workflowId: string; name: string; at: number };
 };
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {
@@ -47,18 +47,29 @@ export type LinkedFolder = { id: string; machineId: string; path: string; status
 export type Integration = {
   provider: Provider; connected: boolean; lastSyncAt?: number; error?: string; sentry?: SentryConnection; warning?: string;
   githubApp?: { installations: { account: string; type: string; selection: 'all' | 'selected' }[] };
+  /** Slack: the connected Slack workspace, so a workflow's Slack destination can be matched to it. */
+  team?: string;
 };
 export type SlackMember = { id: string; name: string; handle?: string };
-export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember };
+export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember; team?: string };
 export type Settings = {
-  summaries: boolean; quietStart: string; quietEnd: string; quietHoursEnabled?: boolean;
-  timeZone?: string; slackUser: string; slackRecipientName?: string; captureRules?: CaptureRules;
-  slackChannel?: SlackChannel; activityNotifications?: ActivityNotifications;
-  claimChecks?: boolean; urgentDuringQuiet?: boolean; claimRule?: CaptureMode; claimRules?: ClaimRules;
+  quietStart: string; quietEnd: string; quietHoursEnabled?: boolean; timeZone?: string; captureRules?: CaptureRules;
+  claimChecks?: boolean; claimRule?: CaptureMode; claimRules?: ClaimRules;
   overrides: { pattern: string; mode: 'show' | 'hide' }[];
+  /** True once the notification settings below became workflows (see workflows/migration.ts). */
+  workflowsMigrated?: boolean;
+  /** Workflow settings: no workflow starts while paused. */
+  workflowsPaused?: boolean;
+  /** Steps that undo or post corrections skip while this is on. */
+  workflowChangesOff?: boolean;
+  /** Where Slack steps send unless they say otherwise: filled into templates and new steps. */
+  workflowSlack?: { kind: 'dm' | 'channel'; id: string; name: string; team?: string };
+  // Notification settings from before workflows. Only the migration reads them; it clears them as it converts them.
+  summaries: boolean; slackUser: string; slackRecipientName?: string; slackChannel?: SlackChannel;
+  activityNotifications?: ActivityNotifications; urgentDuringQuiet?: boolean;
 };
 export const defaultSettings: Settings = {
-  summaries: false, quietStart: '', quietEnd: '', slackUser: '', overrides: [],
+  summaries: false, quietStart: '', quietEnd: '', slackUser: '', overrides: [], workflowsMigrated: true,
 };
 export type Snapshot = {
   user?: { name: string; login: string };
