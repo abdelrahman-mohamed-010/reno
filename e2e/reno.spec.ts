@@ -253,12 +253,14 @@ test('installs with npx across Claude profiles and routes activity to the right 
   const cursorSettings = join(cursorProfile, 'settings.json');
   const firstRoot = join(sandbox, 'Alpha workspace');
   const firstFolder = join(firstRoot, 'Project Alpha');
+  const editFolder = join(firstRoot, 'Comment edits');
   const secondFolder = join(sandbox, 'Project Beta');
   const unmatched = join(sandbox, 'Unlinked project');
   const transferFolder = join(sandbox, 'Transfer folder');
   mkdirSync(settings);
   mkdirSync(cursorProfile);
   mkdirSync(firstFolder, { recursive: true });
+  mkdirSync(editFolder);
   mkdirSync(secondFolder);
   mkdirSync(unmatched);
   mkdirSync(transferFolder);
@@ -433,6 +435,16 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByRole('heading', { name: 'Captured comment' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Fixture GitHub comment', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open comment in GitHub' }).first()).toHaveAttribute('href', githubCommentUrl);
+    const githubReview = page.url();
+    await cli(['capture'], { ...comment, cwd: editFolder, session_id: 'edit-only-session', tool_use_id: 'edit-comment',
+      tool_input: { command: "gh api repos/example/fixture/issues/comments/4100 --method PATCH -f body='Updated GitHub comment'" },
+      tool_response: { stdout: JSON.stringify({ id: 4100, html_url: githubCommentUrl, body: 'Updated GitHub comment' }) },
+    });
+    const reviewDetail = page.getByRole('region', { name: 'Review detail' });
+    await expect(reviewDetail.getByText('Updated GitHub comment', { exact: true })).toBeVisible();
+    await expect(reviewDetail.getByText('Edited by agent', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(githubReview);
+    await expect(page.getByRole('button', { name: /Edited a comment/ })).toHaveCount(0);
     await cli(['capture'], {
       ...comment, tool_use_id: 'linear-comment', tool_name: 'mcp__linear__create_comment',
       tool_input: { issueId: 'DEMO-42', body: 'Fixture Linear comment' },
@@ -539,6 +551,6 @@ test('installs with npx across Claude profiles and routes activity to the right 
     expect(JSON.parse(readFileSync(cursorHooks, 'utf8'))).toEqual({ version: 1, hooks: { afterFileEdit: [{ command: './format.sh' }] } });
   } finally {
     const relativeSandbox = relative(resolve(tmpdir()), resolve(sandbox));
-    if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true });
+    if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

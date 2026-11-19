@@ -11,7 +11,7 @@ import { githubAccess } from '../integrations/providers/githubApp';
 import { ProviderReadError } from '../integrations/providers/http';
 import { locatable, needsText, followUp, fetchGithubCommentText, findGithubComment, findReviewPullRequest } from './lib/githubComments';
 import { readComment } from './lib/commentSource';
-import { queueClaims } from '../claims/lib/queue';
+import { currentClaims, queueClaims } from '../claims/lib/queue';
 import { workspaceId } from '../validators';
 
 const boundedText = (value?: string) => value === undefined ? undefined : redact(value).slice(0, 100);
@@ -48,7 +48,9 @@ export const load = action({
       const body = redact(row.body).slice(0, 5000);
       const author = boundedText(row.author);
       // Keep what was loaded, so the text, its claims and Undo stay without loading again.
-      if (!item.content && row.url && (body || target.app === 'github')) {
+      if (item.content === undefined && item.agentEdit?.revision) {
+        await ctx.runMutation(internal.inbox.comments.saveCapturedEditBody, { userId, workspaceId, actionId: item.id, revision: item.agentEdit.revision, body });
+      } else if (!item.content && row.url && (body || target.app === 'github')) {
         await ctx.runMutation(internal.inbox.comments.saveFollowUp, { userId, workspaceId, actionId: item.id, url: row.url, commentId: row.id, body, author: author ?? '' });
       }
       return { body, url: row.url, author, destination: boundedText(row.destination) };
@@ -77,7 +79,7 @@ export const saveFollowUp = internalMutation({
   args: { userId: v.string(), workspaceId, actionId: v.string(), url: v.string(), commentId: v.string(), body: v.optional(v.string()), author: v.string() },
   handler: async (ctx, { userId, workspaceId, actionId, url, commentId, body, author }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId) return;
+    if (!item || item.workspaceId !== workspaceId || item.agentEdit) return;
     const operation = commentOperation(item);
     // The provider action verified the returned Linear ID, issue and URL before saving it.
     const linear = item.app === 'linear' && item.result === 'ok' && !item.content &&
@@ -89,6 +91,37 @@ export const saveFollowUp = internalMutation({
     if (content) {
       await queueClaims(ctx, await loadSettings(ctx, { userId, workspaceId }), { userId, workspaceId, actionId, item: { ...item, content } });
     }
+  },
+});
+
+const editScope = { userId: v.string(), workspaceId, actionId: v.string(), revision: v.string() };
+
+export const saveCapturedEditBody = internalMutation({
+  args: { ...editScope, body: v.string() },
+  handler: async (ctx, { actionId, body, revision, ...scope }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', scope.userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== scope.workspaceId || item.agentEdit?.revision !== revision || item.content !== undefined) return;
+    await ctx.db.patch('actions', item._id, { content: body });
+    await queueClaims(ctx, await loadSettings(ctx, scope), { ...scope, actionId, item: { ...item, content: body } });
+  },
+});
+
+/** A captured edit can return a link alone, for example when the command supplies a body file. */
+export const readCapturedEdit = internalAction({
+  args: editScope,
+  handler: async (ctx, args): Promise<void> => {
+    const { actionId, revision, ...scope } = args;
+    const { item } = await ctx.runQuery(internal.inbox.items.itemForUser, { ...scope, id: actionId }) ?? {};
+    if (!item || item.agentEdit?.revision !== revision || item.content !== undefined) return;
+    const target = commentTarget(item);
+    if (!target) return;
+    const connection = await ctx.runQuery(internal.integrations.connections.get, { ...scope, provider: target.app });
+    if (!connection) return;
+    try {
+      const token = target.app === 'github' ? await githubAccess(connection, target.repo, 'read') : await decrypt(connection.encryptedToken);
+      const { body } = await readComment(token, target);
+      await ctx.runMutation(internal.inbox.comments.saveCapturedEditBody, { ...args, body: redact(body).slice(0, 5000) });
+    } catch { /* The original link is still available when the provider cannot read the new text. */ }
   },
 });
 
@@ -130,7 +163,7 @@ export const saveReview = internalMutation({
     if (linked !== item) {
       await ctx.db.patch('actions', item._id, { refs: linked.refs, title: linked.title });
       // Checked before the pull request was known: those results can change now, so they're replaced.
-      for (const row of await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).take(50)) {
+      for (const row of await currentClaims(ctx, userId, item.id).take(50)) {
         if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
         await ctx.db.delete('statements', row._id);
       }

@@ -20,7 +20,7 @@ export function useCommentEdit(item: Action, connected: boolean, workspaceId?: I
     mutationFn: ({ body, version }: { body: string; version: string }) => update({ ...scope, body, version }),
     onSuccess: () => { setDraft(undefined); toast('Comment updated'); },
   });
-  const current = save.data && (!item.commentEdit || save.data.at > item.commentEdit.at) ? save.data : item.commentEdit;
+  const current = save.data && save.data.at > Math.max(item.commentEdit?.at ?? 0, item.agentEdit?.at ?? 0) ? save.data : item.commentEdit;
   const canEdit = connected && Boolean(editableComment(item));
   const original = load.data;
   return {

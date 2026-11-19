@@ -16,9 +16,11 @@ export function CommentCard({ item, workspaceId, connected }: { item: Action; wo
   const edit = useCommentEdit(item, connected, workspaceId);
   const visibleBody = edit.current?.body ?? body;
   const editing = edit.draft !== undefined;
+  const original = item.agentEdit ? item.agentEdit.original : edit.current ? item.content : undefined;
+  const badge = edit.current ? 'Edited in Reno' : item.agentEdit ? 'Edited by agent' : undefined;
 
   return <ActivitySection title={heading} detail={item.tool}>
-    <MessageSurface service={item.app} destination={destination} badge={edit.current ? 'Edited in Reno' : undefined} showBadgeOnMobile
+    <MessageSurface service={item.app} destination={destination} badge={badge} showBadgeOnMobile
       menu={(visibleBody || edit.canEdit || sourceUrl) ? <CommentMenu copy={visibleBody ? () => void edit.copy(visibleBody) : undefined}
         edit={edit.canEdit ? edit.open : undefined} href={sourceUrl} sourceLabel={sourceLabel} disabled={editing || edit.loading}/> : undefined}
       actions={((canLoad && !connected) || error || edit.loadError) && <>
@@ -41,11 +43,11 @@ export function CommentCard({ item, workspaceId, connected }: { item: Action; wo
           {visibleBody || 'Empty comment body'}
         </MessageBody>}
       {edit.loading && <p className="px-3 pb-3 text-ink-3" role="status">Loading the latest comment…</p>}
-      {edit.current && item.content && !editing && <Disclosure className="border-t border-line">
+      {original && original !== visibleBody && !editing && <Disclosure className="border-t border-line">
         <DisclosureTrigger asChild>
           <Button size="sm" variant="ghost" className="group m-2"><Icon name="down" size={13}/>Original captured text</Button>
         </DisclosureTrigger>
-        <DisclosureContent className="px-4 pb-3"><RichText>{item.content}</RichText></DisclosureContent>
+        <DisclosureContent className="px-4 pb-3"><RichText>{original}</RichText></DisclosureContent>
       </Disclosure>}
     </MessageSurface>
   </ActivitySection>;

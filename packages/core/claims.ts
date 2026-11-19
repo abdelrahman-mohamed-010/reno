@@ -371,7 +371,7 @@ const pullRequestText = /^(?:pr_open|pr_edit|create_pull_request|update_pull_req
 /** Which captured actions are messages the agent sent to people in the user's name. */
 export function claimSource({ app, type, result, content }: SourceAction): { source: string } | undefined {
   if (result !== 'ok' || !content || content.trim().length < 12) return undefined;
-  if (app === 'slack' && type === 'message') return { source: 'Slack message' };
+  if (app === 'slack' && (type === 'message' || type === 'message_edit')) return { source: 'Slack message' };
   if (app === 'github' && pullRequestText.test(type)) return { source: 'Pull request description' };
   const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
   if (linearReviewSubmission({ app, type })) return { source: 'Linear code review' };

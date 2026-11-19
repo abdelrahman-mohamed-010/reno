@@ -45,8 +45,24 @@ function* statements(input: string, powershell: boolean) {
   yield input.slice(start).trim();
 }
 
+export function githubCommentPatch(source?: string) {
+  const args = /^gh\s+api\s+(.+)$/is.exec(source ?? '')?.[1].match(/'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s"']+/g) ?? [];
+  const method = args.findIndex((arg) => arg === '-X' || arg === '--method' || arg.startsWith('--method='));
+  const methodFlag = args[method];
+  if (!methodFlag || (methodFlag.split('=')[1] ?? args[method + 1])?.toUpperCase() !== 'PATCH') return;
+  const endpointIndex = method === 0 ? (methodFlag.includes('=') ? 1 : 2) : 0;
+  const endpoint = args[endpointIndex]?.replace(/^(["'])(.*)\1$/, '$2');
+  const match = /^\/?repos\/([\w.-]+)\/([\w.-]+)\/(issues|pulls)\/comments\/([1-9]\d{0,19})$/i.exec(endpoint ?? '');
+  if (match) return { repo: `${match[1]}/${match[2]}`, area: match[3].toLowerCase(), id: match[4] };
+}
+
 export function shellWrite(input: string, tool: string) {
   for (const source of statements(input, tool.toLowerCase() === 'powershell')) {
+    const patch = githubCommentPatch(source);
+    if (patch) return {
+      app: 'github' as const, type: patch.area === 'pulls' ? 'update_review_comment' : 'update_issue_comment',
+      title: 'Edited a comment', source, command: `gh api -X PATCH repos/${patch.repo}/${patch.area}/comments/${patch.id}`,
+    };
     for (const [pattern, app, type, title] of shellWrites) {
       const matched = source.match(pattern)?.[0];
       if (!matched) continue;
