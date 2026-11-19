@@ -1,4 +1,4 @@
-import type { ActionData } from './index';
+import type { Action, ActionData } from './index';
 import type { Refs } from './capture-schema';
 
 export type CommentSource = { body: string; url?: string; author?: string; destination?: string };
@@ -70,4 +70,25 @@ export function commentLocation({ app, refs }: { app: ActionData['app']; refs: R
   const location = app === 'github' ? githubCommentLocation(refs.url) : app === 'linear' ? linearCommentLocation(refs.url) : undefined;
   const id = location?.id ?? (app === 'linear' ? linearCommentId(refs.commentId) : undefined);
   return { url: location?.url, parentUrl: location?.parentUrl, direct: Boolean(location?.id), id };
+}
+
+/** An exact provider reference, never a parent issue or pull request by itself. */
+export function commentTarget({ app, refs }: { app: ActionData['app']; refs: Refs }) {
+  if (app === 'github') {
+    const location = githubCommentLocation(refs.url);
+    if (location?.id) return { app, ...location, id: location.id } as const;
+  }
+  if (app === 'linear') {
+    const location = linearCommentLocation(refs.url);
+    const id = linearCommentId(refs.commentId) ?? linearCommentId(location?.id);
+    const hash = location?.id;
+    if (id || hash) return { app, id, hash, issue: location?.issue ?? refs.issue?.toUpperCase() } as const;
+  }
+}
+
+export function editableComment(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'undone'>) {
+  const operation = commentOperation(item);
+  if (item.result === 'ok' && !item.undone && (operation === 'post' || operation === 'edit') && !linearReviewComment(item)) {
+    return commentTarget(item);
+  }
 }

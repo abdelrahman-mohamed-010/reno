@@ -10,7 +10,7 @@ export type { Capture, Refs } from './capture-schema';
 export { shellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
-export { commentOperation, commentLocation, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
+export { commentOperation, commentLocation, editableComment, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
 export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
@@ -33,6 +33,7 @@ export type Action = ActionData & {
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
   slackNames?: { channel?: string; people: { id: string; name: string }[] };
   undone?: { at: number; note?: string };
+  commentEdit?: { at: number; body: string };
   agent?: 'cursor';
 };
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };

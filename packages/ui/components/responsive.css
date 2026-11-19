@@ -95,7 +95,7 @@
 .keyFooter {
   @apply hidden;
 }
-.messageHead span {
+.messageHead span:not([data-show-mobile]) {
   @apply hidden;
 }
 .integrationRow, .uiButton.integrationRow {

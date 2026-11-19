@@ -1,27 +1,18 @@
 // Comments the agent posted: loading their text from GitHub or Linear, and filling in a missing link or pull request after capture.
 import { ConvexError, v } from 'convex/values';
-import { z } from 'zod';
 import { internalMutation, internalQuery, action, internalAction } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { commentOperation, providerNames, redact, type CommentSource } from '../../packages/core/index';
-import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewComment } from '../../packages/core/comments';
+import { commentTarget, linearCommentId, linearReviewComment } from '../../packages/core/comments';
 import { requireUser } from '../model/auth';
 import { decrypt } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { githubAccess } from '../integrations/providers/githubApp';
-import { ProviderReadError, readJson, readRetry } from '../integrations/providers/http';
-import { github as githubApi } from '../integrations/providers/github';
-import { linear as linearApi } from '../integrations/providers/linear';
+import { ProviderReadError } from '../integrations/providers/http';
 import { locatable, needsText, followUp, fetchGithubCommentText, findGithubComment, findReviewPullRequest } from './lib/githubComments';
+import { readComment } from './lib/commentSource';
 import { queueClaims } from '../claims/lib/queue';
 import { workspaceId } from '../validators';
-
-const githubComment = z.object({ body: z.string(), html_url: z.string(), user: z.object({ login: z.string() }).nullish() });
-
-const linearComment = z.object({ data: z.object({ comment: z.object({
-  id: z.string(), body: z.string(), url: z.string(), user: z.object({ name: z.string() }).nullish(),
-  issue: z.object({ id: z.string(), identifier: z.string() }).nullish(),
-}) }) });
 
 const boundedText = (value?: string) => value === undefined ? undefined : redact(value).slice(0, 100);
 
@@ -36,12 +27,9 @@ export const load = action({
         item.app !== 'github' && item.app !== 'linear') throw new ConvexError('A posted comment is required.');
     if (linearReviewComment(item)) throw new ConvexError('Linear doesn’t let apps read review comments. The captured text is what was posted.');
 
-    const githubTarget = item.app === 'github' ? githubCommentLocation(item.refs.url) : undefined;
-    const linearTarget = item.app === 'linear' ? linearCommentLocation(item.refs.url) : undefined;
-    const linearId = linearCommentId(item.refs.commentId) ?? linearCommentId(linearTarget?.id);
-    const linearHash = linearTarget?.id;
+    const target = commentTarget(item);
     // No link was captured: find the comment on GitHub by author, time and pull request, and keep it on the action.
-    if (item.app === 'github' && !githubTarget?.id && locatable(item)) {
+    if (item.app === 'github' && !target && locatable(item)) {
       const connection = await ctx.runQuery(internal.integrations.connections.get, { userId, workspaceId, provider: 'github' });
       if (!connection) throw new ConvexError('Connect GitHub in this workspace to find the comment.');
       const found = await findGithubComment(await githubAccess(connection, locatable(item)!.repo, 'read'), item);
@@ -50,43 +38,20 @@ export const load = action({
       await ctx.runMutation(internal.inbox.comments.saveFollowUp, { userId, workspaceId, actionId: item.id, ...found });
       return { body: found.body ?? '', url: found.url, author: found.author };
     }
-    if (item.app === 'github' ? !githubTarget?.id : !linearId && !linearHash) throw new ConvexError('Reno needs an exact comment reference.');
+    if (!target) throw new ConvexError('Reno needs an exact comment reference.');
 
     const connection = await ctx.runQuery(internal.integrations.connections.get, { userId, workspaceId, provider: item.app });
     if (!connection) throw new ConvexError(`Connect ${providerNames[item.app]} in this workspace to load the comment.`);
     try {
-      const token = githubTarget?.id ? await githubAccess(connection, githubTarget.repo, 'read') : await decrypt(connection.encryptedToken);
-      if (githubTarget?.id) {
-        const route = githubTarget.kind === 'review' ? 'pulls' : 'issues';
-        const row = githubComment.parse(await readJson(githubApi(`repos/${githubTarget.repo}/${route}/comments/${githubTarget.id}`, { token, retry: readRetry })));
-        const location = githubCommentLocation(row.html_url);
-        if (location?.id !== githubTarget.id || location.kind !== githubTarget.kind || location.number !== githubTarget.number ||
-            location.repo.toLowerCase() !== githubTarget.repo.toLowerCase()) throw new Error('Comment reference changed');
-        const body = redact(row.body).slice(0, 5000);
-        // Keep what was loaded, so the text, its claims and Undo stay without loading again.
-        if (!item.content && location.id) {
-          await ctx.runMutation(internal.inbox.comments.saveFollowUp, { userId, workspaceId, actionId: item.id, url: location.url, commentId: location.id, body, author: boundedText(row.user?.login) ?? '' });
-        }
-        return { body, url: location.url, author: boundedText(row.user?.login) };
-      }
-      const statement = `query RenoComment($id: String, $hash: String) {
-        comment(id: $id, hash: $hash) { id body url user { name } issue { id identifier } }
-      }`;
-      const { data: { comment: row } } = linearComment.parse(await readJson(linearApi(token, statement, linearId ? { id: linearId } : { hash: linearHash ?? '' }, readRetry)));
-      const location = linearCommentLocation(row.url);
-      const expectedIssue = linearTarget?.issue ?? item.refs.issue?.toUpperCase();
-      if ((linearId && row.id.toLowerCase() !== linearId.toLowerCase()) ||
-          (!linearId && (!location?.id || location.id.toLowerCase() !== linearHash?.toLowerCase())) ||
-          (expectedIssue && ![row.issue?.identifier.toUpperCase(), row.issue?.id.toUpperCase()].includes(expectedIssue))) {
-        throw new Error('Comment reference changed');
-      }
+      const token = target.app === 'github' ? await githubAccess(connection, target.repo, 'read') : await decrypt(connection.encryptedToken);
+      const row = await readComment(token, target);
       const body = redact(row.body).slice(0, 5000);
-      const author = boundedText(row.user?.name);
-      const url = location?.id ? location.url : undefined;
-      if (!item.content && body && url) {
-        await ctx.runMutation(internal.inbox.comments.saveFollowUp, { userId, workspaceId, actionId: item.id, url, commentId: row.id, body, author: author ?? '' });
+      const author = boundedText(row.author);
+      // Keep what was loaded, so the text, its claims and Undo stay without loading again.
+      if (!item.content && row.url && (body || target.app === 'github')) {
+        await ctx.runMutation(internal.inbox.comments.saveFollowUp, { userId, workspaceId, actionId: item.id, url: row.url, commentId: row.id, body, author: author ?? '' });
       }
-      return { body, url, author, destination: boundedText(row.issue?.identifier) };
+      return { body, url: row.url, author, destination: boundedText(row.destination) };
     } catch (error) {
       if (error instanceof ConvexError) throw error;
       if (error instanceof ProviderReadError && (error.status === 401 || error.status === 403 || error.status === 404)) {
