@@ -1,9 +1,11 @@
-import { Avatar, Button, CheckboxOption, Field, FilterPopover, Icon, Input, Logo, Select } from '@reno/ui';
+import { Avatar, Button, CheckboxOption, DateRangeCalendar, Field, FilterPopover, Icon, Input, Logo, Select } from '@reno/ui';
 import type { Action, Session } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { dateOf, timeOf } from '@/lib/format';
 import { PaginationTail } from '@/components/pagination-tail';
-import { advancedFilterKeys, advancedFilters, appName, apps, sessionPageSize, type AdvancedFilterKey, type AdvancedFilterValues } from '../lib/filters';
+import { advancedFilterKeys, advancedFilters, appName, apps, dateLabel, sessionPageSize,
+  type AdvancedFilterKey, type AdvancedFilterValues, type DateFilterValue } from '../lib/filters';
+import { useDateField } from '../hooks/use-date-field';
 import { useFirstSelectedSession, useSessionOptions } from '../hooks/use-session-options';
 import { glyph, sessionLabel } from '../lib/session';
 
@@ -48,19 +50,24 @@ export function SessionFilter({ selected, onChange, workspaceId }: {
   </FilterPopover>;
 }
 
-export function AdvancedFilters({ values, onChange, onClear }: {
-  values: AdvancedFilterValues; onChange: (key: AdvancedFilterKey, values?: string[]) => void; onClear: () => void;
+export function AdvancedFilters({ values, date, onChange, onDateChange, onClear }: {
+  values: AdvancedFilterValues; date?: DateFilterValue; onChange: (key: AdvancedFilterKey, values?: string[]) => void;
+  onDateChange: (value?: DateFilterValue) => void; onClear: () => void;
 }) {
   const active = advancedFilterKeys.filter((key) => values[key]);
   return <>
-    <FilterPopover label="More" triggerIcon="filters" count={active.length} onClear={onClear}>
+    <FilterPopover label="More" triggerIcon="filters" count={active.length + (date ? 1 : 0)} onClear={onClear}>
       <div className="grid gap-(--space-5) p-(--space-5)">
+        <DateField value={date} onChange={onDateChange}/>
         {advancedFilterKeys.map((key) => <Field key={key} label={advancedFilters[key].label}>
           <Select value={values[key] ?? 'all'} options={[{ label: 'Any', value: 'all' }, ...advancedFilters[key].options]}
             onChange={(next) => onChange(key, next === 'all' ? [] : [next])}/>
         </Field>)}
       </div>
     </FilterPopover>
+    {date && <Button size="sm" variant="ghost" aria-label="Remove date filter" className="bg-brand-soft text-brand" onClick={() => onDateChange()}>
+      {dateLabel(date)}<Icon name="x" size={12}/>
+    </Button>}
     {active.map((key) => {
       const label = advancedFilters[key].options.find(({ value }) => value === values[key])?.label;
       return <Button key={key} size="sm" variant="ghost" aria-label={`Remove ${advancedFilters[key].label} filter`}
@@ -68,5 +75,16 @@ export function AdvancedFilters({ values, onChange, onClear }: {
         {label}<Icon name="x" size={12}/>
       </Button>;
     })}
+  </>;
+}
+
+/** Date inside More: a quick range, or Custom range with the calendar right below it. */
+function DateField({ value, onChange }: { value?: DateFilterValue; onChange: (value?: DateFilterValue) => void }) {
+  const { choice, options, custom, choose, pick } = useDateField(value, onChange);
+  return <>
+    <Field label="Date"><Select value={choice} options={options} onChange={choose}/></Field>
+    {choice === 'custom' && <div className="dateCalendar">
+      <DateRangeCalendar label="Choose dates" selected={custom} onSelect={pick}/>
+    </div>}
   </>;
 }

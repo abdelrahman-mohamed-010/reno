@@ -1,0 +1,111 @@
+@layer components {
+/* Range calendar (DayPicker) in Reno's style: square days, ink text, brand for the chosen range. */
+.uiCalendar {
+  @apply relative;
+  @apply text-[length:var(--text-md)];
+  @apply text-ink;
+}
+.calCaption {
+  @apply flex;
+  @apply items-center;
+  @apply h-[30px];
+  @apply px-(--space-2);
+}
+.calCaptionLabel {
+  @apply font-semibold;
+}
+.calNav {
+  @apply absolute;
+  @apply top-0;
+  @apply right-0;
+  @apply flex;
+  @apply gap-(--space-1);
+}
+.calNavButton {
+  @apply grid;
+  @apply place-items-center;
+  @apply w-[30px];
+  @apply h-[30px];
+  @apply rounded-(--radius-input);
+  @apply text-ink-2;
+  @apply cursor-pointer;
+}
+.calNavButton:hover:not(:disabled) {
+  @apply bg-panel-2;
+  @apply text-ink;
+}
+.calNavButton:disabled {
+  @apply opacity-35;
+  @apply cursor-default;
+}
+.calGrid {
+  @apply border-collapse;
+  @apply mt-(--space-2);
+}
+.calWeekday {
+  @apply w-[32px];
+  @apply h-[28px];
+  @apply font-medium;
+  @apply text-[length:var(--text-xs)];
+  @apply text-ink-3;
+}
+.calDay {
+  @apply p-0;
+  @apply text-center;
+}
+.calDayButton {
+  @apply w-[32px];
+  @apply h-[32px];
+  @apply rounded-(--radius-input);
+  @apply [font-variant-numeric:tabular-nums];
+  @apply cursor-pointer;
+}
+.calDayButton:hover:not(:disabled) {
+  @apply bg-panel-2;
+}
+.calDayButton:focus-visible {
+  @apply [outline:2px_solid_var(--brand)];
+  @apply [outline-offset:-2px];
+}
+.calDay.isToday .calDayButton {
+  @apply font-semibold;
+  @apply text-brand;
+}
+.calDay.isOutside .calDayButton {
+  @apply text-ink-4;
+}
+.calDay.isDisabled .calDayButton {
+  @apply opacity-35;
+  @apply cursor-default;
+}
+.calDay.isRangeMiddle {
+  @apply bg-brand-soft;
+}
+.calDay.isRangeMiddle .calDayButton {
+  @apply text-brand;
+  @apply rounded-none;
+}
+.calDay.isRangeStart, .calDay.isRangeEnd {
+  @apply bg-brand-soft;
+}
+.calDay.isRangeStart {
+  @apply rounded-l-(--radius-input);
+}
+.calDay.isRangeEnd {
+  @apply rounded-r-(--radius-input);
+}
+.calDay.isRangeStart .calDayButton, .calDay.isRangeEnd .calDayButton,
+.calDay.isSelected:not(.isRangeMiddle) .calDayButton {
+  @apply bg-brand;
+  @apply text-brand-ink;
+}
+.calDay.isHidden {
+  @apply invisible;
+}
+/* Inside the More filter: the calendar under its Date field. */
+.dateCalendar {
+  @apply -mt-(--space-2);
+  @apply pt-(--space-4);
+  @apply [border-top:1px_solid_var(--line)];
+}
+}

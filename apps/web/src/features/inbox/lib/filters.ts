@@ -12,6 +12,10 @@ export const advancedFilters = {
   review: { label: 'Review status', options: [{ value: 'unreviewed', label: 'Unreviewed' }, { value: 'reviewed', label: 'Reviewed' }] },
   result: { label: 'Tool result', options: [{ value: 'ok', label: 'Succeeded' }, { value: 'error', label: 'Failed' }] },
   agent: { label: 'Agent', options: [{ value: 'claude', label: 'Claude Code' }, { value: 'cursor', label: 'Cursor' }] },
+  claims: { label: 'Claims', options: [
+    { value: 'false', label: 'Not true' }, { value: 'partly', label: 'Partly verified' }, { value: 'cant_tell', label: 'Can’t tell' },
+    { value: 'true', label: 'Verified' }, { value: 'any', label: 'Has claims' },
+  ] },
 } as const;
 export type AdvancedFilterKey = keyof typeof advancedFilters;
 export const advancedFilterKeys = Object.keys(advancedFilters) as AdvancedFilterKey[];
@@ -25,6 +29,7 @@ export function readAdvancedFilters(query: URLSearchParams) {
     review: filterValue(query, 'review', advancedFilters.review.options),
     result: filterValue(query, 'result', advancedFilters.result.options),
     agent: filterValue(query, 'agent', advancedFilters.agent.options),
+    claims: filterValue(query, 'claims', advancedFilters.claims.options),
   };
 }
 
@@ -33,5 +38,59 @@ export type AdvancedFilterValues = ReturnType<typeof readAdvancedFilters>;
 export function matchesAdvancedFilters(item: Action, filters: AdvancedFilterValues) {
   return (!filters.review || Boolean(item.reviewed) === (filters.review === 'reviewed')) &&
     (!filters.result || item.result === filters.result) &&
-    (!filters.agent || (item.agent ?? 'claude') === filters.agent);
+    (!filters.agent || (item.agent ?? 'claude') === filters.agent) &&
+    (!filters.claims || claimMatches(item.claimState, filters.claims));
+}
+
+/** "Not true" includes claims that stopped holding later, as in the claim chips. */
+export function claimMatches(state: Action['claimState'], filter: AdvancedFilterValues['claims']) {
+  if (!filter) return true;
+  if (filter === 'any') return Boolean(state);
+  return filter === 'false' ? state === 'false' || state === 'broke_later' : state === filter;
+}
+
+// Dates. A preset stays relative ("Last 7 days" is always the last 7 days); a custom range is two calendar days.
+export const datePresets = [
+  { value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' }, { value: 'month', label: 'This month' },
+] as const;
+export type DatePreset = typeof datePresets[number]['value'];
+export type DateFilterValue = { preset: DatePreset } | { from: string; to: string };
+export const dateFilterKeys = ['when', 'from', 'to'] as const;
+
+const day = /^\d{4}-\d{2}-\d{2}$/;
+const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+export const dayKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export const dayFromKey = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
+
+export function readDateFilter(query: URLSearchParams): DateFilterValue | undefined {
+  const preset = datePresets.find(({ value }) => value === query.get('when'))?.value;
+  if (preset) return { preset };
+  const from = query.get('from') ?? '';
+  const to = query.get('to') ?? from;
+  if (!day.test(from) || !day.test(to)) return undefined;
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
+/** The filter as a time range in the viewer's own time zone: from the start of the first day to the start of the day after the last. */
+export function dateRange(value: DateFilterValue | undefined, now = new Date()): { after: number; before: number } | undefined {
+  if (!value) return undefined;
+  const today = startOfDay(now);
+  const span = (start: Date, endExclusive: Date) => ({ after: start.getTime(), before: endExclusive.getTime() });
+  if ('from' in value) return span(dayFromKey(value.from), addDays(dayFromKey(value.to), 1));
+  switch (value.preset) {
+    case 'today': return span(today, addDays(today, 1));
+    case 'yesterday': return span(addDays(today, -1), today);
+    case '7d': return span(addDays(today, -6), addDays(today, 1));
+    case '30d': return span(addDays(today, -29), addDays(today, 1));
+    case 'month': return span(new Date(today.getFullYear(), today.getMonth(), 1), addDays(today, 1));
+  }
+}
+
+const shortDate = (key: string) => dayFromKey(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+export function dateLabel(value: DateFilterValue) {
+  if ('preset' in value) return datePresets.find(({ value: preset }) => preset === value.preset)!.label;
+  return value.from === value.to ? shortDate(value.from) : `${shortDate(value.from)} – ${shortDate(value.to)}`;
 }
