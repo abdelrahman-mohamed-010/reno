@@ -202,8 +202,12 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
   if (typeof access !== 'string') return access;
   const token = access;
   const loaded = await pull(token, repo, pr);
-  // A pull request that doesn't exist fails every claim about it, not only pr.exists.
-  if ('result' in loaded) return loaded.result;
+  if ('result' in loaded) {
+    if (check.name === 'pr.merged' && loaded.result.state === 'fails') {
+      return { ...loaded.result, state: 'unavailable', unavailable: 'not_linked' };
+    }
+    return loaded.result;
+  }
   const item = loaded.pull;
   const url = pullUrl(item, repo, pr);
   const state = evidence('Pull request', `#${pr} is ${pullState(item)}`, url);

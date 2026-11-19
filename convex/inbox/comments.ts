@@ -3,7 +3,7 @@ import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery, action, internalAction } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { commentOperation, providerNames, redact, type CommentSource } from '../../packages/core/index';
-import { commentTarget, linearCommentId, linearReviewComment } from '../../packages/core/comments';
+import { commentTarget, linearCommentId, linearReviewComment, linearReviewTitle } from '../../packages/core/comments';
 import { requireUser } from '../model/auth';
 import { decrypt } from '../model/crypto';
 import { loadSettings } from '../model/settings';
@@ -126,7 +126,7 @@ export const saveReview = internalMutation({
   handler: async (ctx, { userId, workspaceId, actionId, repo, pr }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     if (!item || item.workspaceId !== workspaceId) return;
-    const linked = repo && pr && !item.refs.pr ? { ...item, refs: { ...item.refs, repo, pr }, title: `Commented on PR #${pr} in Linear` } : item;
+    const linked = repo && pr && !item.refs.pr ? { ...item, refs: { ...item.refs, repo, pr }, title: linearReviewTitle(item, pr) } : item;
     if (linked !== item) {
       await ctx.db.patch('actions', item._id, { refs: linked.refs, title: linked.title });
       // Checked before the pull request was known: those results can change now, so they're replaced.
