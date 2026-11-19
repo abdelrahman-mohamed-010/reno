@@ -1,9 +1,83 @@
-# Workflows and templates (plan)
+# Checks, workflows and templates (plan)
 
-**Status: planned, not started.** This comes after more integrations and a stronger claim system, because workflows
-are only as good as the events and evidence they react to. Revisit this plan before building.
+**Status: planned, not started.** Revisit this plan before building.
 
-## Goal
+## Order of work
+
+1. **More integrations.** Each adds evidence Reno can check and actions workflows can take.
+2. **Checks.** Strengthen the claim system and make every rule that flags something visible and switchable.
+3. **Workflows and templates.** React to what checks flag.
+
+Workflows don't need every integration first. They need the core set (Slack, GitHub, Linear, Sentry and email) and
+the Checks layer, because "a check flagged this" is their main trigger.
+
+## Checks: what they are
+
+**A check is a rule that decides what Reno flags.** Flagged actions land in Needs attention. Checks decide *what is
+wrong*; workflows decide *what to do about it*.
+
+Reno already checks things, but the rules are hidden in code and split across settings:
+
+| Today | Example | Where it lives |
+| --- | --- | --- |
+| Built-in rules no one can see or change | A Slack, GitHub or Linear write failed → Needs attention | Hard-coded (`attentionReason` in `packages/core/notifications.ts`) |
+| Capture rules | Force push → record it and mark it Needs attention | Settings → Capture rules |
+| Claim checks | The agent said PR #310 is merged, but it isn't → Not true → Needs attention | AI and evidence, with one on/off switch |
+
+The Checks page brings these into one list where each check has a name, a severity, an on/off switch and a count of
+how often it fired:
+
+| Check | Severity | Exists today |
+| --- | --- | --- |
+| The agent's claim is false (merged, CI, approved, …) | High | Yes |
+| A write failed | High | Yes |
+| Force push or history rewrite | High | Yes |
+| A Sentry error came back after a fix | High | Yes |
+| A "deployed" claim without a production deploy | Medium | No: needs Vercel deploy evidence |
+| A branch deleted with unmerged commits | Medium | No |
+| Two sessions said different things about the same pull request | High | No |
+| The agent posted somewhere it never posted before | Low | No |
+
+Why it matters:
+
+- **Trust.** Every flagged item says which check flagged it, so nothing looks random.
+- **Less noise.** People turn off the checks they don't care about.
+- **Workflows.** "When the deploy check flags something, DM me" is simple. Without checks, every workflow would rebuild
+  its own "is this wrong?" logic, which is noisy and goes against "no false alarms".
+
+### How to build it
+
+It is mostly reorganizing what exists, not a big new feature:
+
+1. Merge Capture rules and the claim on/off switch into one **Checks** settings page.
+2. Store which check flagged each action, and show it on the item.
+3. Add new checks one at a time as integrations make them possible.
+
+The reference design (`agent-review-final.html`) has this page: a list of checks with severity, switches and counts,
+a filter (all, on, off, fired today) and a "New check" builder.
+
+## How integrations relate to checks and workflows
+
+Each integration's entry in `convex/integrations/providers/registry.ts` grows to declare up to three things:
+
+| An integration provides | Examples | Used by |
+| --- | --- | --- |
+| **Evidence** (read) | GitHub: PR state, CI, branches. Vercel: is this commit live. Sentry: events since a fix | Checks, and evidence steps in workflows |
+| **Actions** (write) | Slack: send a DM. GitHub: comment, close a PR. Linear: comment, reopen an issue | Workflow steps |
+| **Events** (optional) | Sentry: new event. GitHub: PR merged. Vercel: deploy finished | Workflow triggers, and "wait until …" |
+
+```
+Agent action ─▶ Checks (use integrations' evidence) ─▶ flagged ─▶ Workflows (logic, AI and integrations' actions)
+```
+
+Because everything goes through the registry:
+
+- The builder shows only what's connected. A step for an integration that isn't connected says "Connect GitHub to use
+  this".
+- Least privilege holds: evidence needs read access; an action asks for write access only when someone adds it.
+- A new integration adds its evidence, actions and events everywhere at once.
+
+## Workflows: goal
 
 Let people decide what Reno does when something happens, instead of fixed settings:
 
@@ -117,6 +191,15 @@ These matter more than the engine.
 Start with a list builder ("When… If… Then…"), like the automations in Linear and GitHub. A visual node canvas, in
 the style of n8n, comes later and only if people ask for it.
 
+The reference design (`agent-review-final.html`) has both: a simple automations list ("When a claim is contradicted
+→ DM me in Slack, prepare a correction") and a canvas with these node types:
+
+- **Triggers:** agent action captured, check flagged, session ended, schedule, webhook
+- **Logic:** if, switch, filter, wait, merge
+- **Evidence:** check deploy, check CI, check Sentry, check branch
+- **AI:** extract claims, draft a correction, classify
+- **Actions:** Slack, Linear, GitHub, PagerDuty, Sentry, add to Needs attention
+
 ## Migration
 
 Switch each workspace in one step, so nobody gets alerts twice:
@@ -180,7 +263,8 @@ Workflows are a natural paid feature for Reno Cloud: notifications stay free; wo
 
 ## Before starting
 
-- More integrations and a stronger claim system come first; workflows react to them.
+- Follow the [order of work](#order-of-work): integrations, then Checks, then workflows.
+- Grow the provider registry to declare evidence, actions and events, so checks and workflows read it.
 - Check `@convex-dev/workflow` for a 1.0 release and API changes.
 - Decide which templates are free and which are paid.
 - Decide whether workflows belong to a person or to a whole workspace once teams arrive.
