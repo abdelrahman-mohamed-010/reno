@@ -32,11 +32,11 @@ http.route({
     if (request.headers.has('Authorization')) {
       const tokenHash = await machineToken(request);
       if (!tokenHash) return fail(401);
-      const status = await ctx.runMutation(internal.capture.confirmPair, { codeHash: await sha256(code), tokenHash });
+      const status = await ctx.runMutation(internal.capture.ingest.confirmPair, { codeHash: await sha256(code), tokenHash });
       return fail(status === 'paired' ? 204 : status === 'wrong-account' ? 409 : 401);
     }
     const token = randomToken('reno_');
-    const linked = await ctx.runMutation(internal.capture.redeem, {
+    const linked = await ctx.runMutation(internal.capture.ingest.redeem, {
       codeHash: await sha256(code), tokenHash: await sha256(token), label: redact(label),
     });
     if (!linked) return fail(401);
@@ -52,7 +52,7 @@ http.route({
     if (body.length > 16000) return fail(413);
     const payload = folderSync.safeParse(readJson(body));
     if (!payload.success) return fail(400);
-    const routes = await ctx.runMutation(internal.folders.sync, { tokenHash, ...payload.data });
+    const routes = await ctx.runMutation(internal.capture.folders.sync, { tokenHash, ...payload.data });
     return routes ? Response.json(routes, { headers: { 'Cache-Control': 'no-store' } }) : fail(401);
   }),
 });
@@ -69,7 +69,7 @@ http.route({
     const { capture, folderLinkId, folderRevision } = payload.data;
     if (JSON.stringify(capture) !== JSON.stringify(clean(capture))) return fail(400);
     if (capture.at > Date.now() + 60_000 || capture.at < Date.now() - 7 * 86400_000) return fail(400);
-    const saved = await ctx.runMutation(internal.capture.ingest, { tokenHash, capture, folderLinkId, folderRevision });
+    const saved = await ctx.runMutation(internal.capture.ingest.ingest, { tokenHash, capture, folderLinkId, folderRevision });
     return fail(saved === 'accepted' ? 202 : saved === 'unlinked' ? 409 : saved === 'stale' ? 412 : 401);
   }),
 });
@@ -77,7 +77,7 @@ http.route({
   path: '/machine/status', method: 'POST',
   handler: httpAction(async (ctx, request) => {
     const tokenHash = await machineToken(request);
-    return fail(tokenHash && await ctx.runQuery(internal.capture.machineValid, { tokenHash }) ? 204 : 401);
+    return fail(tokenHash && await ctx.runQuery(internal.capture.ingest.machineValid, { tokenHash }) ? 204 : 401);
   }),
 });
 http.route({
@@ -85,7 +85,7 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const tokenHash = await machineToken(request);
     if (!tokenHash) return fail(401);
-    await ctx.runMutation(internal.capture.logout, { tokenHash });
+    await ctx.runMutation(internal.capture.ingest.logout, { tokenHash });
     return fail(204);
   }),
 });

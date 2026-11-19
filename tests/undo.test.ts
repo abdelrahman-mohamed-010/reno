@@ -23,7 +23,7 @@ async function setup(routes: (call: Call) => Response) {
   workpool.register(t, 'claimChecks');
   const userId = await t.run((ctx) => ctx.db.insert('users', { name: 'Test user' }));
   const account = t.withIdentity({ subject: userId });
-  const workspaceId = await account.mutation(api.workspaces.create, { name: 'Acme' });
+  const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Acme' });
   await t.run(async (ctx) => {
     await ctx.db.insert('integrations', { userId, workspaceId, provider: 'github', encryptedToken: await encrypt('github-token') });
     await ctx.db.insert('integrations', { userId, workspaceId, provider: 'linear', encryptedToken: await encrypt('lin_api_fixture') });
@@ -32,7 +32,7 @@ async function setup(routes: (call: Call) => Response) {
     userId, workspaceId, id, sessionId: 's', at: Date.now(), title: id, destination: '', tool: 'Fixture', result: 'ok', refs: {}, ...fields,
   } as never));
   const item = async (id: string) => (await t.run((ctx) => ctx.db.query('actions').collect())).find((row) => row.id === id)!;
-  const undo = (actionId: string) => account.action(api.undo.undo, { workspaceId, actionId });
+  const undo = (actionId: string) => account.action(api.inbox.undo.undo, { workspaceId, actionId });
   return { calls, add, item, undo };
 }
 

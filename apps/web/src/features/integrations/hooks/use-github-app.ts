@@ -10,8 +10,8 @@ export const manageUrl = (account: string, type: string) => type === 'Organizati
   : 'https://github.com/settings/installations';
 
 export function useGithubApp({ snapshot, workspaceId, toast }: WorkspacePageProps) {
-  const config = useQuery(api.app.config);
-  const start = useAction(api.githubApp.startInstall);
+  const config = useQuery(api.system.config.config);
+  const start = useAction(api.integrations.githubApp.startInstall);
   const install = useMutation({
     mutationFn: () => start({ workspaceId }),
     onSuccess: (url) => window.location.assign(url),

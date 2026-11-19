@@ -40,7 +40,7 @@ async function waitUntilReady() {
     const { VITE_CONVEX_URL: value } = readEnv('.env.local');
     if (value && /^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(value)) {
       try {
-        await new ConvexHttpClient(value, { logger: false }).query(api.app.config, {});
+        await new ConvexHttpClient(value, { logger: false }).query(api.system.config.config, {});
         return value;
       } catch { /* Backend can start listening before its functions are ready. */ }
     }

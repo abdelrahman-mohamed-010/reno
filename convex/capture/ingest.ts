@@ -1,0 +1,169 @@
+import { ConvexError, v } from 'convex/values';
+import { action, internalMutation, internalQuery } from '../_generated/server';
+import { internal } from '../_generated/api';
+import { actionCaptureRule, captureMode, classify, defaultSettings, slackActivityDestination, slackDestination, slackId, slackMentions, type Action } from '../../packages/core/index';
+import { randomToken, sha256 } from '../model/crypto';
+import { requireUser } from '../model/auth';
+import { workspaceRow } from '../model/settings';
+import { followUp } from '../inbox/lib/githubComments';
+import { markChecking, queueClaims } from '../claims/lib/queue';
+import { capture, workspaceId } from '../validators';
+
+export const pairCode = action({
+  args: {},
+  handler: async (ctx): Promise<string> => {
+    const userId = await requireUser(ctx);
+    const code = randomToken('pair_');
+    await ctx.runMutation(internal.capture.ingest.storeCode, { userId, codeHash: await sha256(code) });
+    return code;
+  },
+});
+export const storeCode = internalMutation({
+  args: { userId: v.string(), codeHash: v.string() },
+  handler: async (ctx, args) => {
+    const prior = await ctx.db.query('pairCodes').withIndex('by_user', (q) => q.eq('userId', args.userId)).take(25);
+    const now = Date.now();
+    const expired = prior.filter((row) => row.expiresAt <= now);
+    if (prior.length - expired.length >= 10) throw new ConvexError('Use an existing setup command or wait for one to expire.');
+    for (const row of expired) await ctx.db.delete('pairCodes', row._id);
+    await ctx.db.insert('pairCodes', { ...args, expiresAt: now + 10 * 60_000 });
+  },
+});
+export const confirmPair = internalMutation({
+  args: { codeHash: v.string(), tokenHash: v.string() },
+  handler: async (ctx, { codeHash, tokenHash }) => {
+    const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
+    const pair = await ctx.db.query('pairCodes').withIndex('by_hash', (q) => q.eq('codeHash', codeHash)).unique();
+    if (!machine || machine.revokedAt || !pair || pair.expiresAt <= Date.now()) return 'invalid';
+    if (pair.userId !== machine.userId) return 'wrong-account';
+    await ctx.db.delete('pairCodes', pair._id);
+    return 'paired';
+  },
+});
+export const redeem = internalMutation({
+  args: { codeHash: v.string(), label: v.string(), tokenHash: v.string() },
+  handler: async (ctx, { codeHash, label, tokenHash }) => {
+    const pair = await ctx.db.query('pairCodes').withIndex('by_hash', (q) => q.eq('codeHash', codeHash)).unique();
+    if (!pair || pair.expiresAt < Date.now()) return false;
+    await ctx.db.delete('pairCodes', pair._id);
+    await ctx.db.insert('machines', { userId: pair.userId, label, tokenHash, createdAt: Date.now() });
+    return true;
+  },
+});
+export const logout = internalMutation({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, { tokenHash }) => {
+    const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
+    if (machine && !machine.revokedAt) await ctx.db.patch('machines', machine._id, { revokedAt: Date.now() });
+  },
+});
+export const machineValid = internalQuery({
+  args: { tokenHash: v.string() },
+  handler: async (ctx, { tokenHash }) => {
+    const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
+    return Boolean(machine && !machine.revokedAt);
+  },
+});
+export const ingest = internalMutation({
+  args: { tokenHash: v.string(), capture, folderLinkId: v.string(), folderRevision: v.number() },
+  handler: async (ctx, { tokenHash, capture: incoming, folderLinkId, folderRevision }) => {
+    const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
+    if (!machine || machine.revokedAt) return 'unauthorized';
+    if (folderRevision !== (machine.folderRevision ?? 0)) return 'stale';
+    const userId = machine.userId;
+    const linkId = ctx.db.normalizeId('folderLinks', folderLinkId);
+    const link = linkId && await ctx.db.get('folderLinks', linkId);
+    if (!link || link.userId !== userId || link.machineId !== machine._id || link.status !== 'linked' ||
+        incoming.at < link.createdAt || incoming.at < (machine.folderRemovedAt ?? 0)) return 'unlinked';
+    // Older collectors still send the agent's final message. Only what it sends to people is recorded.
+    if (incoming.kind === 'stop' || incoming.kind === 'report') return 'accepted';
+    const workspaceId = link.workspaceId;
+    const workspace = await workspaceRow(ctx, { userId, workspaceId });
+    const settings = workspace?.settings ?? defaultSettings;
+    const summary = classify(incoming, settings.overrides);
+    const mode = summary && captureMode(settings, actionCaptureRule(summary));
+    if (incoming.kind === 'tool' && (!mode || mode === 'skip')) return 'accepted';
+    const findSession = (id: string) => ctx.db.query('sessions')
+      .withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    const findEvent = (id: string) => ctx.db.query('events')
+      .withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    const legacySession = workspaceId ? null : await findSession(incoming.sessionId);
+    const reuseLegacy = legacySession?.machineId === machine._id && legacySession.workspaceId === undefined;
+    const prefix = workspaceId ? `workspace:${workspaceId}:machine:${machine._id}:` : `machine:${machine._id}:`;
+    const record = {
+      ...incoming, id: prefix + incoming.id,
+      sessionId: reuseLegacy ? incoming.sessionId : prefix + incoming.sessionId,
+    };
+    const duplicate = await findEvent(record.id);
+    if (duplicate) return 'accepted';
+    if (reuseLegacy && (await findEvent(incoming.id))?.capture.sessionId === legacySession.id) return 'accepted';
+    const session = reuseLegacy ? legacySession : await findSession(record.sessionId);
+    if (session) {
+      await ctx.db.patch('sessions', session._id, {
+        startedAt: Math.min(session.startedAt, record.at),
+        endedAt: record.kind === 'end' ? Math.max(record.at, session.endedAt ?? 0) : session.endedAt,
+        repo: session.repo ?? record.repo, branch: session.branch ?? record.branch, folder: session.folder ?? record.folder,
+      });
+    } else {
+      await ctx.db.insert('sessions', {
+        userId, workspaceId, id: record.sessionId, repo: record.repo, branch: record.branch, folder: record.folder,
+        machineId: machine._id, startedAt: record.at, endedAt: record.kind === 'end' ? record.at : undefined,
+      });
+    }
+    await ctx.db.patch('machines', machine._id, { lastSeenAt: Date.now() });
+    const action: Action | undefined = summary && record.tool ? {
+      ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
+      result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,
+      reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
+    } : undefined;
+    if (action) {
+      await ctx.db.insert('actions', { ...action, userId, workspaceId });
+      const github = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
+      // A comment on a Linear review is about a GitHub pull request. Its claims wait until Reno knows which one.
+      if (github && action.refs.review && !action.refs.pr) {
+        await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+        await ctx.scheduler.runAfter(0, internal.inbox.comments.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
+      } else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+      const needsNames = action.app === 'slack' && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
+        slackMentions(action.content).length > 0);
+      if (needsNames && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique()) {
+        await ctx.scheduler.runAfter(0, internal.integrations.slackDirectory.resolveNames, { userId, workspaceId, actionId: action.id });
+      }
+      // A GitHub comment captured without its link or its text is filled in from GitHub, so the text, claims and Undo work.
+      if (followUp(action) && github) {
+        await ctx.scheduler.runAfter(5_000, internal.inbox.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });
+      }
+      const destination = slackActivityDestination(settings, action);
+      if (destination) {
+        await ctx.scheduler.runAfter(0, internal.notifications.delivery.deliverNotification, {
+          notification: { kind: 'activity', userId, workspaceId, id: action.id, destination },
+        });
+      }
+    }
+    await ctx.db.insert('events', {
+      userId, workspaceId, id: record.id, capture: { ...record, command: undefined, content: undefined }, processed: true,
+    });
+    if (record.kind === 'end' && settings.summaries && slackDestination(settings)) {
+      await ctx.scheduler.runAfter(10_000, internal.notifications.delivery.notify, { userId, workspaceId, sessionId: record.sessionId });
+    }
+    return 'accepted';
+  },
+});
+
+export const context = internalQuery({
+  args: { userId: v.string(), sessionId: v.string(), workspaceId },
+  handler: async (ctx, { userId, sessionId, workspaceId }) => {
+    const [session, actions, workspace] = await Promise.all([
+      ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
+      ctx.db.query('actions').withIndex('by_user_session', (q) => q.eq('userId', userId).eq('sessionId', sessionId)).order('desc').take(150),
+      workspaceRow(ctx, { userId, workspaceId }),
+    ]);
+    return {
+      session: session?.workspaceId === workspaceId ? session : null,
+      actions: actions.filter((row) => row.workspaceId === workspaceId),
+      settings: workspace?.settings ?? defaultSettings,
+    };
+  },
+});

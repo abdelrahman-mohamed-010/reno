@@ -11,13 +11,13 @@ import { claimSummary, type ActionClaims } from '../lib/claims';
 const postable = new Set(['slack', 'github', 'linear']);
 
 export function useActionClaims(item?: Action, workspaceId?: Id<'workspaces'>) {
-  return useQuery(api.claims.forAction, item?.claimCount ? { workspaceId, actionId: item.id } : 'skip');
+  return useQuery(api.claims.review.forAction, item?.claimCount ? { workspaceId, actionId: item.id } : 'skip');
 }
 
 export function useClaims(item: Action, claims: ActionClaims | undefined, workspaceId?: Id<'workspaces'>) {
   const { snapshot, toast } = useWorkspace();
-  const post = useAction(api.claims.postCorrection);
-  const recheck = useConvexMutation(api.claims.recheck);
+  const post = useAction(api.claims.review.postCorrection);
+  const recheck = useConvexMutation(api.claims.review.recheck);
   const [copied, setCopied] = useState<string>();
   const posting = useMutation({ mutationFn: (id: string) => post({ workspaceId, id }) });
   const connected = (provider: string) => snapshot.integrations.some((row) => row.provider === provider && row.connected);

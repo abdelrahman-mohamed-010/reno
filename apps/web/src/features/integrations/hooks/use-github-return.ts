@@ -21,7 +21,7 @@ function useOnce(run: () => void) {
 /** After installing: Reno doesn't trust the installation ID yet, so it asks GitHub to prove it belongs to this person. */
 export function useGithubSetup() {
   const [params] = useSearchParams();
-  const begin = useAction(api.githubApp.beginVerify);
+  const begin = useAction(api.integrations.githubApp.beginVerify);
   const { workspaceId } = useWorkspace();
   const [error, setError] = useState<string>();
   useOnce(() => {
@@ -41,7 +41,7 @@ export function useGithubCallback() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { toast, workspaceId: current } = useWorkspace();
-  const finish = useAction(api.githubApp.finishVerify);
+  const finish = useAction(api.integrations.githubApp.finishVerify);
   const [error, setError] = useState<string>();
   useOnce(() => {
     const code = params.get('code');
