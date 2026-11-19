@@ -28,7 +28,7 @@ export const link = mutation({
     }
     const routes = await ctx.db.query('folderLinks').withIndex('by_machine_path', (q) => q.eq('machineId', args.machineId)).take(100);
     if (routes.length >= 100) throw new ConvexError('This device already has 100 linked folders.');
-    await ctx.db.patch(machine._id, { folderRevision: (machine.folderRevision ?? 0) + 1 });
+    await ctx.db.patch('machines', machine._id, { folderRevision: (machine.folderRevision ?? 0) + 1 });
     return ctx.db.insert('folderLinks', {
       userId, workspaceId: args.workspaceId, machineId: args.machineId, ...folder,
       status: 'pending', createdAt: Date.now(),
@@ -49,8 +49,8 @@ export const move = mutation({
     if (folder.workspaceId === workspaceId) return;
     if (folder.workspaceId !== fromWorkspaceId) throw new ConvexError('The folder link changed. Check where it is linked and try again.');
     // Keep the device's folder check and cut over only activity captured after the move.
-    await ctx.db.patch(id, { workspaceId, createdAt: Date.now() });
-    await ctx.db.patch(machine._id, { folderRevision: (machine.folderRevision ?? 0) + 1 });
+    await ctx.db.patch('folderLinks', id, { workspaceId, createdAt: Date.now() });
+    await ctx.db.patch('machines', machine._id, { folderRevision: (machine.folderRevision ?? 0) + 1 });
   },
 });
 
@@ -62,8 +62,8 @@ export const unlink = mutation({
     const folder = await ctx.db.get('folderLinks', id);
     if (!folder || folder.userId !== userId || folder.workspaceId !== workspaceId) throw new ConvexError('Folder link unavailable.');
     const machine = await ctx.db.get('machines', folder.machineId);
-    if (machine) await ctx.db.patch(machine._id, { folderRevision: (machine.folderRevision ?? 0) + 1, folderRemovedAt: Date.now() });
-    await ctx.db.delete(id);
+    if (machine) await ctx.db.patch('machines', machine._id, { folderRevision: (machine.folderRevision ?? 0) + 1, folderRemovedAt: Date.now() });
+    await ctx.db.delete('folderLinks', id);
   },
 });
 
@@ -76,13 +76,13 @@ export const sync = internalMutation({
   handler: async (ctx, { tokenHash, revision, checks }) => {
     const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
     if (!machine || machine.revokedAt) return null;
-    if (!machine.folderRouting) await ctx.db.patch(machine._id, { folderRouting: true });
+    if (!machine.folderRouting) await ctx.db.patch('machines', machine._id, { folderRouting: true });
     const routes = await ctx.db.query('folderLinks').withIndex('by_machine_path', (q) => q.eq('machineId', machine._id)).take(100);
     const currentRevision = machine.folderRevision ?? 0;
     const statuses = new Map((revision === currentRevision ? checks.slice(0, 100) : []).map(({ id, status }) => [id, status]));
     const folders = await Promise.all(routes.map(async (row) => {
       const status = statuses.get(row._id) ?? row.status;
-      if (status !== row.status) await ctx.db.patch(row._id, { status, checkedAt: Date.now() });
+      if (status !== row.status) await ctx.db.patch('folderLinks', row._id, { status, checkedAt: Date.now() });
       return { id: row._id, path: row.path, createdAt: row.createdAt, status };
     }));
     return { folders, revision: currentRevision, removedAt: machine.folderRemovedAt };

@@ -102,7 +102,7 @@ export const save = internalMutation({
       (operation === 'post' || operation === 'edit') && Boolean(linearCommentId(commentId));
     if (!followUp(item) && !linear) return;
     const content = !item.content && body ? body : undefined;
-    await ctx.db.patch(item._id, { refs: { ...item.refs, url, commentId, ...(author && { author }) }, ...(content && { content }) });
+    await ctx.db.patch('actions', item._id, { refs: { ...item.refs, url, commentId, ...(author && { author }) }, ...(content && { content }) });
     // The text arrived late, so check its claims now, exactly as if it had come with the action.
     if (content) {
       const config = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();
@@ -174,13 +174,13 @@ export const saveReview = internalMutation({
     if (!item || item.workspaceId !== workspaceId) return;
     const linked = repo && pr && !item.refs.pr ? { ...item, refs: { ...item.refs, repo, pr }, title: `Commented on PR #${pr} in Linear` } : item;
     if (linked !== item) {
-      await ctx.db.patch(item._id, { refs: linked.refs, title: linked.title });
+      await ctx.db.patch('actions', item._id, { refs: linked.refs, title: linked.title });
       // Checked before the pull request was known: those results can change now, so they're replaced.
       for (const row of await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).take(50)) {
         if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
-        await ctx.db.delete(row._id);
+        await ctx.db.delete('statements', row._id);
       }
-      await ctx.db.patch(item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined });
+      await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined });
     }
     // Claims waited for the pull request. They run now either way; without it they say what couldn't be linked.
     const config = await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).unique();

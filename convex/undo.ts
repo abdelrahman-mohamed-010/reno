@@ -25,7 +25,7 @@ export const markUndone = internalMutation({
   handler: async (ctx, { userId, workspaceId, actionId, note }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     // Undoing something means you looked at it, so it leaves Needs attention.
-    if (item && item.workspaceId === workspaceId && !item.undone) await ctx.db.patch(item._id, { undone: { at: Date.now(), note }, reviewed: true });
+    if (item && item.workspaceId === workspaceId && !item.undone) await ctx.db.patch('actions', item._id, { undone: { at: Date.now(), note }, reviewed: true });
   },
 });
 

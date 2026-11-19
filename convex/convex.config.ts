@@ -1,9 +1,33 @@
 import { defineApp } from 'convex/server';
+import { v } from 'convex/values';
 import actionRetrier from '@convex-dev/action-retrier/convex.config.js';
 import rateLimiter from '@convex-dev/rate-limiter/convex.config.js';
 import workpool from '@convex-dev/workpool/convex.config.js';
 
-const app = defineApp();
+// Every environment variable Reno reads, typed and read through `env` from `_generated/server`.
+// All are optional: each feature checks its own and stays off without it. See docs/self-hosting.md.
+const app = defineApp({
+  env: {
+    // Required on every deployment; `pnpm deploy:convex` and `pnpm dev` create them.
+    RENO_ENCRYPTION_KEY: v.optional(v.string()),
+    SITE_URL: v.optional(v.string()),
+    // Claim checks.
+    GOOGLE_GENERATIVE_AI_API_KEY: v.optional(v.string()),
+    RENO_GEMINI_MODEL: v.optional(v.string()),
+    RENO_AI_MONTHLY_CALLS: v.optional(v.string()),
+    // Sign-in with GitHub, and email codes.
+    AUTH_GITHUB_ID: v.optional(v.string()),
+    AUTH_GITHUB_SECRET: v.optional(v.string()),
+    AUTH_RESEND_KEY: v.optional(v.string()),
+    RENO_AUTH_FROM: v.optional(v.string()),
+    // The Reno GitHub App, for least-privilege GitHub access.
+    RENO_GITHUB_APP_ID: v.optional(v.string()),
+    RENO_GITHUB_APP_CLIENT_ID: v.optional(v.string()),
+    RENO_GITHUB_APP_CLIENT_SECRET: v.optional(v.string()),
+    RENO_GITHUB_APP_PRIVATE_KEY: v.optional(v.string()),
+    RENO_GITHUB_APP_SLUG: v.optional(v.string()),
+  },
+});
 app.use(actionRetrier);
 app.use(rateLimiter);
 app.use(workpool, { name: 'claimChecks' });

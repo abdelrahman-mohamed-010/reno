@@ -1,7 +1,7 @@
 // GitHub App: least-privilege access to GitHub, installed per org. See docs/github-app.md.
 import { z } from 'zod';
 import { ConvexError, v } from 'convex/values';
-import { action, internalMutation, internalQuery } from './_generated/server';
+import { action, internalMutation, internalQuery, env } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { decrypt, encrypt, randomToken, requireUser, sha256 } from './lib';
@@ -20,7 +20,7 @@ const permissions: Record<GithubLevel, Record<string, string>> = {
 
 export function githubAppSettings() {
   const { RENO_GITHUB_APP_ID: id, RENO_GITHUB_APP_CLIENT_ID: clientId, RENO_GITHUB_APP_CLIENT_SECRET: clientSecret,
-    RENO_GITHUB_APP_PRIVATE_KEY: privateKey, RENO_GITHUB_APP_SLUG: slug } = process.env;
+    RENO_GITHUB_APP_PRIVATE_KEY: privateKey, RENO_GITHUB_APP_SLUG: slug } = env;
   if (!id || !clientId || !clientSecret || !privateKey || !slug || !/^[a-z0-9-]{1,100}$/i.test(slug)) return undefined;
   return { id, clientId, clientSecret, privateKey, slug };
 }
@@ -132,7 +132,7 @@ export const config = internalQuery({ args: {}, handler: () => githubAppSettings
 export const saveIntent = internalMutation({
   args: { userId: v.string(), workspaceId },
   handler: async (ctx, { userId, workspaceId }) => {
-    for (const row of await ctx.db.query('githubIntents').withIndex('by_user', (q) => q.eq('userId', userId)).take(20)) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query('githubIntents').withIndex('by_user', (q) => q.eq('userId', userId)).take(20)) await ctx.db.delete('githubIntents', row._id);
     await ctx.db.insert('githubIntents', { userId, workspaceId, expiresAt: Date.now() + intentLife });
   },
 });
@@ -155,7 +155,7 @@ export const claimIntent = internalMutation({
     const intent = (await ctx.db.query('githubIntents').withIndex('by_user', (q) => q.eq('userId', userId)).take(20))
       .filter((row) => row.expiresAt > Date.now()).sort((a, b) => b.expiresAt - a.expiresAt)[0];
     if (!intent) return false;
-    await ctx.db.patch(intent._id, { installationId, stateHash, verifier });
+    await ctx.db.patch('githubIntents', intent._id, { installationId, stateHash, verifier });
     return true;
   },
 });
@@ -183,10 +183,11 @@ export const beginVerify = action({
 });
 
 export const intentByState = internalQuery({
-  args: { userId: v.string(), stateHash: v.string() },
-  handler: async (ctx, { userId, stateHash }) => {
+  // Queries take the time as an argument (docs.convex.dev/understanding/best-practices).
+  args: { userId: v.string(), stateHash: v.string(), now: v.number() },
+  handler: async (ctx, { userId, stateHash, now }) => {
     const intent = await ctx.db.query('githubIntents').withIndex('by_state', (q) => q.eq('stateHash', stateHash)).unique();
-    if (!intent || intent.userId !== userId || intent.expiresAt <= Date.now() || !intent.installationId || !intent.verifier) return null;
+    if (!intent || intent.userId !== userId || intent.expiresAt <= now || !intent.installationId || !intent.verifier) return null;
     return { id: intent._id, workspaceId: intent.workspaceId, installationId: intent.installationId, verifier: intent.verifier };
   },
 });
@@ -198,13 +199,13 @@ export const saveInstallation = internalMutation({
     encryptedMarker: v.string(),
   },
   handler: async (ctx, { userId, intent, workspaceId, installation: row, encryptedMarker }) => {
-    await ctx.db.delete(intent);
+    await ctx.db.delete('githubIntents', intent);
     const existing = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
     const kept = existing?.githubApp?.installations.filter(({ id }) => id !== row.id) ?? [];
     const installations = [...kept, row];
     // Switching from a personal token to the app replaces the token: the app is the only credential kept.
-    if (existing) await ctx.db.replace(existing._id, { userId, workspaceId, provider: 'github', encryptedToken: encryptedMarker, githubApp: { installations }, lastSyncAt: Date.now() });
+    if (existing) await ctx.db.replace('integrations', existing._id, { userId, workspaceId, provider: 'github', encryptedToken: encryptedMarker, githubApp: { installations }, lastSyncAt: Date.now() });
     else await ctx.db.insert('integrations', { userId, workspaceId, provider: 'github', encryptedToken: encryptedMarker, githubApp: { installations }, lastSyncAt: Date.now() });
   },
 });
@@ -216,7 +217,7 @@ export const finishVerify = action({
     const userId = await requireUser(ctx);
     const settings = githubAppSettings();
     if (!settings) throw new ConvexError('The GitHub App isn’t set up on this Reno server.');
-    const intent = await ctx.runQuery(internal.githubApp.intentByState, { userId, stateHash: await sha256(state) });
+    const intent = await ctx.runQuery(internal.githubApp.intentByState, { userId, stateHash: await sha256(state), now: Date.now() });
     if (!intent) throw new ConvexError('This GitHub sign-in expired or didn’t start here. Start again from Integrations.');
     const exchange = await fetch('https://github.com/login/oauth/access_token', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),

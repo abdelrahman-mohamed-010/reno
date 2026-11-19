@@ -1,6 +1,6 @@
 // Claim checks: extract statements with AI, verify them with provider data. See docs/claims.md and docs/claims-v1.md.
 import { ConvexError, v } from 'convex/values';
-import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx, env } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -14,7 +14,7 @@ import { runCheck, type Connections } from './checks';
 import { githubAccess } from './githubApp';
 
 const scope = { userId: v.string(), workspaceId };
-const monthlyCalls = () => Math.max(1, Number(process.env.RENO_AI_MONTHLY_CALLS) || 1_000);
+const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
 const sessionActions = 50;
 
 type Settings = Doc<'workspace'>['settings'];
@@ -31,7 +31,7 @@ type ClaimJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: stri
 export async function markChecking(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
   if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return false;
   const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', job.userId).eq('id', job.actionId)).unique();
-  if (item) await ctx.db.patch(item._id, { claimNote: claimNotes.checking });
+  if (item) await ctx.db.patch('actions', item._id, { claimNote: claimNotes.checking });
   return true;
 }
 
@@ -55,9 +55,9 @@ export const recheck = mutation({
     if (!claimCheckOffer(item, previous.flatMap((row) => row.checks))) throw new ConvexError('Checking again would give the same answer.');
     for (const row of previous) {
       if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
-      await ctx.db.delete(row._id);
+      await ctx.db.delete('statements', row._id);
     }
-    await ctx.db.patch(item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: claimNotes.checking });
+    await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: claimNotes.checking });
     await ctx.scheduler.runAfter(0, internal.claims.extract, { userId, workspaceId, actionId, attempt: 0 });
   },
 });
@@ -106,7 +106,7 @@ export const reserveAi = internalMutation({
     const month = new Date().toISOString().slice(0, 7);
     const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
     if ((row?.calls ?? 0) >= monthlyCalls()) return false;
-    if (row) await ctx.db.patch(row._id, { calls: row.calls + 1 });
+    if (row) await ctx.db.patch('aiUsage', row._id, { calls: row.calls + 1 });
     else await ctx.db.insert('aiUsage', { userId, month, calls: 1, inputTokens: 0, outputTokens: 0 });
     return true;
   },
@@ -117,7 +117,7 @@ export const recordAiUsage = internalMutation({
   handler: async (ctx, { userId, inputTokens, outputTokens }) => {
     const month = new Date().toISOString().slice(0, 7);
     const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
-    if (row) await ctx.db.patch(row._id, { inputTokens: row.inputTokens + inputTokens, outputTokens: row.outputTokens + outputTokens });
+    if (row) await ctx.db.patch('aiUsage', row._id, { inputTokens: row.inputTokens + inputTokens, outputTokens: row.outputTokens + outputTokens });
   },
 });
 
@@ -125,7 +125,7 @@ export const clearChecking = internalMutation({
   args: { ...scope, actionId: v.string() },
   handler: async (ctx, { userId, workspaceId, actionId }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (item && item.workspaceId === workspaceId && item.claimNote === claimNotes.checking) await ctx.db.patch(item._id, { claimNote: undefined });
+    if (item && item.workspaceId === workspaceId && item.claimNote === claimNotes.checking) await ctx.db.patch('actions', item._id, { claimNote: undefined });
   },
 });
 
@@ -133,7 +133,7 @@ export const noteAction = internalMutation({
   args: { ...scope, actionId: v.string(), note: v.optional(v.string()) },
   handler: async (ctx, { userId, workspaceId, actionId, note }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (item && item.workspaceId === workspaceId) await ctx.db.patch(item._id, { claimNote: note });
+    if (item && item.workspaceId === workspaceId) await ctx.db.patch('actions', item._id, { claimNote: note });
   },
 });
 
@@ -187,7 +187,7 @@ async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: S
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
   const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
-  await ctx.db.patch(item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none });
+  await ctx.db.patch('actions', item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none });
 }
 
 async function schedule(ctx: MutationCtx, claimId: Id<'statements'>, checks: { done: boolean; nextAt?: number }[], generation: number) {
@@ -216,8 +216,8 @@ export const save = internalMutation({
         history: [{ at: now, state }], generation: 0,
       });
       const job = await schedule(ctx, claimId, checks, 0);
-      if (job) await ctx.db.patch(claimId, { job });
-      else await ctx.db.patch(claimId, { closedAt: now });
+      if (job) await ctx.db.patch('statements', claimId, { job });
+      else await ctx.db.patch('statements', claimId, { closedAt: now });
     }
     await refreshAction(ctx, item, settings);
   },
@@ -288,14 +288,14 @@ export const record = internalMutation({
     const next = generation + 1;
     const job = await schedule(ctx, claimId, checks, next);
     const history = state === claim.state ? claim.history : [...claim.history, { at: now, state }].slice(-20);
-    await ctx.db.patch(claimId, { checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now });
+    await ctx.db.patch('statements', claimId, { checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now });
 
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique();
     if (!item || item.workspaceId !== claim.workspaceId) return;
     const settings = await workspaceSettings(ctx, claim.userId, claim.workspaceId);
     const raised = claimAlarm(state) && state !== claim.state;
     // A new problem needs a fresh look, even if the item was reviewed before.
-    if (raised && item.reviewed) await ctx.db.patch(item._id, { reviewed: false });
+    if (raised && item.reviewed) await ctx.db.patch('actions', item._id, { reviewed: false });
     await refreshAction(ctx, item, settings);
     const destination = slackDestination(settings);
     if (raised && destination && settings.activityNotifications && settings.activityNotifications !== 'off') {
@@ -349,7 +349,7 @@ export const markCorrection = internalMutation({
   args: { ...scope, id: v.string(), url: v.optional(v.string()) },
   handler: async (ctx, { userId, workspaceId, id, url }) => {
     const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
-    if (claim && claim.workspaceId === workspaceId && !claim.correction) await ctx.db.patch(claim._id, { correction: { at: Date.now(), url } });
+    if (claim && claim.workspaceId === workspaceId && !claim.correction) await ctx.db.patch('statements', claim._id, { correction: { at: Date.now(), url } });
   },
 });
 

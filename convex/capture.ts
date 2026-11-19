@@ -23,7 +23,7 @@ export const storeCode = internalMutation({
     const now = Date.now();
     const expired = prior.filter((row) => row.expiresAt <= now);
     if (prior.length - expired.length >= 10) throw new ConvexError('Use an existing setup command or wait for one to expire.');
-    for (const row of expired) await ctx.db.delete(row._id);
+    for (const row of expired) await ctx.db.delete('pairCodes', row._id);
     await ctx.db.insert('pairCodes', { ...args, expiresAt: now + 10 * 60_000 });
   },
 });
@@ -34,7 +34,7 @@ export const confirmPair = internalMutation({
     const pair = await ctx.db.query('pairCodes').withIndex('by_hash', (q) => q.eq('codeHash', codeHash)).unique();
     if (!machine || machine.revokedAt || !pair || pair.expiresAt <= Date.now()) return 'invalid';
     if (pair.userId !== machine.userId) return 'wrong-account';
-    await ctx.db.delete(pair._id);
+    await ctx.db.delete('pairCodes', pair._id);
     return 'paired';
   },
 });
@@ -43,7 +43,7 @@ export const redeem = internalMutation({
   handler: async (ctx, { codeHash, label, tokenHash }) => {
     const pair = await ctx.db.query('pairCodes').withIndex('by_hash', (q) => q.eq('codeHash', codeHash)).unique();
     if (!pair || pair.expiresAt < Date.now()) return false;
-    await ctx.db.delete(pair._id);
+    await ctx.db.delete('pairCodes', pair._id);
     await ctx.db.insert('machines', { userId: pair.userId, label, tokenHash, createdAt: Date.now() });
     return true;
   },
@@ -52,7 +52,7 @@ export const logout = internalMutation({
   args: { tokenHash: v.string() },
   handler: async (ctx, { tokenHash }) => {
     const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
-    if (machine && !machine.revokedAt) await ctx.db.patch(machine._id, { revokedAt: Date.now() });
+    if (machine && !machine.revokedAt) await ctx.db.patch('machines', machine._id, { revokedAt: Date.now() });
   },
 });
 export const machineValid = internalQuery({
@@ -97,7 +97,7 @@ export const ingest = internalMutation({
     if (reuseLegacy && (await findEvent(incoming.id))?.capture.sessionId === legacySession.id) return 'accepted';
     const session = reuseLegacy ? legacySession : await findSession(record.sessionId);
     if (session) {
-      await ctx.db.patch(session._id, {
+      await ctx.db.patch('sessions', session._id, {
         startedAt: Math.min(session.startedAt, record.at),
         endedAt: record.kind === 'end' ? Math.max(record.at, session.endedAt ?? 0) : session.endedAt,
         repo: session.repo ?? record.repo, branch: session.branch ?? record.branch, folder: session.folder ?? record.folder,
@@ -108,7 +108,7 @@ export const ingest = internalMutation({
         machineId: machine._id, startedAt: record.at, endedAt: record.kind === 'end' ? record.at : undefined,
       });
     }
-    await ctx.db.patch(machine._id, { lastSeenAt: Date.now() });
+    await ctx.db.patch('machines', machine._id, { lastSeenAt: Date.now() });
     const action: Action | undefined = summary && record.tool ? {
       ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
       result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,

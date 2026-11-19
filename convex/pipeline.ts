@@ -1,5 +1,5 @@
 import { v, type Infer } from 'convex/values';
-import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server';
+import { internalAction, internalMutation, internalQuery, type ActionCtx, env } from './_generated/server';
 import { internal } from './_generated/api';
 import {
   attentionReason, checkLabel, claimAlarm, correction, defaultSettings, displayTitle, quietHoursActive, redact, slackActivityDestination, slackDestination,
@@ -91,7 +91,7 @@ export const activityContext = internalQuery({
 });
 
 function renoLink(path: string, workspaceId?: string) {
-  const base = process.env.SITE_URL;
+  const base = env.SITE_URL;
   if (!base?.startsWith('https://')) return undefined;
   return base.replace(/\/$/, '') + path + (workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : '');
 }
