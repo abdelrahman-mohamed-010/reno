@@ -4,6 +4,8 @@ Reno is two parts: a **Convex backend** (database, functions, sign-in) and a **s
 
 You need a [Convex](https://convex.dev) account and a [Vercel](https://vercel.com) account. Any static host works for the web app; Vercel is the shortest path.
 
+Your collector pairs with the Convex backend you configure. Its captured activity and stored integration credentials live in that deployment. Self-hosting does not grant the Reno maintainers access. See the [data and permissions overview](../SECURITY.md#where-your-data-goes) for details about optional service calls.
+
 ## 1. Create the Convex project
 
 1. In the [Convex dashboard](https://dashboard.convex.dev), create a project (for example `reno`).
@@ -48,11 +50,11 @@ Vercel preview builds deploy to Convex preview deployments when you add a **prev
 
 ## 3. Add your own keys (optional features)
 
-Everything below is optional. Reno works without any of it: you can sign up with email and password, link agents, review actions and use Undo. Set each one on Convex, in the dashboard under **Settings → Environment Variables**, or from a terminal with `npx convex env set NAME` (it asks for the value, so it doesn't end up in your shell history).
+The core app can run without these keys. You can sign up with email and password, link agents, and review actions. Set any keys you need on Convex under **Settings → Environment Variables**, or run `npx convex env set NAME` and enter the value when prompted.
 
 | Feature | Variables | Where to get them |
 | --- | --- | --- |
-| **Claim checks**: Reno reads what the agent told people and checks it | `GOOGLE_GENERATIVE_AI_API_KEY` | [Google AI Studio](https://aistudio.google.com/apikey). Optional: `RENO_GEMINI_MODEL` (default `gemini-3.1-flash-lite`), `RENO_AI_MONTHLY_CALLS` (per-account monthly limit, default 1000). |
+| **Claim checks**: sends captured text and relevant context to Gemini to extract claims, then checks them against your connected services | `GOOGLE_GENERATIVE_AI_API_KEY` | [Google AI Studio](https://aistudio.google.com/apikey). Optional: `RENO_GEMINI_MODEL` (default `gemini-3.1-flash-lite`), `RENO_AI_MONTHLY_CALLS` (per-account monthly limit, default 1000). |
 | **Email codes**: verify sign-ups and reset passwords | `AUTH_RESEND_KEY`, `RENO_AUTH_FROM` | A [Resend](https://resend.com) API key, and a sender on a domain you verified there, for example `Reno <auth@your-domain>`. |
 | **Sign in with GitHub** | `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET` | A [GitHub OAuth app](https://github.com/settings/applications/new) with the callback URL `https://<your-convex-site-url>/api/auth/callback/github`. Your Convex site URL is on the deployment's **Settings → URL & Deploy Key** page and ends in `.convex.site`. |
 | **GitHub with least privilege**: a GitHub App instead of personal tokens | `RENO_GITHUB_APP_ID`, `RENO_GITHUB_APP_CLIENT_ID`, `RENO_GITHUB_APP_CLIENT_SECRET`, `RENO_GITHUB_APP_SLUG`, `RENO_GITHUB_APP_PRIVATE_KEY` | From a clone, with `CONVEX_DEPLOY_KEY` set in your terminal, run `pnpm github-app:create https://your-domain` and click **Create GitHub App**. It sets all five on that deployment. See [github-app.md](github-app.md). |

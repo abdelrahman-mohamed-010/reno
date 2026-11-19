@@ -17,11 +17,11 @@
 
 Claude Code and Cursor now comment on pull requests, post in Slack and close Linear tickets **as you**. To everyone else, it looks like you did it. Reno is the record you check afterwards.
 
-- **Everything your agents did, in one inbox.** Comments, pull requests, Slack messages, Linear tickets, pushes and failed attempts, from every linked machine, live.
+- **Captured agent actions, in one inbox.** Review comments, pull requests, Slack messages, Linear tickets, pushes and failed attempts from linked folders on your devices.
 - **Claims, checked.** When an agent tells someone "#310 is merged and CI is green", Reno checks GitHub, Linear and Sentry and marks it true, partly true or false, with the evidence. If it changes later, for example an error comes back, you hear about it.
 - **Undo.** Delete a comment, close a pull request or trash a ticket the agent created, in one confirmed click.
 - **Needs attention, not noise.** Force pushes, failures and wrong claims go to the top. Everything else stays quiet unless you ask for it.
-- **Least privilege.** Read-only access to check claims; write access only for an Undo you confirm. Tokens are encrypted, and Reno warns you when a token can do more than it needs.
+- **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send enabled Slack notifications, and perform supported actions such as Undo or Post correction when you request them. Stored integration tokens are encrypted.
 
 Works with **Claude Code** and **Cursor's agent**, and checks against **GitHub**, **Linear**, **Slack** and **Sentry**.
 
@@ -33,7 +33,7 @@ Works with **Claude Code** and **Cursor's agent**, and checks against **GitHub**
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fabdelrahman-mohamed-010%2Freno&env=CONVEX_DEPLOY_KEY&envDescription=Production%20deploy%20key%20from%20your%20Convex%20project&envLink=https%3A%2F%2Fgithub.com%2Fabdelrahman-mohamed-010%2Freno%2Fblob%2Fmain%2Fdocs%2Fself-hosting.md&project-name=reno&repository-name=reno)
 
-**Try it locally:** no accounts needed.
+**Try it locally:** runs on your machine without a Vercel or Convex Cloud account.
 
 ```sh
 pnpm install
@@ -49,7 +49,13 @@ Open http://127.0.0.1:5173, create an account, choose **Link agents** and run th
   <img src="docs/images/reno-workflow.svg" alt="Claude Code and Cursor send tool actions to a local collector that redacts known secrets. The Reno backend stores activity in Convex and checks claims against GitHub, Linear and Sentry. The Inbox shows actions, evidence and suggested corrections.">
 </picture>
 
-The collector is a small program the setup command installs. It listens to your agents' hooks, keeps only shell and MCP actions in folders you linked, redacts known secret formats, and sends them to your Reno. It never reads your code or your conversations with the agent.
+The collector receives hook events from Claude Code and Cursor. From linked folders, it sends session metadata and supported shell and MCP activity to the Reno backend you paired it with. Captured activity can include selected tool arguments, outgoing message or comment text, and details from tool results. The collector redacts recognized secret formats and does not scan source files or chat transcripts.
+
+## Who can access your data
+
+`pnpm dev` runs your Reno backend locally. When you deploy your own copy, it stores activity and integration credentials in the Convex deployment you configured. Installing the collector or deploying Reno does not give the Reno maintainers access to that deployment, your machine, or your connected accounts.
+
+Optional integrations make requests to the services you connect. If you enable AI claim checks, your backend sends captured text and relevant context to Google Gemini using your configured key. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
 
 ## Docs
 
