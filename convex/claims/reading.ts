@@ -8,9 +8,8 @@ import { githubCommentLocation, linearReviewLocation } from '../../packages/core
 import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { AiError, aiFailure, extractStatements } from './lib/reader';
-import { refreshAction, schedule } from './lib/queue';
+import { currentClaims, refreshAction, schedule, scope } from './lib/queue';
 import { claimCheck } from '../validators';
-import { scope } from './lib/queue';
 import { readLinearIssueLinks } from '../integrations/providers/linear';
 
 const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
@@ -29,11 +28,11 @@ function capturedPull(item: Action) {
 }
 
 export const extractionInput = internalQuery({
-  args: { ...scope, actionId: v.string() },
-  handler: async (ctx, { userId, workspaceId, actionId }) => {
+  args: { ...scope, actionId: v.string(), revision: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, actionId, revision }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId || !item.content) return null;
-    const sessionId = item.sessionId;
+    if (!item || item.workspaceId !== workspaceId || !item.content || item.agentEdit?.revision !== revision) return null;
+    const sessionId = item.agentEdit?.sessionId ?? item.sessionId;
     const [session, recent, settings] = await Promise.all([
       ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique(),
       ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', sessionId))
@@ -42,7 +41,7 @@ export const extractionInput = internalQuery({
     ]);
     const source = claimSource(item);
     if (!source || claimMode(settings) === 'skip') return null;
-    if (await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return null;
+    if (await currentClaims(ctx, userId, actionId).first()) return null;
     const repo = session && session.workspaceId === workspaceId ? session.repo : undefined;
     const prs = new Map<string, { repo: string; pr: number }>();
     const issues = new Set<string>();
@@ -90,29 +89,32 @@ export const recordAiUsage = internalMutation({
 });
 
 export const clearChecking = internalMutation({
-  args: { ...scope, actionId: v.string() },
-  handler: async (ctx, { userId, workspaceId, actionId }) => {
+  args: { ...scope, actionId: v.string(), revision: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, actionId, revision }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (item && item.workspaceId === workspaceId && item.claimNote === claimNotes.checking) await ctx.db.patch('actions', item._id, { claimNote: undefined });
+    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision && item.claimNote === claimNotes.checking) {
+      await ctx.db.patch('actions', item._id, { claimNote: undefined });
+    }
   },
 });
 
 export const noteAction = internalMutation({
-  args: { ...scope, actionId: v.string(), note: v.optional(v.string()) },
-  handler: async (ctx, { userId, workspaceId, actionId, note }) => {
+  args: { ...scope, actionId: v.string(), revision: v.optional(v.string()), note: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, actionId, revision, note }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (item && item.workspaceId === workspaceId) await ctx.db.patch('actions', item._id, { claimNote: note });
+    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision) await ctx.db.patch('actions', item._id, { claimNote: note });
   },
 });
 
 export const extract = internalAction({
-  args: { ...scope, actionId: v.string(), attempt: v.number() },
+  args: { ...scope, actionId: v.string(), revision: v.optional(v.string()), attempt: v.number() },
   handler: async (ctx, args): Promise<void> => {
-    const { userId, workspaceId, actionId, attempt } = args;
-    const input = await ctx.runQuery(internal.claims.reading.extractionInput, { userId, workspaceId, actionId });
+    const { attempt, ...target } = args;
+    const { userId, workspaceId, revision } = target;
+    const input = await ctx.runQuery(internal.claims.reading.extractionInput, target);
     // Nothing to do (checks turned off meanwhile, or already checked): don't leave it saying “Checking…”.
-    if (!input) { await ctx.runMutation(internal.claims.reading.clearChecking, { userId, workspaceId, actionId }); return; }
-    const note = (text?: string) => ctx.runMutation(internal.claims.reading.noteAction, { userId, workspaceId, actionId, note: text });
+    if (!input) { await ctx.runMutation(internal.claims.reading.clearChecking, target); return; }
+    const note = (text?: string) => ctx.runMutation(internal.claims.reading.noteAction, { ...target, note: text });
     if (!await ctx.runMutation(internal.claims.reading.reserveAi, { userId })) {
       await note('Claim checks are paused for this month.');
       return;
@@ -154,9 +156,9 @@ export const extract = internalAction({
       return;
     }
     const statements = groundStatements(raw, input.context);
-    const shared = await Promise.all(statements.map((statement) => sha256(`${input.sessionId}\n${shareSignature(statement.checks)}`)));
+    const shared = await Promise.all(statements.map((statement) => sha256(`${input.sessionId}\n${revision ? `${revision}\n` : ''}${shareSignature(statement.checks)}`)));
     await ctx.runMutation(internal.claims.reading.save, {
-      userId, workspaceId, actionId,
+      ...target,
       statements: statements.map((statement, index) => ({ ...statement, shareKey: statement.checks.length ? shared[index] : `${shared[index]}:${index}` })),
     });
   },
@@ -164,20 +166,21 @@ export const extract = internalAction({
 
 export const save = internalMutation({
   args: {
-    ...scope, actionId: v.string(),
+    ...scope, actionId: v.string(), revision: v.optional(v.string()),
     statements: v.array(v.object({ quote: v.string(), meaning: v.string(), checks: v.array(claimCheck), shareKey: v.string() })),
   },
-  handler: async (ctx, { userId, workspaceId, actionId, statements }) => {
+  handler: async (ctx, { userId, workspaceId, actionId, revision, statements }) => {
     const settings = await loadSettings(ctx, { userId, workspaceId });
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (!item || item.workspaceId !== workspaceId) return;
-    if (await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', item.id)).first()) return;
+    if (!item || item.workspaceId !== workspaceId || item.agentEdit?.revision !== revision) return;
+    if (await currentClaims(ctx, userId, actionId).first()) return;
     const now = Date.now();
+    const at = item.agentEdit?.at ?? item.at;
     for (const [index, statement] of statements.entries()) {
-      const checks = statement.checks.map((check) => ({ ...check, nextAt: firstRunAt(check as ClaimCheck, item.at, now) }));
+      const checks = statement.checks.map((check) => ({ ...check, nextAt: firstRunAt(check as ClaimCheck, at, now) }));
       const { state, verified } = combine(checks as ClaimCheck[]);
       const claimId = await ctx.db.insert('statements', {
-        userId, workspaceId, id: `${item.id}#${index}`, actionId: item.id, sessionId: item.sessionId, at: item.at,
+        userId, workspaceId, id: `${item.id}#${revision ? `${revision}:` : ''}${index}`, actionId: item.id, sessionId: item.sessionId, at,
         quote: statement.quote, meaning: statement.meaning, checks, state, verified, shareKey: statement.shareKey,
         history: [{ at: now, state }], generation: 0,
       });

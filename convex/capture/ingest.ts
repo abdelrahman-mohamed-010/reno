@@ -8,6 +8,7 @@ import { workspaceRow } from '../model/settings';
 import { followUp } from '../inbox/lib/githubComments';
 import { markChecking, queueClaims } from '../claims/lib/queue';
 import { capture, workspaceId } from '../validators';
+import { mergeCapturedMessage } from './lib/messageEdits';
 
 export const pairCode = action({
   args: {},
@@ -116,7 +117,8 @@ export const ingest = internalMutation({
       result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,
       reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
     } : undefined;
-    if (action) {
+    const merged = action && await mergeCapturedMessage(ctx, { userId, workspaceId }, action, settings);
+    if (action && !merged) {
       await ctx.db.insert('actions', { ...action, userId, workspaceId });
       const github = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
@@ -125,12 +127,6 @@ export const ingest = internalMutation({
         await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
         await ctx.scheduler.runAfter(0, internal.inbox.comments.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
       } else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
-      const needsNames = action.app === 'slack' && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
-        slackMentions(action.content).length > 0);
-      if (needsNames && await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
-        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique()) {
-        await ctx.scheduler.runAfter(0, internal.integrations.slackDirectory.resolveNames, { userId, workspaceId, actionId: action.id });
-      }
       // A GitHub comment captured without its link or its text is filled in from GitHub, so the text, claims and Undo work.
       if (followUp(action) && github) {
         await ctx.scheduler.runAfter(5_000, internal.inbox.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });
@@ -141,6 +137,17 @@ export const ingest = internalMutation({
           notification: { kind: 'activity', userId, workspaceId, id: action.id, destination },
         });
       }
+    }
+    if (merged?.missingBody && action && (action.app === 'github' || action.app === 'linear')) {
+      await ctx.scheduler.runAfter(0, internal.inbox.comments.readCapturedEdit, { userId, workspaceId, actionId: merged.id, revision: action.id });
+    }
+    if (action?.app === 'slack' && !merged?.stale && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
+        slackMentions(action.content).length > 0)) {
+      const slack = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique();
+      if (slack) await ctx.scheduler.runAfter(0, internal.integrations.slackDirectory.resolveNames, {
+        userId, workspaceId, actionId: merged?.id ?? action.id,
+      });
     }
     await ctx.db.insert('events', {
       userId, workspaceId, id: record.id, capture: { ...record, command: undefined, content: undefined }, processed: true,

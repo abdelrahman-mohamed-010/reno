@@ -38,7 +38,7 @@ export const claimContext = internalQuery({
   args: { ...scope, id: v.string() },
   handler: async (ctx, { userId, workspaceId, id }) => {
     const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
-    if (!claim || claim.workspaceId !== workspaceId) return null;
+    if (!claim || claim.archivedAt || claim.workspaceId !== workspaceId) return null;
     const [item, config, workspace, thread] = await Promise.all([
       ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique(),
       workspaceRow(ctx, { userId, workspaceId }),

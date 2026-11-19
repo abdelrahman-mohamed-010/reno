@@ -47,6 +47,8 @@ export default defineSchema({
     .index('by_user_workspace_reviewed_at', ['userId', 'workspaceId', 'reviewed', 'at'])
     .index('by_user_workspace_app_at', ['userId', 'workspaceId', 'app', 'at'])
     .index('by_user_workspace_session_at', ['userId', 'workspaceId', 'sessionId', 'at'])
+    .index('by_user_workspace_comment', ['userId', 'workspaceId', 'app', 'refs.commentId'])
+    .index('by_user_workspace_message', ['userId', 'workspaceId', 'app', 'refs.channel', 'refs.messageId'])
     .index('by_user_id', ['userId', 'id']).index('by_at', ['at']),
   // Retired claims feature, unchanged so existing rows stay valid until retention removes them. New claims use `statements`.
   claims: defineTable({ userId: v.string(), workspaceId, ...legacyClaim.fields, rechecks: v.optional(v.array(v.id('_scheduled_functions'))) })
@@ -54,7 +56,8 @@ export default defineSchema({
     .index('by_user_id', ['userId', 'id']).index('by_user_type', ['userId', 'type']).index('by_at', ['at']),
   // Claim checks: one row per statement the agent made. See docs/claims.md.
   statements: defineTable({ userId: v.string(), workspaceId, ...claimFields })
-    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_action', ['userId', 'actionId'])
+    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at'])
+    .index('by_user_action_archive', ['userId', 'actionId', 'archivedAt'])
     .index('by_user_id', ['userId', 'id']).index('by_user_share', ['userId', 'shareKey']).index('by_at', ['at']),
   aiUsage: defineTable({ userId: v.string(), month: v.string(), calls: v.number(), inputTokens: v.number(), outputTokens: v.number() })
     .index('by_user_month', ['userId', 'month']),

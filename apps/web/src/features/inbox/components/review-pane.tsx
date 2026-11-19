@@ -71,10 +71,11 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
       {review.isComment
         ? <CommentCard item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>
-        : item.content && <ActivitySection title={review.contentTitle} detail={item.tool}>
-          <MessageSurface service={item.app} destination={review.place}
-            badge={item.refs.messageId ? 'Message captured' : undefined}>
-            <MessageBody service={authorOf(item).service} author={item.refs.author ?? 'You'} via={authorOf(item).name} time={review.time}>{review.content}</MessageBody>
+        : (item.content || item.agentEdit) && <ActivitySection title={review.contentTitle} detail={item.tool}>
+          <MessageSurface service={item.app} destination={review.place} badge={review.contentBadge}>
+            <MessageBody service={authorOf(item).service} author={item.refs.author ?? 'You'} via={authorOf(item).name} time={review.time}>
+              {review.content === undefined ? 'Edited message text was unavailable.' : review.content || 'Empty message body'}
+            </MessageBody>
           </MessageSurface>
         </ActivitySection>}
       <CapturedAction item={item} workspaceId={review.workspaceId} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>

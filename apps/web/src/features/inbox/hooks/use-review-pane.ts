@@ -35,6 +35,7 @@ export function useReviewPane(item?: Action, session?: Session) {
   const failed = item.result === 'error';
   const isComment = Boolean(commentOperation(item));
   const slackMessage = item.type === 'message' && item.app === 'slack';
+  const slackEdit = item.type === 'message_edit' && item.app === 'slack';
   // An unresolved Slack ID says what it is instead of standing alone.
   const destination = item.slackNames?.channel ?? slackNames.channel ?? item.destination;
   const unresolved = item.app === 'slack' && slackId.test(destination);
@@ -53,7 +54,9 @@ export function useReviewPane(item?: Action, session?: Session) {
     place: place || app,
     slackLookup: unresolved && connection?.connected ? slackNames : undefined,
     content: item.app === 'slack' && item.content ? slackToMarkdown(item.content, item.slackNames?.people) : item.content,
-    contentTitle: slackMessage ? (failed ? 'Attempted message' : 'Message as sent') : 'Captured content',
+    contentTitle: slackEdit || (slackMessage && item.agentEdit) ? (failed ? 'Attempted edit' : 'Edited message')
+      : slackMessage ? (failed ? 'Attempted message' : 'Message as sent') : 'Captured content',
+    contentBadge: item.agentEdit ? 'Edited by agent' : item.refs.messageId ? 'Message captured' : undefined,
     showSentryCheck: item.app === 'sentry' && item.type === 'issue_resolve' && !failed,
     session: { label: sessionLabel(session), initial: glyph(session) },
     date: dateOf(item.at),

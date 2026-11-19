@@ -7,6 +7,7 @@ import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { encrypt } from '../convex/model/crypto';
 import { defaultSettings, needsAttention, type Action } from '../packages/core/index';
+import { normalize } from '../packages/cli/hooks';
 
 function instance() {
   const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
@@ -40,6 +41,73 @@ afterEach(() => {
 });
 
 describe('Convex collector and workspace capture', () => {
+  const linearId = 'bab2bab2-0101-4101-8101-bab2bab2bab2';
+  const githubUrl = 'https://github.com/example/fixture/pull/13#issuecomment-4100';
+  const slackRefs = { channel: 'C0FIXTURE42', ts: '1795102554.223949' };
+  const messageEdits = [
+    { app: 'Slack', post: 'mcp__claude_ai_Slack__slack_send_message', edit: 'mcp__claude_ai_Slack__slack_edit_message', input: slackRefs, output: slackRefs },
+    { app: 'Linear', post: 'mcp__claude_ai_Linear__save_comment', edit: 'mcp__claude_ai_Linear__save_comment', input: { id: linearId }, output: { comment: { id: linearId, issue: { identifier: 'ENG-42' } } } },
+    { app: 'GitHub', post: 'mcp__github__add_issue_comment', edit: 'PowerShell', input: { command: "gh api -X PATCH repos/example/fixture/issues/comments/4100 -F body=@fixture.md" }, output: { id: 4100, html_url: githubUrl } },
+  ];
+
+  it.each(messageEdits)('updates the original $app card and rejects stale claims from an earlier revision', async ({ app, post, edit, input, output }) => {
+    const { t, user, account, machineId } = await setup();
+    const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/edits' });
+    const route = await confirmRoute(t, 'test-hash', folderId);
+    const at = Date.now();
+    const before = 'The original claim to check.';
+    const after = 'A different claim to verify.';
+    const send = (tool: string, session: string, id: string, delta: number, args: unknown, response: unknown) => {
+      const { record } = normalize({ hook_event_name: 'PostToolUse', session_id: session, tool_name: tool, tool_use_id: id,
+        tool_input: args, tool_response: response }, at + delta)!;
+      return t.mutation(internal.capture.ingest.ingest, { ...route, capture: record });
+    };
+    await send(post, 'posted', 'post-1', 0, { body: before }, output);
+    const [original] = await t.run((ctx) => ctx.db.query('actions').collect());
+    const claimScope = { userId: user, actionId: original.id };
+    const claimFor = (quote: string) => [{ quote, meaning: quote, checks: [], shareKey: quote }];
+    await t.mutation(internal.claims.reading.save, { ...claimScope, statements: claimFor(before) });
+    await t.run((ctx) => ctx.db.patch('actions', original._id, { reviewed: true }));
+    const editedOutput = app === 'GitHub' ? { ...output, body: after } : output;
+    const change = () => send(edit, 'edited-in-other-session', 'edit-3', 20, { ...input, body: after }, editedOutput);
+    await change();
+    await change();
+    await send(edit, 'edited-in-other-session', 'edit-2', 10, { ...input, body: 'Older edit.' }, app === 'GitHub' ? { ...output, body: 'Older edit.' } : output);
+    const [updated, ...duplicates] = await t.run((ctx) => ctx.db.query('actions').collect());
+    expect(duplicates).toEqual([]);
+    expect(updated).toMatchObject({ id: original.id, sessionId: original.sessionId, content: after, reviewed: false,
+      agentEdit: { original: before, tool: edit, at: at + 20 } });
+    expect(await account.query(api.claims.review.forAction, { actionId: original.id })).toEqual([]);
+    expect(await t.query(internal.notifications.delivery.claimContext, { userId: user, id: `${original.id}#0` })).toBeNull();
+    await t.mutation(internal.claims.reading.save, { ...claimScope, statements: claimFor('In-flight old extraction') });
+    const revision = updated.agentEdit?.revision;
+    await t.mutation(internal.claims.reading.save, { ...claimScope, revision, statements: claimFor(after) });
+    await send(edit, 'edited-in-other-session', 'same-text', 30, { ...input, body: after }, editedOutput);
+    expect(await account.query(api.claims.review.forAction, { actionId: original.id })).toMatchObject([{ quote: after }]);
+    const stored = await t.run((ctx) => ctx.db.query('statements').collect());
+    expect(stored).toHaveLength(2);
+    expect(stored.find(({ quote }) => quote === before)?.archivedAt).toEqual(expect.any(Number));
+  });
+
+  it('keeps the exact Slack message together when the original arrives late and separates other channels and failed edits', async () => {
+    const { t, account, machineId } = await setup();
+    const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/late-post' });
+    const route = await confirmRoute(t, 'test-hash', folderId);
+    const at = Date.now();
+    const send = (id: string, time: number, tool: string, content: string, refs: Action['refs'], result: Action['result'] = 'ok') =>
+      t.mutation(internal.capture.ingest.ingest, { ...route, capture: { kind: 'tool', id, sessionId: id, at: at + time, tool, content, refs, result } });
+    const refs = { channel: slackRefs.channel, messageId: slackRefs.ts };
+    await send('edit', 20, 'mcp__slack__chat_update', 'A new version of the message.', refs);
+    const [firstCard] = await t.run((ctx) => ctx.db.query('actions').collect());
+    await send('post', 0, 'mcp__slack__chat_postMessage', 'The message as first sent.', refs);
+    await send('other-channel', 25, 'mcp__slack__chat_update', 'The update in another channel.', { ...refs, channel: 'C0FIXTURE43' });
+    await send('failed', 30, 'mcp__slack__chat_update', 'This update was not accepted.', refs, 'error');
+    const cards = await t.run((ctx) => ctx.db.query('actions').collect());
+    expect(cards).toHaveLength(3);
+    expect(cards.find(({ id }) => id === firstCard.id)).toMatchObject({ type: 'message', content: 'A new version of the message.',
+      agentEdit: { original: 'The message as first sent.' } });
+  });
+
   it('fills in a previously captured Slack channel after permission is granted and keeps existing mention names', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     const { t, user, other, account } = await setup();

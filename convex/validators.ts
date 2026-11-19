@@ -16,7 +16,7 @@ export const activityNotifications = v.union(v.literal('off'), v.literal('attent
 export const slackChannel = v.object({ id: v.string(), name: v.string(), private: v.boolean() });
 const text = v.optional(v.string());
 export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: text, issue: text, channel: text, messageId: text, threadId: text, commentId: text, author: text, project: text, deploymentId: text, url: text, review: text,
-  sentryOrganization: text, sentryResolution: v.optional(v.boolean()), created: v.optional(v.boolean()),
+  sentryOrganization: text, sentryResolution: v.optional(v.boolean()), created: v.optional(v.boolean()), commentEdited: v.optional(v.boolean()),
 });
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
@@ -46,6 +46,7 @@ export const action = v.object({
   slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
   undone: v.optional(v.object({ at: v.number(), note: text })),
   commentEdit: v.optional(v.object({ at: v.number(), body: v.string() })),
+  agentEdit: v.optional(v.object({ revision: text, at: v.number(), tool: v.string(), sessionId: v.string(), original: text })),
   agent: v.optional(v.literal('cursor')),
 });
 export const claimCheck = v.object({
@@ -60,6 +61,7 @@ export const claimCheck = v.object({
 });
 export const claimFields = {
   id: v.string(), actionId: v.string(), sessionId: v.string(), at: v.number(),
+  archivedAt: v.optional(v.number()),
   // audience: only set by a short-lived build that also checked the agent's final message. Not written any more.
   audience: v.optional(v.union(v.literal('others'), v.literal('you'))), quote: v.string(), meaning: v.string(),
   checks: v.array(claimCheck), state: claimState, verified: v.optional(v.boolean()), shareKey: v.string(),
