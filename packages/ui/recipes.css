@@ -3,5 +3,6 @@
 @import "./components/inbox.css";
 @import "./components/markdown.css";
 @import "./components/settings.css";
+@import "./components/calendar.css";
 @import "./components/onboarding.css";
 @import "./components/responsive.css";

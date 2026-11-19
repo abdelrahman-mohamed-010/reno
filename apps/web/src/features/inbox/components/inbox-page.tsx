@@ -15,7 +15,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const { openNavigation, closeDetail } = useShell();
   const compact = useCompactLayout();
   const layout = useReviewLayout();
-  const { feed, filterKey, apps, sessions, advanced, filtered, changeFilters, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
+  const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     move, markSelected, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
@@ -35,7 +35,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
       <div className="filters">
         <AppFilter selected={apps} onChange={(next) => changeFilters('app', next)}/>
         <SessionFilter selected={sessions} onChange={(next) => changeFilters('session', next)} workspaceId={workspaceId}/>
-        <AdvancedFilters values={advanced} onChange={changeFilters} onClear={clearAdvancedFilters}/>
+        <AdvancedFilters values={advanced} date={date} onChange={changeFilters} onDateChange={changeDate} onClear={clearAdvancedFilters}/>
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
       </div>
       <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} attention={attention}/>

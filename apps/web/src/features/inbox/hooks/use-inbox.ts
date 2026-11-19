@@ -5,7 +5,8 @@ import { useShell } from '@/features/app-shell';
 import { api } from '@/lib/convex';
 import { useWorkspace } from '@/lib/workspace';
 import { useSearchTerm } from '@/hooks/use-search-term';
-import { advancedFilterKeys, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, type AdvancedFilterKey } from '../lib/filters';
+import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter,
+  type AdvancedFilterKey, type DateFilterValue } from '../lib/filters';
 import { useReviewActions } from './use-review-actions';
 import { useInboxShortcuts } from './use-inbox-shortcuts';
 
@@ -20,26 +21,38 @@ export function useInbox(attention: boolean) {
   const search = query.get('q')?.slice(0, 240) ?? '';
   const term = useSearchTerm(search);
   const advanced = readAdvancedFilters(query);
-  const feed = usePaginatedQuery(api.workspace.inbox, { workspaceId, attention, apps, sessions, search: term, ...advanced }, { initialNumItems: feedPageSize });
-  const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced]);
+  const date = readDateFilter(query);
+  const range = dateRange(date);
+  const feed = usePaginatedQuery(api.workspace.inbox, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
+  const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced, range]);
   const selectedKey = query.get('item');
   const selectedIndex = feed.results.findIndex(({ item }) => item.id === selectedKey);
   const pinnedId = selectedIndex < 0 ? selectedKey : null;
   const pinned = useQuery(api.workspace.itemDetail, pinnedId ? { id: pinnedId, workspaceId } : 'skip');
   const loadingSelection = Boolean(pinnedId) && pinned === undefined;
-  const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
+  const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!range || (pinned.item.at >= range.after && pinned.item.at < range.before)) && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
     (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||
       [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch]
         .some((value) => value?.toLowerCase().includes(term.toLowerCase())));
   const selected = selectedIndex >= 0 ? feed.results[selectedIndex] : loadingSelection ? undefined : matchesFilters ? pinned : feed.results[0];
   const pageIndex = selectedIndex >= 0 ? selectedIndex : matchesFilters ? -1 : 0;
-  const filtered = Boolean(apps.length || sessions.length || search || advancedFilterKeys.some((key) => advanced[key]));
+  const filtered = Boolean(apps.length || sessions.length || search || date || advancedFilterKeys.some((key) => advanced[key]));
 
   function changeFilters(name?: 'app' | 'session' | AdvancedFilterKey, values: string[] = []) {
     const next = new URLSearchParams(query);
     next.delete('item');
-    for (const key of name ? [name] : ['q', 'app', 'session', ...advancedFilterKeys]) next.delete(key);
+    for (const key of name ? [name] : ['q', 'app', 'session', ...advancedFilterKeys, ...dateFilterKeys]) next.delete(key);
     if (name) for (const value of values) if (value) next.append(name, value);
+    setQuery(next, { replace: true });
+    closeDetail();
+  }
+
+  function changeDate(value?: DateFilterValue) {
+    const next = new URLSearchParams(query);
+    next.delete('item');
+    for (const key of dateFilterKeys) next.delete(key);
+    if (value && 'preset' in value) next.set('when', value.preset);
+    else if (value) { next.set('from', value.from); next.set('to', value.to); }
     setQuery(next, { replace: true });
     closeDetail();
   }
@@ -47,7 +60,7 @@ export function useInbox(attention: boolean) {
   function clearAdvancedFilters() {
     const next = new URLSearchParams(query);
     next.delete('item');
-    for (const key of advancedFilterKeys) next.delete(key);
+    for (const key of [...advancedFilterKeys, ...dateFilterKeys]) next.delete(key);
     setQuery(next, { replace: true });
     closeDetail();
   }
@@ -81,7 +94,7 @@ export function useInbox(attention: boolean) {
 
   const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
   return {
-    feed, filterKey, apps, sessions, advanced, filtered, changeFilters, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, move, markSelected,
+    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, move, markSelected,
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed: () => void mark(unreviewed, true),
   };
 }

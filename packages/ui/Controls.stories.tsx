@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import {
-  ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, Empty, Field, Form,
+  ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, DateRangeCalendar, Empty, Field, Form,
   FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MessageBody, MessageSurface, Modal, Select,
   SettingRow, SettingsGroup, Skeleton, Switch,
 } from './index';
@@ -103,3 +103,11 @@ export const ReviewCard: Story = { render: () => <ActivityCard service="slack" t
     <DataList items={[{ label: 'Tool', value: <Code>Post message</Code> }, { label: 'Destination', value: '#design' }, { label: 'Result', value: 'Succeeded' }]}/>
   </ActivitySection>
 </ActivityCard> };
+
+function CalendarControls() {
+  const [range, setRange] = useState<{ from?: Date; to?: Date } | undefined>({ from: new Date(2026, 10, 10), to: new Date(2026, 10, 14) });
+  return <div className="inline-block rounded-(--radius-frame) border border-line bg-panel p-3">
+    <DateRangeCalendar label="Choose dates" latest={new Date(2026, 10, 19)} selected={range?.from ? { from: range.from, to: range.to } : undefined} onSelect={setRange}/>
+  </div>;
+}
+export const Calendar: Story = { render: () => <CalendarControls/> };
