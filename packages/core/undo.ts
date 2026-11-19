@@ -1,6 +1,6 @@
 // Undo: reverse something the agent did, with the workspace's own connection. One click, always confirmed.
 import type { Action } from './index';
-import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation } from './comments';
+import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewComment } from './comments';
 
 export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'linear_comment' | 'linear_issue';
 export type UndoPlan =
@@ -30,6 +30,10 @@ export function undoPlan(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' |
       ok: true, provider: 'github', kind: 'github_pr', label: 'Close pull request', done: 'Pull request closed',
       confirm: `Close #${item.refs.pr} in ${item.refs.repo}? The branch and commits stay, and you can reopen it on GitHub.`,
     };
+  }
+  if (linearReviewComment(item) && operation === 'post') {
+    // Linear's API has no way to delete a review comment, and its comment API would target the wrong kind.
+    return { ok: false, reason: 'Linear doesn’t let apps delete review comments. Delete it on the review in Linear or on the pull request in GitHub.' };
   }
   if (item.app === 'linear' && operation === 'post') {
     const id = linearCommentId(item.refs.commentId) ?? linearCommentLocation(item.refs.url)?.id;

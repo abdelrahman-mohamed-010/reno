@@ -3,14 +3,14 @@ import { shellWrite } from './shell';
 import type { FolderStatus } from './folders';
 import type { CaptureMode, CaptureRules } from './capture-rules';
 import type { ClaimState } from './claims';
-import { commentOperation } from './comments';
+import { commentOperation, linearReviewComment } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
 export type { Capture, Refs } from './capture-schema';
 export { shellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
-export { commentOperation, commentLocation, type CommentSource } from './comments';
+export { commentOperation, commentLocation, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
 export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
@@ -122,6 +122,9 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
     if (operation === 'draft') return make(app, type, 'Drafted a review comment');
     if (operation === 'edit') return make(app, type, 'Edited a comment');
     if (operation === 'delete') return make(app, type, 'Deleted a comment');
+    if (linearReviewComment({ app, type, refs: event.refs })) {
+      return make(app, type, event.refs.pr ? `Commented on PR #${event.refs.pr} in Linear` : 'Commented on a Linear review');
+    }
     return make(app, type, app === 'github' && (event.refs.pr || /^gh pr comment\b/i.test(event.command ?? '') || type.includes('pull_request'))
       ? 'Commented on a pull request' : 'Commented on an issue');
   }

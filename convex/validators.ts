@@ -15,7 +15,7 @@ export const captureMode = v.union(v.literal('skip'), v.literal('record'), v.lit
 export const activityNotifications = v.union(v.literal('off'), v.literal('attention'), v.literal('all'));
 export const slackChannel = v.object({ id: v.string(), name: v.string(), private: v.boolean() });
 const text = v.optional(v.string());
-export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: text, issue: text, channel: text, messageId: text, threadId: text, commentId: text, author: text, project: text, deploymentId: text, url: text,
+export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: text, issue: text, channel: text, messageId: text, threadId: text, commentId: text, author: text, project: text, deploymentId: text, url: text, review: text,
   sentryOrganization: text, sentryResolution: v.optional(v.boolean()), created: v.optional(v.boolean()),
 });
 export const capture = v.object({

@@ -32,12 +32,13 @@ Return JSON that matches the schema. For each statement:
   pr.review_requested(repo, pr, person): the person is asked to review the pull request ("on you for review", "requested Sam").
   pr.approved_by(repo, pr, person): the person approved the pull request.
   pr.links_issue(repo, pr, issue): the pull request is tied to an issue key such as ENG-1387 or ENG-12 ("ENG-1387: <link>", "fixes ENG-12").
-  pr.diff_contains(repo, pr, terms): the change adds these code identifiers, such as field or function names written in the message. Give bare identifiers only, like order_total or orders_refunded, never values or expressions like order_total=sql.
-  issue.done(issue): an issue is closed or done ("closed ENG-12", "marked ENG-1387 done"). issue is a key like ENG-12, or owner/repo#number for a GitHub issue.
+  pr.diff_contains(repo, pr, terms): the change adds these code identifiers, such as field or function names written in the message. Give bare identifiers only, like order_total or orders_refunded, never values or expressions like order_total=sql. A file the message says changed, like SKILL.md, is a term too, written exactly as in the message.
+  issue.done(issue): an issue is closed or done ("closed ENG-12", "marked ENG-1387 done"). Naming or tracking an issue ("the gap is ENG-1464", "filed as ENG-12") is not this check. issue is a key like ENG-12, or owner/repo#number for a GitHub issue.
   sentry.quiet(issue): a Sentry error is fixed and should stop happening. Only when the message or the session names the Sentry issue.
   unsupported(what): a part that none of the checks above can verify, such as a deployment, a Jira or Notion change, or what the code does. Describe it in a few words.
 - A statement often needs several checks. "Report reads orders_paid (ENG-1388): <PR link>" needs pr.links_issue and pr.diff_contains. "Fixed the crash in #42, merged and live" needs pr.ci_passed, pr.merged and unsupported("deployed to production").
 - "Fixed" or "resolved" with a pull request means pr.ci_passed, plus pr.merged only if the message says it merged, shipped or is live, plus sentry.quiet if a Sentry issue is named.
+- When session.postedOn is set, the message is a comment or review on that pull request. A statement about the change under review without its own number ("CI is green", "the migration is additive") is about postedOn. A statement about another pull request the message names keeps that one.
 - Use pr numbers and repos only from the message or the session. When the message gives a bare number like #308 next to links from one repo, use that repo. Never guess a number that isn't written.
 - Use the person's name as written in the message.
 
@@ -82,7 +83,7 @@ const schema = {
 
 export type ExtractionInput = {
   source: string; destination?: string; text: string;
-  session: { repo?: string; branch?: string; pullRequests: string[]; issues: string[]; sentryIssues: string[] };
+  session: { repo?: string; branch?: string; postedOn?: string; pullRequests: string[]; issues: string[]; sentryIssues: string[] };
 };
 
 export async function extractStatements(input: ExtractionInput): Promise<{ statements: unknown; inputTokens: number; outputTokens: number }> {

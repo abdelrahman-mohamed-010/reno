@@ -7,7 +7,7 @@ export const refsSchema = z.object({
   messageId: z.string().max(40).optional(), threadId: z.string().max(40).optional(),
   commentId: z.string().max(40).optional(), author: z.string().max(100).optional(),
   project: z.string().max(100).optional(), deploymentId: z.string().max(100).optional(),
-  url: z.string().url().max(1000).optional(),
+  url: z.string().url().max(1000).optional(), review: z.string().url().max(1000).optional(),
   sentryOrganization: z.string().max(63).optional(), sentryResolution: z.boolean().optional(), created: z.boolean().optional(),
 });
 export type Refs = z.infer<typeof refsSchema>;

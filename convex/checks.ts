@@ -1,5 +1,6 @@
 // Deterministic claim checks against provider APIs. No AI here: see docs/claims.md, section 4.
 import type { CheckResult, ClaimCheck, Evidence, SentryConnection } from '../packages/core/index';
+import { filePath } from '../packages/core/claims';
 import { ConvexError } from 'convex/values';
 import { checkIssue, SentryReadError } from './sentry';
 
@@ -8,6 +9,8 @@ export type Connections = {
   github?: (repo: string) => Promise<string>;
   linear?: string;
   sentry?: { connection: SentryConnection; token: string };
+  /** Slack user IDs in the message, with the names Slack gave them. */
+  slackPeople?: { id: string; name: string }[];
 };
 
 type Reply = { status: number; body: unknown };
@@ -161,12 +164,15 @@ async function ci(token: string, repo: string, sha: string, statementAt: number)
 
 async function addedLines(token: string, repo: string, pr: number) {
   const lines: string[] = [];
+  const names: string[] = [];
   let complete = true;
   for (let page = 1; page <= 3; page += 1) {
     const reply = await github(`repos/${repoPath(repo)}/pulls/${pr}/files?per_page=100&page=${page}`, token);
     if (reply.status !== 200) throw new ProviderError(String(reply.status));
     const files = list(reply.body);
     for (const file of files) {
+      const name = text(file.filename);
+      if (name) names.push(name);
       const patch = text(file.patch);
       if (!patch) { if (text(file.status) !== 'removed') complete = false; continue; }
       for (const line of patch.split('\n')) if (line.startsWith('+') && !line.startsWith('+++')) lines.push(line.slice(1));
@@ -174,7 +180,7 @@ async function addedLines(token: string, repo: string, pr: number) {
     if (files.length < 100) break;
     if (page === 3) complete = false;
   }
-  return { lines, complete };
+  return { lines, names, complete };
 }
 
 async function linksIssue(connections: Connections, token: string, repo: string, pr: number, item: Pull, issue: string): Promise<CheckResult> {
@@ -230,7 +236,9 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
     }
     case 'pr.review_requested':
     case 'pr.approved_by': {
-      const person = check.args.person ?? '';
+      const written = check.args.person ?? '';
+      // A Slack mention arrives as an ID like U0ACMESAM01. Its Slack name can still match a reviewer's GitHub name.
+      const person = connections.slackPeople?.find(({ id }) => id === written)?.name ?? written;
       const requested = list(item.requested_reviewers).flatMap((user) => text(user.login) ?? []);
       // A Slack mention reaches Reno as an ID like U0ACMESAM01, which says nothing about the GitHub account.
       // Say who is requested, so the reader can judge; with nobody requested the statement is still false.
@@ -259,11 +267,15 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
     case 'pr.links_issue': return linksIssue(connections, token, repo, pr, item, check.args.issue ?? '');
     case 'pr.diff_contains': {
       const terms = check.args.terms ?? [];
-      const { lines, complete } = await addedLines(token, repo, pr);
-      const missing = terms.filter((term) => !lines.some((line) => line.includes(term)));
-      if (!missing.length) return { state: 'holds', evidence: [evidence('Diff', `Adds ${terms.join(', ')}`, `${url}/files`)] };
+      const { lines, names, complete } = await addedLines(token, repo, pr);
+      // A file name is found among the changed files; a code identifier among the added lines.
+      const found = (term: string) => filePath.test(term)
+        ? names.some((name) => name.toLowerCase() === term.toLowerCase() || name.toLowerCase().endsWith(`/${term.toLowerCase()}`))
+        : lines.some((line) => line.includes(term));
+      const missing = terms.filter((term) => !found(term));
+      if (!missing.length) return { state: 'holds', evidence: [evidence('Diff', `Changes ${terms.join(', ')}`, `${url}/files`)] };
       if (!complete) return unavailable('provider_error', `GitHub didn’t return the full diff of #${pr}, so Reno can’t confirm ${missing.join(', ')}.`);
-      return { state: 'fails', note: `#${pr} doesn’t add ${missing.join(', ')}.`, evidence: [evidence('Diff', `Missing: ${missing.join(', ')}`, `${url}/files`)] };
+      return { state: 'fails', note: `#${pr} doesn’t change ${missing.join(', ')}.`, evidence: [evidence('Diff', `Missing: ${missing.join(', ')}`, `${url}/files`)] };
     }
     default: return unavailable('unsupported', 'Reno can’t check this yet.');
   }
