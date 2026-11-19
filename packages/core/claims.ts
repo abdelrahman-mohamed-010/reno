@@ -1,4 +1,5 @@
 // Claim checks: pure rules shared by the server and the web app. See docs/claims.md.
+import { linearReviewSubmission } from './comments';
 
 export const checkNames = [
   'pr.exists', 'pr.open', 'pr.merged', 'pr.closed', 'pr.ci_passed', 'pr.review_requested', 'pr.approved_by',
@@ -154,9 +155,13 @@ export function checkLabel({ name, args }: Pick<ClaimCheck, 'name' | 'args'>): s
   }
 }
 
+type RecheckEvidence = { name?: string } & Partial<Pick<ClaimCheck, 'state' | 'note' | 'unavailable'>>;
+function missingMergeTarget(check: RecheckEvidence) {
+  return check.name === 'pr.merged' && check.state === 'fails' && /^#\d+ doesn’t exist in /.test(check.note ?? '');
+}
 /** A correction the user can copy when a statement turns out false. Never AI-written. */
 export function correction(checks: ClaimCheck[]): string | undefined {
-  const failed = checks.find(({ state }) => state === 'fails');
+  const failed = checks.find((check) => check.state === 'fails' && !missingMergeTarget(check));
   if (!failed) return undefined;
   const { args } = failed;
   const pr = prRef(args);
@@ -187,6 +192,7 @@ export type ClaimContext = {
   sentryIssues: string[];
   /** The pull request the message itself was posted on, such as a comment or review on #317. */
   subject?: { repo: string; pr: number };
+  relatedPrs?: { repo: string; pr: number }[];
 };
 
 /**
@@ -202,9 +208,11 @@ const assertedBy: Partial<Record<CheckKind, RegExp>> = {
 };
 
 const githubUrl = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d{1,9})\b/gi;
+const qualifiedPull = /(?<![\w./-])([\w.-]+\/[\w.-]+)(?:\s+PR\s+|\s*)#(\d{1,9})\b/gi;
+const namedPull = /(?<![\w./-])([\w.-]+)(?:\s+PR\s+|(?=#))#(\d{1,9})\b/gi;
+const commonPrPrefix = /^(?:a|an|the|this|that|to|in|on|see|about|involving|from|by|for|of|and|or|our|your|my|their|his|her)$/i;
 const issueKey = /\b([A-Z][A-Z0-9]{0,9}-\d{1,7})\b/g;
 const bareNumber = /(?:^|[\s(,[])#(\d{1,9})\b/g;
-const repoName = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
 
 export const normalizeText = (value: string) => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -217,14 +225,17 @@ export function textReferences(text: string) {
   }
   for (const [, key] of text.matchAll(issueKey)) issues.add(key);
   const numbers = new Set([...text.matchAll(bareNumber)].map(([, value]) => Number(value)));
-  return { prs: [...prs.values()], issues: [...issues], numbers: [...numbers] };
+  for (const [, repo, number] of text.matchAll(qualifiedPull)) prs.set(`${repo.toLowerCase()}#${number}`, { repo, pr: Number(number) });
+  const aliases = [...text.matchAll(namedPull)].flatMap(([, repo, number]) =>
+    commonPrPrefix.test(repo) ? [] : [{ repo: repo.toLowerCase(), pr: Number(number) }]);
+  for (const { pr } of [...prs.values(), ...aliases]) numbers.add(pr);
+  return { prs: [...prs.values()], issues: [...issues], numbers: [...numbers], aliases };
 }
 
 type RawCheck = { name?: unknown; repo?: unknown; pr?: unknown; issue?: unknown; person?: unknown; terms?: unknown; what?: unknown };
 type RawStatement = { quote?: unknown; meaning?: unknown; confidence?: unknown; checks?: unknown };
 
 const str = (value: unknown, max: number) => typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined;
-const sameRepo = (a?: string, b?: string) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 const prChecks = new Set<CheckName>(['pr.exists', 'pr.open', 'pr.merged', 'pr.closed', 'pr.ci_passed', 'pr.review_requested', 'pr.approved_by', 'pr.links_issue', 'pr.diff_contains']);
 
 const pending = (name: CheckKind, args: CheckArgs): ClaimCheck => ({ name, args, state: 'pending', evidence: [], runs: 0, done: false });
@@ -236,9 +247,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
   const list = Array.isArray(raw) ? raw.slice(0, claimLimits.statements) as RawStatement[] : [];
   const text = normalizeText(context.text);
   const refs = textReferences(context.text);
-  const urlRepos = [...new Set(refs.prs.map(({ repo }) => repo.toLowerCase()))];
-  const fallbackRepo = urlRepos.length === 1 ? refs.prs.find(({ repo }) => repo.toLowerCase() === urlRepos[0])?.repo : context.repo;
-  const knownPrs = [...refs.prs, ...context.prs];
+  const knownPrs = [...refs.prs, ...context.prs, ...(context.subject ? [context.subject] : [])];
   const knownIssues = new Set([...refs.issues, ...context.issues].map((issue) => issue.toUpperCase()));
   // A Sentry issue counts only when the agent resolved it in this session or the text names it.
   const knownSentry = (id: string) => context.sentryIssues.some((known) => known.toUpperCase() === id) ||
@@ -247,23 +256,22 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
   const seenQuotes = new Set<string>();
   let total = 0;
 
-  function resolvePr(check: RawCheck): { repo: string; pr: number } | 'unlinked' | 'invented' {
+  function resolvePr(check: RawCheck, quote: ReturnType<typeof textReferences>): { repo: string; pr: number } | 'unlinked' | 'invented' {
     const pr = typeof check.pr === 'number' && Number.isSafeInteger(check.pr) && check.pr > 0 ? check.pr : undefined;
     // "CI is green" in a comment on #317 is about #317, as long as the message names no other pull request.
     if (!pr) return context.subject && !refs.prs.length && !/#\d/.test(context.text) ? context.subject : 'unlinked';
-    const requested = str(check.repo, 201);
-    const matches = knownPrs.filter((known) => known.pr === pr);
-    if (requested) {
-      const exact = matches.find((known) => sameRepo(known.repo, requested));
-      if (exact) return exact;
-      if (refs.numbers.includes(pr) && (sameRepo(requested, fallbackRepo) || sameRepo(requested, context.repo))) return { repo: requested, pr };
-      return 'invented';
-    }
+    const cited = quote.prs.filter((known) => known.pr === pr);
+    const inMessage = refs.prs.filter((known) => known.pr === pr);
+    const attached = context.relatedPrs?.filter((known) => known.pr === pr) ?? [];
+    const matches = cited.length ? cited : inMessage.length ? inMessage : attached.length ? attached : knownPrs.filter((known) => known.pr === pr);
     if (matches.length) {
-      const repos = new Set(matches.map(({ repo }) => repo.toLowerCase()));
-      return repos.size === 1 ? matches[0] : 'unlinked';
+      const aliases = quote.aliases.filter((entry) => entry.pr === pr).map((entry) => entry.repo);
+      const named = matches.filter(({ repo }) => aliases.includes(repo.toLowerCase().split('/')[1]));
+      // A repository nickname needs evidence of the same PR. Never infer it from the agent’s working folder.
+      const candidates = cited.length ? matches : aliases.length ? named : matches;
+      const repos = new Set(candidates.map(({ repo }) => repo.toLowerCase()));
+      return repos.size === 1 ? candidates[0] : 'unlinked';
     }
-    if (refs.numbers.includes(pr) && fallbackRepo && repoName.test(fallbackRepo)) return { repo: fallbackRepo, pr };
     return refs.numbers.includes(pr) ? 'unlinked' : 'invented';
   }
 
@@ -274,6 +282,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
     if (!quote || !meaning || confidence < claimLimits.confidence || !text.includes(normalizeText(quote))) continue;
     if (seenQuotes.has(normalizeText(quote))) continue;
     const checks: ClaimCheck[] = [];
+    const quotedRefs = textReferences(quote);
     const keys = new Set<string>();
     let invented = 0;
     const rawChecks = Array.isArray(item.checks) ? item.checks as RawCheck[] : [];
@@ -288,7 +297,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
         if (what) check = unavailable('unsupported', { what }, 'unsupported');
       } else if (isCheckName(name)) {
         if (prChecks.has(name)) {
-          const target = resolvePr(raw);
+          const target = resolvePr(raw, quotedRefs);
           const args: CheckArgs = typeof target === 'object' ? { repo: target.repo, pr: target.pr } : {};
           if (target === 'invented') { invented += 1; continue; }
           if (name === 'pr.review_requested' || name === 'pr.approved_by') {
@@ -311,7 +320,7 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
             if (!terms.length) { invented += 1; continue; }
             args.terms = [...new Set(terms)];
           }
-          check = target === 'unlinked' ? unavailable(name, args, 'not_linked') : pending(name, args);
+          check = target === 'unlinked' ? unavailable(name, args, 'not_linked', 'Reno couldn’t identify the repository for this pull request.') : pending(name, args);
         } else if (name === 'issue.done') {
           const issue = str(raw.issue, 120)?.toUpperCase();
           if (!issue || !knownIssues.has(issue)) { invented += 1; continue; }
@@ -362,9 +371,10 @@ const pullRequestText = /^(?:pr_open|pr_edit|create_pull_request|update_pull_req
 /** Which captured actions are messages the agent sent to people in the user's name. */
 export function claimSource({ app, type, result, content }: SourceAction): { source: string } | undefined {
   if (result !== 'ok' || !content || content.trim().length < 12) return undefined;
-  if (app === 'slack' && type === 'message') return { source: 'Slack message' };
+  if (app === 'slack' && (type === 'message' || type === 'message_edit')) return { source: 'Slack message' };
   if (app === 'github' && pullRequestText.test(type)) return { source: 'Pull request description' };
   const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
+  if (linearReviewSubmission({ app, type })) return { source: 'Linear code review' };
   if ((app === 'github' || app === 'linear') && comment) return { source: `${app === 'github' ? 'GitHub' : 'Linear'} comment` };
   if (app === 'linear' && (type === 'issue_update' || type === 'issue_create')) {
     return { source: type === 'issue_create' ? 'New Linear issue' : 'Linear issue update' };
@@ -382,13 +392,14 @@ const changeable = new Set<Unavailable>(['not_connected', 'no_access', 'provider
 export type ClaimCheckOffer = { label: 'Check claims' | 'Try again' | 'Check again'; why: string };
 
 /** Whether to offer checking a message (again), and why. Never offers a check that can only give the same answer. */
-export function claimCheckOffer(item: { claimCount?: number; claimNote?: string }, checks?: { unavailable?: Unavailable }[]): ClaimCheckOffer | undefined {
+export function claimCheckOffer(item: { claimCount?: number; claimNote?: string }, checks?: RecheckEvidence[]): ClaimCheckOffer | undefined {
   if (item.claimNote === claimNotes.checking) return undefined;
   if (!item.claimCount) {
     if (!item.claimNote) return { label: 'Check claims', why: 'Reno hasn’t checked this message yet.' };
     if (item.claimNote === claimNotes.none) return undefined;
     return { label: 'Try again', why: item.claimNote };
   }
+  if (checks?.some(missingMergeTarget)) return { label: 'Check again', why: 'The pull request wasn’t found. Check again to identify its repository.' };
   const blocked = checks?.find((check) => check.unavailable && changeable.has(check.unavailable));
   return blocked ? { label: 'Check again', why: 'Some parts couldn’t be checked. Check again after fixing the connection.' } : undefined;
 }

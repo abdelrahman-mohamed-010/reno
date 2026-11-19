@@ -58,7 +58,7 @@ export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
       if (type === 'force_push') return 'github_force_push';
       if (type === 'branch_delete' || type === 'delete_branch') return 'github_branch_delete';
       return 'github_other';
-    case 'slack': return type === 'message' ? 'slack_message' : 'slack_other';
+    case 'slack': return type === 'message' || type === 'message_edit' ? 'slack_message' : 'slack_other';
     case 'linear': return type === 'issue_create' ? 'linear_issue_create' : type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
     case 'vercel': return type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
     case 'sentry': return 'sentry_issue_resolve';

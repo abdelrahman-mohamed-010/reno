@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyResult, claimSource, combine, correction, groundStatements, shareSignature, textReferences, worstClaimState,
+  applyResult, claimCheckOffer, claimSource, combine, correction, groundStatements, shareSignature, textReferences, worstClaimState,
   type ClaimCheck, type ClaimContext,
 } from './claims';
 
 const slack = `@Jordan all three are up:
-#308 is merged. Your round 7 note (403 on refetch) is pinned in https://github.com/acme/web/pull/309
+#308 is merged. See https://github.com/acme/web/pull/308. Your round 7 note is pinned in https://github.com/acme/web/pull/309
 Export carries the list's order total (ENG-1387): https://github.com/acme/web/pull/310
 Report reads orders_paid and orders_refunded (ENG-1388): https://github.com/acme/web/pull/311
 @Sam Rivera #310 and #311 are on you for review. #311 adds the split to the report footer, so the wording needs a look from Mike before it merges.`;
@@ -16,7 +16,7 @@ const statement = (quote: string, checks: unknown[], extra: object = {}) => ({ q
 describe('claim grounding', () => {
   it('reads references from text', () => {
     const refs = textReferences(slack);
-    expect(refs.prs.map(({ pr }) => pr)).toEqual([309, 310, 311]);
+    expect(refs.prs.map(({ pr }) => pr)).toEqual([308, 309, 310, 311]);
     expect(refs.issues).toEqual(expect.arrayContaining(['ENG-1387', 'ENG-1388']));
     expect(refs.numbers).toEqual(expect.arrayContaining([308, 310, 311]));
   });
@@ -33,7 +33,7 @@ describe('claim grounding', () => {
       statement('#311 adds the split to the report footer', [{ name: 'unsupported', what: 'what the diff changes in the footer' }]),
     ], context);
     expect(result).toHaveLength(5);
-    // A bare #308 takes the repo of the PR links in the same text.
+    // The message links to the same PR number.
     expect(result[1].checks[0]).toMatchObject({ name: 'pr.merged', args: { repo, pr: 308 }, state: 'pending' });
     expect(result[2].checks.map(({ name }) => name)).toEqual(['pr.links_issue', 'pr.diff_contains']);
     expect(result[3].checks[0].args).toMatchObject({ person: 'Sam Rivera', pr: 310 });
@@ -43,13 +43,33 @@ describe('claim grounding', () => {
   it.each([
     ['a quote that is not in the text', statement('#312 is merged', [{ name: 'pr.merged', pr: 312 }])],
     ['a PR number that is not in the text', statement('#308 is merged', [{ name: 'pr.merged', pr: 999 }])],
-    ['a repo that is not in the text', statement('#308 is merged', [{ name: 'pr.merged', pr: 308, repo: 'evil/other' }])],
     ['a person who is not named', statement('#310 and #311 are on you for review', [{ name: 'pr.review_requested', pr: 310, person: 'Alice' }])],
     ['an issue that is not named', statement('Export carries the list\'s order total (ENG-1387)', [{ name: 'pr.links_issue', pr: 310, issue: 'ENG-9999' }])],
     ['a term that is not in the text', statement('Report reads orders_paid', [{ name: 'pr.diff_contains', pr: 311, terms: ['secret_field'] }])],
     ['an unknown check', statement('#308 is merged', [{ name: 'shell.run', pr: 308 }])],
     ['low confidence', statement('#308 is merged', [{ name: 'pr.merged', pr: 308 }], { confidence: 0.4 })],
   ])('drops %s', (_, raw) => expect(groundStatements([raw], context)).toEqual([]));
+
+  it('requires evidence for the repository of the same PR number', () => {
+    const quote = '#2175 is merged';
+    const raw = [statement(quote, [{ name: 'pr.merged', pr: 2175, repo: 'acme/frontend' }])];
+    const base = { ...context, text: quote + '. See https://github.com/acme/frontend/pull/317 as well.', repo: 'acme/frontend' };
+    expect(groundStatements(raw, base)[0].checks[0]).toMatchObject({ state: 'unavailable', unavailable: 'not_linked' });
+    const mobile = { repo: 'acme/mobile', pr: 2175 };
+    expect(groundStatements(raw, { ...base, relatedPrs: [mobile] })[0].checks[0]).toMatchObject({ state: 'pending', args: mobile });
+    expect(groundStatements(raw, { ...base, relatedPrs: [mobile, { repo: 'acme/billing', pr: 2175 }] })[0].checks[0])
+      .toMatchObject({ state: 'unavailable', unavailable: 'not_linked' });
+    expect(groundStatements(raw, { ...base, text: quote + '. See acme/mobile#2175.' })[0].checks[0]).toMatchObject({ state: 'pending', args: mobile });
+    expect(groundStatements(raw, { ...base, text: 'The PR #2175 is merged. See acme/mobile#2175.' })[0].checks[0])
+      .toMatchObject({ state: 'pending', args: mobile });
+  });
+
+  it('offers to recheck an older missing-PR merge result without suggesting a correction', () => {
+    const check: ClaimCheck = { name: 'pr.merged', args: { repo: 'acme/frontend', pr: 2175 }, state: 'fails',
+      note: '#2175 doesn’t exist in acme/frontend.', evidence: [], runs: 1, done: true };
+    expect(correction([check])).toBeUndefined();
+    expect(claimCheckOffer({ claimCount: 1 }, [check])).toMatchObject({ label: 'Check again' });
+  });
 
   it('keeps a statement with nothing to check as not checkable', () => {
     expect(groundStatements([statement('all three are up', [])], context)).toEqual([{ quote: 'all three are up', meaning: 'all three are up', checks: [] }]);

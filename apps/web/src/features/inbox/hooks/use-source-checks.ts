@@ -28,7 +28,7 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
   const app = item.app === 'linear' ? 'Linear' : 'GitHub';
   const operation = commentOperation(item);
   const location = commentLocation(item);
-  const captured = item.content || undefined;
+  const captured = item.agentEdit ? item.content : item.content || undefined;
   // Without a captured link, Reno can still find a GitHub comment by author, time and pull request.
   const findable = item.app === 'github' && item.result === 'ok' && operation === 'post' && !location.id && Boolean(item.refs.repo)
     && Boolean(item.refs.pr ?? /^#\d+$/.test(item.refs.issue ?? ''));
@@ -56,7 +56,7 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
     retry: () => { void refetch(); },
     // With the text already captured, loading only looks for its link. A failure there changes nothing on screen.
     error: error && !captured ? readableError(error, `Reno couldn’t load this comment from ${app}.`) : undefined,
-    sourceUrl: review ? item.refs.review : !location.direct ? source?.url : undefined,
+    sourceUrl: review ? item.refs.review : source?.url ?? location.url,
     sourceLabel: review ? 'Open review in Linear' : `Open comment in ${app}`,
     destination: source?.destination || item.destination || app,
     time: captured !== undefined ? activityTime(item.at) : undefined,

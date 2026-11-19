@@ -13,7 +13,7 @@ import { linear as linearApi } from '../integrations/providers/linear';
 import { slackJson } from '../integrations/providers/slack';
 import { aiConfigured } from './lib/reader';
 import { workspaceId } from '../validators';
-import { scope } from './lib/queue';
+import { currentClaims, scope } from './lib/queue';
 
 /** Check a message again, for example after connecting an integration. Replaces its earlier results. */
 export const recheck = mutation({
@@ -26,14 +26,14 @@ export const recheck = mutation({
     if (!aiConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
     if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
     if (claimMode(await loadSettings(ctx, { userId, workspaceId })) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
-    const previous = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
+    const previous = await currentClaims(ctx, userId, actionId).take(50);
     if (!claimCheckOffer(item, previous.flatMap((row) => row.checks))) throw new ConvexError('Checking again would give the same answer.');
     for (const row of previous) {
       if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
       await ctx.db.delete('statements', row._id);
     }
     await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: claimNotes.checking });
-    await ctx.scheduler.runAfter(0, internal.claims.reading.extract, { userId, workspaceId, actionId, attempt: 0 });
+    await ctx.scheduler.runAfter(0, internal.claims.reading.extract, { userId, workspaceId, actionId, attempt: 0, revision: item.agentEdit?.revision });
   },
 });
 
@@ -48,7 +48,7 @@ export const forAction = query({
   handler: async (ctx, { workspaceId, actionId }): Promise<ClaimView[]> => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
-    const claims = await ctx.db.query('statements').withIndex('by_user_action', (q) => q.eq('userId', userId).eq('actionId', actionId)).take(50);
+    const claims = await currentClaims(ctx, userId, actionId).take(50);
     return claims.filter((claim) => claim.workspaceId === workspaceId).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
       .map((claim) => ({
         id: claim.id, quote: claim.quote, meaning: claim.meaning, state: claim.state, at: claim.at, closed: Boolean(claim.closedAt),
@@ -66,7 +66,7 @@ export const correctionContext = internalQuery({
   args: { ...scope, id: v.string() },
   handler: async (ctx, { userId, workspaceId, id }) => {
     const claim = await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
-    if (!claim || claim.workspaceId !== workspaceId) return null;
+    if (!claim || claim.archivedAt || claim.workspaceId !== workspaceId) return null;
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', claim.actionId)).unique();
     if (!item || item.workspaceId !== workspaceId) return null;
     const provider = item.app === 'slack' || item.app === 'github' || item.app === 'linear' ? item.app : undefined;

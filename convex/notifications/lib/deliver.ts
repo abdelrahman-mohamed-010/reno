@@ -5,13 +5,15 @@ import { env, type ActionCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import {
-  attentionReason, checkLabel, claimAlarm, correction, displayTitle, quietHoursActive, redact, slackActivityDestination, slackDestination,
+  attentionReason, checkLabel, claimAlarm, correction, displayTitle, quietHoursActive, redact, slackActivityDestination, slackDestination, slackId,
   type Action, type ClaimCheck, type Settings,
 } from '../../../packages/core/index';
 import { decrypt } from '../../model/crypto';
 import { slackChannel, type NotificationChannel } from './channels';
 import { notificationSource } from './links';
 import { workspaceId } from '../../validators';
+import { noRetry } from '../../integrations/providers/http';
+import { readSlackDestination } from '../../integrations/providers/slack';
 
 const minute = 60_000;
 export const scope = { userId: v.string(), workspaceId };
@@ -51,9 +53,13 @@ function summaryText(actions: Action[]) {
   return `${total} action${total === 1 ? '' : 's'} reached shared tools (${appCounts}).`;
 }
 
-function actionSubject(item: Action) {
+async function actionSubject(item: Action, token: string) {
   const title = displayTitle(item);
-  const place = item.slackNames?.channel ?? item.destination;
+  let place = item.slackNames?.channel ?? item.destination;
+  if (item.app === 'slack' && (!place || slackId.test(place))) {
+    const id = [place, item.refs.channel].find((value) => value && slackId.test(value));
+    place = (await readSlackDestination(token, id, noRetry)).channel ?? '';
+  }
   return place && !title.includes(place) ? `${title} · ${place}` : title;
 }
 
@@ -63,7 +69,7 @@ function claimText(name: string, claim: Doc<'statements'>, item: Action) {
   const unchecked = claim.checks.filter((check) => check.state === 'unavailable').length;
   const fix = correction(claim.checks as ClaimCheck[]);
   return [
-    `${name} · ${heading}\nIn `, { text: actionSubject(item), item },
+    `${name} · ${heading}\nIn `, item,
     ['', `“${claim.quote}”`, ...failed,
       ...(unchecked ? [`${unchecked} other part${unchecked === 1 ? '' : 's'} couldn’t be checked.`] : []),
       ...(fix ? [`Suggested correction: ${fix}`] : []),
@@ -103,7 +109,7 @@ async function notificationContent(ctx: ActionCtx, job: Notification) {
   if (!target || target.id !== job.destination.id || target.kind !== job.destination.kind) return undefined;
   if (job.kind === 'sentry' && (!item.sentryOutcome?.events || item.reviewed)) return undefined;
   const reason = attentionReason(item);
-  const parts = [reason ? `${name} · Needs attention\n` : `${name} · `, { text: actionSubject(item), item }, ...(reason ? [`\n${reason}`] : [])];
+  const parts = [reason ? `${name} · Needs attention\n` : `${name} · `, item, ...(reason ? [`\n${reason}`] : [])];
   return { settings, target, parts, path: `/actions/${encodeURIComponent(item.id)}`, key: `${job.kind}:${item.id}` };
 }
 
@@ -129,9 +135,13 @@ export async function deliver(ctx: ActionCtx, job: Notification, attempt = 0): P
   try {
     const token = await decrypt(connection.encryptedToken);
     const url = renoLink(path, workspaceId);
-    const message = await Promise.all(parts.map(async (part) => typeof part === 'string'
-      ? { text: redact(part) }
-      : { text: redact(part.text), url: await notificationSource(ctx, { userId, workspaceId }, part.item, token) ?? url }));
+    const message = await Promise.all(parts.map(async (part) => {
+      if (typeof part === 'string') return { text: redact(part) };
+      const [subject, source] = await Promise.all([
+        actionSubject(part, token), notificationSource(ctx, { userId, workspaceId }, part, token),
+      ]);
+      return { text: redact(subject), url: source ?? url };
+    }));
     const sent = await channel.send(token, target, { parts: message, url, thread });
     await ctx.runMutation(internal.notifications.delivery.saveDelivery, { reservation, target: target.id, channel: sent.channel, ts: sent.ts });
   } catch (error) {

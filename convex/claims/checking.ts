@@ -19,7 +19,7 @@ export const runContext = internalQuery({
   args: { claimId: v.id('statements') },
   handler: async (ctx, { claimId }) => {
     const claim = await ctx.db.get('statements', claimId);
-    if (!claim) return null;
+    if (!claim || claim.archivedAt) return null;
     const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
     const [github, linear, sentry, item] = await Promise.all([connection('github'), connection('linear'), connection('sentry'),
@@ -62,7 +62,7 @@ export const record = internalMutation({
   handler: async (ctx, { claimId, generation, results }) => {
     const claim = await ctx.db.get('statements', claimId);
     // A job from an older generation lost the race to a newer one. Its results are ignored.
-    if (!claim || claim.generation !== generation || claim.closedAt) return;
+    if (!claim || claim.archivedAt || claim.generation !== generation || claim.closedAt) return;
     const now = Date.now();
     const checks = [...claim.checks];
     for (const { index, runs, result } of results) {

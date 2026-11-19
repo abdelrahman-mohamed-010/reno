@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { classify, clean, commentOperation, redact, shellWrite, type Capture } from '../core/index';
 import { captureSchema, refsSchema } from '../core/capture-schema';
 import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewLocation } from '../core/comments';
+import { githubCommentPatch } from '../core/shell';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
 
 export const hookNames = ['SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SessionEnd'] as const;
@@ -64,6 +65,7 @@ function pullRequestText(input: Record<string, unknown>, source: string | undefi
 const string = (value: unknown) => typeof value === 'string' ? value : undefined;
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const numericId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : string(value);
 const text = (value: unknown, max: number) => {
   if (typeof value === 'string') return redact(value).slice(0, max);
 };
@@ -115,6 +117,9 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
   const content = text(reportedBody ?? issuedBody ?? literalCommentBody(shell, base.tool?.toLowerCase() === 'powershell'), 5000);
 
   if (app === 'github') {
+    const patch = githubCommentPatch(shell);
+    const requestedId = patch?.id ?? numericId(input.commentId ?? input.comment_id);
+    const returnedId = numericId(comment.id);
     const issueNumber = input.issueNumber ?? input.issue_number;
     const expectedIssue = typeof issueNumber === 'number' || typeof issueNumber === 'string' && /^\d+$/.test(issueNumber)
       ? String(issueNumber) : shell?.match(/^gh\s+issue\s+comment\s+(\d+)/i)?.[1];
@@ -122,7 +127,7 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
       const location = githubCommentLocation(candidate);
       if (location && (!base.refs.repo || base.refs.repo.toLowerCase() === location.repo.toLowerCase()) &&
         (!base.refs.pr || base.refs.pr === location.number && location.parent === 'pull') &&
-        (!expectedIssue || Number(expectedIssue) === location.number)) return location;
+        (!expectedIssue || Number(expectedIssue) === location.number) && (!location.id || !requestedId || location.id === requestedId)) return location;
     };
     const returned = returnedLinks.flatMap((candidate) => matches(candidate) ?? []);
     const printed = new Map(outputUrls(raw).flatMap((candidate) => {
@@ -137,22 +142,29 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
       repo: location?.repo ?? base.refs.repo,
       pr: location?.parent === 'pull' ? location.number : base.refs.pr,
       issue: location?.parent === 'issues' ? `#${location.number}` : !location && expectedIssue ? `#${expectedIssue}` : undefined,
-      url: location?.url, commentId: location?.id,
+      url: location?.url, commentId: location?.id ?? (base.refs.repo && (!returnedId || !requestedId || returnedId === requestedId)
+        ? text(requestedId ?? returnedId, 40) : undefined),
     } };
   }
 
   const issue = object(comment.issue ?? response.issue);
-  const id = linearCommentId(string(comment.id ?? input.commentId ?? input.comment_id));
+  const explicitEdit = /(?:^|_)(?:edit|update)_comment$/i.test(base.tool ?? '');
+  const requestedId = linearCommentId(string(input.commentId ?? input.comment_id ??
+    (explicitEdit || /(?:^|_)save_comment$/i.test(base.tool ?? '') ? input.id : undefined)))?.toLowerCase();
+  const returnedId = linearCommentId(string(comment.id ?? comment.commentId))?.toLowerCase();
+  const edited = Boolean(requestedId && (!returnedId || returnedId === requestedId));
+  const id = edited ? requestedId : explicitEdit && requestedId ? undefined : returnedId;
   const locations = [...returnedLinks, ...outputUrls(raw), string(issue.url) ?? '']
     .flatMap((candidate) => linearCommentLocation(candidate) ?? []);
   const exact = locations.find((location) => location.id && (!id || !linearCommentId(location.id) || location.id.toLowerCase() === id.toLowerCase()));
   const location = exact ?? locations.find((candidate) => !candidate.id);
   const issueId = text(location?.issue ?? issue.identifier ?? input.issueId ?? input.issue_id, 80);
   // A comment on a Linear code review: keep the review's link, which Reno resolves to the GitHub pull request.
-  const review = [input.urlOrId, input.url, input.reviewUrl, input.diffUrl, input.id, ...returnedLinks]
+  const review = [input.urlOrId, input.url, input.reviewUrl, input.review_url, input.diffUrl, input.id, response.reviewUrl, ...returnedLinks]
     .flatMap((candidate) => linearReviewLocation(string(candidate)) ?? [])[0];
   return { content, destination: issueId, refs: { ...base.refs, author,
     issue: issueId, url: location?.url, commentId: id ?? linearCommentId(exact?.id), review: review?.url,
+    commentEdited: edited || undefined,
   } };
 }
 
@@ -197,7 +209,9 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     ? shellWrite(input.command, tool)
     : undefined;
   const shellTarget = githubShellTarget(remote?.source);
+  const patch = githubCommentPatch(remote?.source);
   const issue = object(response.issue);
+  const message = object(response.message);
   const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
     (shellTarget?.direct?.parent === 'pull' ? shellTarget.direct.number : undefined) ??
     remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit)\s+#?(\d+)/i)?.[1] ??
@@ -206,12 +220,12 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const stringifiedResponse = typeof parsed.data.tool_response === 'string' ? parsed.data.tool_response.slice(0, 1000) : '';
   const refs = refsSchema.parse({
     pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
-    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(shellTarget?.repo, 160),
+    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(patch?.repo ?? shellTarget?.repo, 160),
     issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
       remote?.source.match(/^gh\s+issue\s+comment\s+(\d+)/i)?.[1], 80),
-    channel: text(response.channel ?? input.channel ?? input.channel_id, 100),
-    messageId: text(response.ts ?? object(response.message).ts, 40),
-    threadId: text(input.thread_ts ?? input.threadTs, 40),
+    channel: text(response.channel ?? response.channel_id ?? input.channel ?? input.channel_id ?? input.channelId, 100),
+    messageId: text(response.ts ?? message.ts ?? response.message_ts, 40),
+    threadId: text(message.thread_ts ?? input.thread_ts ?? input.threadTs, 40),
     project: text(input.project ?? input.projectId ?? response.project, 100),
     // Linear's save_issue creates an issue when it is called without one.
     created: /linear/i.test(tool ?? '') && /(?:^|_)save_issue$/i.test(tool ?? '') && !(input.id ?? input.issueId ?? input.issue_id) ? true : undefined,
@@ -231,6 +245,8 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const real = classify(base);
   const comment = real && (real.app === 'github' || real.app === 'linear') && commentOperation(real)
     ? commentDetails(base, real.app, input, response, parsed.data.tool_response, remote?.source) : undefined;
+  const slackEdit = real?.app === 'slack' && real.type === 'message_edit';
+  const slackEditBody = slackEdit && !failed ? string(message.text ?? response.text) : undefined;
   const outbound = real?.app === 'slack' || real?.app === 'linear';
   const pullRequest = real?.app === 'github' && /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(real.type);
   // gh prints the new pull request's URL. Its repo and number travel together: the PR may be in another repo
@@ -244,11 +260,15 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
     : [];
   const printedUrl = printedUrls.length === 1 ? printedUrls[0] : undefined;
   const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
+  const canonicalPr = real?.app === 'github' && refs.repo && refs.pr && /^[\w.-]+\/[\w.-]+$/.test(refs.repo)
+    ? `https://github.com/${refs.repo}/pull/${refs.pr}` : undefined;
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
-      : outbound ? text(input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
+      : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
+    ...(slackEdit && { refs: { ...refs, messageId: refs.messageId ?? text(input.ts ?? input.message_ts ?? input.messageTs ?? input.message_id ?? input.messageId, 40) } }),
     ...(printedUrl && printedPr && { refs: { ...refs, repo: printedUrl[1], pr: printedPr, url: `https://github.com/${printedUrl[1]}/pull/${printedPr}` } }),
     ...(printedUrls.length > 1 && { refs: { ...refs, url: undefined } }),
+    ...(canonicalPr && !refs.url && !printedUrl && { refs: { ...refs, url: canonicalPr } }),
     ...comment,
     error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });

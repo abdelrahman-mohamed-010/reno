@@ -1,6 +1,6 @@
 {
   "name": "agent-review",
-  "version": "0.7.0",
+  "version": "0.7.2",
   "description": "Claude Code collector for Reno",
   "type": "module",
   "bin": { "agent-review": "./dist/cli.mjs" },

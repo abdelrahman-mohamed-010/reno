@@ -3,14 +3,14 @@ import { shellWrite } from './shell';
 import type { FolderStatus } from './folders';
 import type { CaptureMode, CaptureRules } from './capture-rules';
 import type { ClaimState } from './claims';
-import { commentOperation, linearReviewComment } from './comments';
+import { commentOperation, linearReviewComment, linearReviewSubmission, linearReviewTitle } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
 export type { Capture, Refs } from './capture-schema';
 export { shellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
-export { commentOperation, commentLocation, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
+export { commentOperation, commentLocation, editableComment, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
 export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
@@ -33,6 +33,8 @@ export type Action = ActionData & {
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
   slackNames?: { channel?: string; people: { id: string; name: string }[] };
   undone?: { at: number; note?: string };
+  commentEdit?: { at: number; body: string };
+  agentEdit?: { revision?: string; at: number; tool: string; sessionId: string; original?: string };
   agent?: 'cursor';
 };
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
@@ -118,12 +120,12 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   function comment(app: ActionData['app'], type: string) {
     const operation = commentOperation({ app, type });
     if (!operation) return;
-    if (event.result === 'error') return make(app, type, `Tried to ${operation} a comment`);
+    if (event.result === 'error') return make(app, type, linearReviewSubmission({ app, type }) ? 'Tried to submit a Linear code review' : `Tried to ${operation} a comment`);
     if (operation === 'draft') return make(app, type, 'Drafted a review comment');
     if (operation === 'edit') return make(app, type, 'Edited a comment');
     if (operation === 'delete') return make(app, type, 'Deleted a comment');
     if (linearReviewComment({ app, type, refs: event.refs })) {
-      return make(app, type, event.refs.pr ? `Commented on PR #${event.refs.pr} in Linear` : 'Commented on a Linear review');
+      return make(app, type, linearReviewTitle({ app, type }, event.refs.pr));
     }
     return make(app, type, app === 'github' && (event.refs.pr || /^gh pr comment\b/i.test(event.command ?? '') || type.includes('pull_request'))
       ? 'Commented on a pull request' : 'Commented on an issue');
@@ -137,6 +139,9 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
     const app = providers.find((provider) => provider !== 'sentry' && name.includes(provider)) ?? 'other';
     // Read prefixes win even when the object's name contains a write verb.
     if (!/^(?:get|list|search|read|find|fetch|view|check|describe|lookup|retrieve|download|validate)_/.test(normalized)) {
+      if (app === 'slack' && /^(?:(?:edit|update)_message|message_(?:edit|update)|chat_update)$/.test(normalized)) {
+        return make(app, 'message_edit', event.result === 'error' ? 'Tried to edit a Slack message' : 'Edited a Slack message');
+      }
       if (app === 'slack' && /(?:post|send|reply)[_a-z]*message|reply_to/.test(normalized)) {
         // A bare channel ID isn't a readable place. Names are filled in when Slack is connected.
         const place = destination && !slackId.test(destination) ? destination : undefined;
@@ -153,6 +158,8 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
       }
       if (app === 'github' && /merge.*(?:pull|pr)/.test(normalized)) return make(app, 'pr_merge', 'Merged a pull request');
       if (app === 'vercel' && /^(?:create_deployment|deploy|promote|rollback)/.test(normalized)) return make(app, 'deploy', 'Started a deployment');
+      if (linearReviewSubmission({ app, type: normalized })) return comment(app, normalized) ?? null;
+      if (app === 'linear' && normalized === 'save_comment' && event.refs.commentEdited) return comment(app, 'update_comment') ?? null;
       if (/(?:^|_)(?:post|send|reply|create|add|save|update|edit|set|comment|merge|close|delete|remove|push|deploy|publish|move|write|archive)(?:_|$)/.test(normalized)) {
         return comment(app, normalized) ?? make(app, normalized, normalized.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase()));
       }

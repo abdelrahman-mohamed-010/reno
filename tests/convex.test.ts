@@ -7,6 +7,7 @@ import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { encrypt } from '../convex/model/crypto';
 import { defaultSettings, needsAttention, type Action } from '../packages/core/index';
+import { normalize } from '../packages/cli/hooks';
 
 function instance() {
   const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
@@ -40,6 +41,73 @@ afterEach(() => {
 });
 
 describe('Convex collector and workspace capture', () => {
+  const linearId = 'bab2bab2-0101-4101-8101-bab2bab2bab2';
+  const githubUrl = 'https://github.com/example/fixture/pull/13#issuecomment-4100';
+  const slackRefs = { channel: 'C0FIXTURE42', ts: '1795102554.223949' };
+  const messageEdits = [
+    { app: 'Slack', post: 'mcp__claude_ai_Slack__slack_send_message', edit: 'mcp__claude_ai_Slack__slack_edit_message', input: slackRefs, output: slackRefs },
+    { app: 'Linear', post: 'mcp__claude_ai_Linear__save_comment', edit: 'mcp__claude_ai_Linear__save_comment', input: { id: linearId }, output: { comment: { id: linearId, issue: { identifier: 'ENG-42' } } } },
+    { app: 'GitHub', post: 'mcp__github__add_issue_comment', edit: 'PowerShell', input: { command: "gh api -X PATCH repos/example/fixture/issues/comments/4100 -F body=@fixture.md" }, output: { id: 4100, html_url: githubUrl } },
+  ];
+
+  it.each(messageEdits)('updates the original $app card and rejects stale claims from an earlier revision', async ({ app, post, edit, input, output }) => {
+    const { t, user, account, machineId } = await setup();
+    const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/edits' });
+    const route = await confirmRoute(t, 'test-hash', folderId);
+    const at = Date.now();
+    const before = 'The original claim to check.';
+    const after = 'A different claim to verify.';
+    const send = (tool: string, session: string, id: string, delta: number, args: unknown, response: unknown) => {
+      const { record } = normalize({ hook_event_name: 'PostToolUse', session_id: session, tool_name: tool, tool_use_id: id,
+        tool_input: args, tool_response: response }, at + delta)!;
+      return t.mutation(internal.capture.ingest.ingest, { ...route, capture: record });
+    };
+    await send(post, 'posted', 'post-1', 0, { body: before }, output);
+    const [original] = await t.run((ctx) => ctx.db.query('actions').collect());
+    const claimScope = { userId: user, actionId: original.id };
+    const claimFor = (quote: string) => [{ quote, meaning: quote, checks: [], shareKey: quote }];
+    await t.mutation(internal.claims.reading.save, { ...claimScope, statements: claimFor(before) });
+    await t.run((ctx) => ctx.db.patch('actions', original._id, { reviewed: true }));
+    const editedOutput = app === 'GitHub' ? { ...output, body: after } : output;
+    const change = () => send(edit, 'edited-in-other-session', 'edit-3', 20, { ...input, body: after }, editedOutput);
+    await change();
+    await change();
+    await send(edit, 'edited-in-other-session', 'edit-2', 10, { ...input, body: 'Older edit.' }, app === 'GitHub' ? { ...output, body: 'Older edit.' } : output);
+    const [updated, ...duplicates] = await t.run((ctx) => ctx.db.query('actions').collect());
+    expect(duplicates).toEqual([]);
+    expect(updated).toMatchObject({ id: original.id, sessionId: original.sessionId, content: after, reviewed: false,
+      agentEdit: { original: before, tool: edit, at: at + 20 } });
+    expect(await account.query(api.claims.review.forAction, { actionId: original.id })).toEqual([]);
+    expect(await t.query(internal.notifications.delivery.claimContext, { userId: user, id: `${original.id}#0` })).toBeNull();
+    await t.mutation(internal.claims.reading.save, { ...claimScope, statements: claimFor('In-flight old extraction') });
+    const revision = updated.agentEdit?.revision;
+    await t.mutation(internal.claims.reading.save, { ...claimScope, revision, statements: claimFor(after) });
+    await send(edit, 'edited-in-other-session', 'same-text', 30, { ...input, body: after }, editedOutput);
+    expect(await account.query(api.claims.review.forAction, { actionId: original.id })).toMatchObject([{ quote: after }]);
+    const stored = await t.run((ctx) => ctx.db.query('statements').collect());
+    expect(stored).toHaveLength(2);
+    expect(stored.find(({ quote }) => quote === before)?.archivedAt).toEqual(expect.any(Number));
+  });
+
+  it('keeps the exact Slack message together when the original arrives late and separates other channels and failed edits', async () => {
+    const { t, account, machineId } = await setup();
+    const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/late-post' });
+    const route = await confirmRoute(t, 'test-hash', folderId);
+    const at = Date.now();
+    const send = (id: string, time: number, tool: string, content: string, refs: Action['refs'], result: Action['result'] = 'ok') =>
+      t.mutation(internal.capture.ingest.ingest, { ...route, capture: { kind: 'tool', id, sessionId: id, at: at + time, tool, content, refs, result } });
+    const refs = { channel: slackRefs.channel, messageId: slackRefs.ts };
+    await send('edit', 20, 'mcp__slack__chat_update', 'A new version of the message.', refs);
+    const [firstCard] = await t.run((ctx) => ctx.db.query('actions').collect());
+    await send('post', 0, 'mcp__slack__chat_postMessage', 'The message as first sent.', refs);
+    await send('other-channel', 25, 'mcp__slack__chat_update', 'The update in another channel.', { ...refs, channel: 'C0FIXTURE43' });
+    await send('failed', 30, 'mcp__slack__chat_update', 'This update was not accepted.', refs, 'error');
+    const cards = await t.run((ctx) => ctx.db.query('actions').collect());
+    expect(cards).toHaveLength(3);
+    expect(cards.find(({ id }) => id === firstCard.id)).toMatchObject({ type: 'message', content: 'A new version of the message.',
+      agentEdit: { original: 'The message as first sent.' } });
+  });
+
   it('fills in a previously captured Slack channel after permission is granted and keeps existing mention names', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     const { t, user, other, account } = await setup();
@@ -618,6 +686,106 @@ describe('Convex collector and workspace capture', () => {
     expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))?.settings.slackChannel).toBeUndefined();
   });
 
+  it('edits exact GitHub discussion and review comments while preserving captured text', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, account } = await setup();
+    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture comments' });
+    const encryptedToken = await encrypt('fixture-edit-token');
+    const targets = [
+      { id: 'discussion', path: '/repos/acme/web/issues/comments/41', url: 'https://github.com/acme/web/pull/12#issuecomment-41' },
+      { id: 'review', path: '/repos/acme/web/pulls/comments/77', url: 'https://github.com/acme/web/pull/12#discussion_r77' },
+    ];
+    await t.run(async (ctx) => {
+      await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'github', encryptedToken });
+      for (const { id, url } of targets) await ctx.db.insert('actions', {
+        userId: user, workspaceId, id, sessionId: 'fixture', at: Date.now(), app: 'github', type: 'comment',
+        title: 'Commented on a pull request', tool: 'fixture', result: 'ok', destination: 'PR #12',
+        refs: { url }, content: 'Captured **original**.', claimState: 'false',
+      });
+    });
+    let external = 'Latest **comment**.';
+    let denied = false;
+    const patches: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      const target = targets.find(({ path }) => path === url.pathname);
+      if (url.hostname !== 'api.github.com' || !target) throw new Error('Unexpected GitHub request');
+      if (init?.method === 'PATCH') {
+        patches.push(target.path);
+        if (denied) return new Response(null, { status: 403 });
+        external = JSON.parse(String(init.body)).body;
+      }
+      return Response.json({ body: external, html_url: target.url });
+    }));
+
+    for (const { id } of targets) {
+      const scope = { workspaceId, id };
+      const draft = await account.action(api.inbox.commentEdits.prepare, scope);
+      expect(draft.body).toBe(external);
+      const body = `Updated ${id} with \`code\`.`;
+      await expect(account.action(api.inbox.commentEdits.save, { ...scope, version: draft.version, body }))
+        .resolves.toEqual({ body, at: expect.any(Number) });
+      await expect(account.query(api.inbox.items.item, scope)).resolves.toMatchObject({
+        item: { content: 'Captured **original**.', claimState: 'false', commentEdit: { body } },
+      });
+    }
+    expect(patches).toEqual(targets.map(({ path }) => path));
+
+    const scope = { workspaceId, id: 'discussion' };
+    const outdated = await account.action(api.inbox.commentEdits.prepare, scope);
+    external = 'Changed by the author on GitHub.';
+    await expect(account.action(api.inbox.commentEdits.save, { ...scope, version: outdated.version, body: 'Stale draft' }))
+      .rejects.toThrow('changed since you opened it');
+    expect(patches).toHaveLength(2);
+    denied = true;
+    const draft = await account.action(api.inbox.commentEdits.prepare, scope);
+    await expect(account.action(api.inbox.commentEdits.save, { ...scope, version: draft.version, body: 'New draft' }))
+      .rejects.toThrow('permissions');
+    await expect(account.query(api.inbox.items.item, scope)).resolves.toMatchObject({
+      item: { commentEdit: { body: 'Updated discussion with `code`.' } },
+    });
+    expect((await t.run((ctx) => ctx.db.query('actions').collect())).every(({ commentEditLease }) => !commentEditLease)).toBe(true);
+  });
+
+  it('edits a Linear issue comment by its verified ID and rejects a code review comment', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, other, account } = await setup();
+    const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture Linear comments' });
+    const encryptedToken = await encrypt('lin_api_fixture');
+    const url = 'https://linear.app/example/issue/WEB-42/task#comment-e12ab345';
+    const id = '0f5c1b2a-1111-4222-8333-444455556666';
+    const writes: unknown[] = [];
+    const fetch = vi.fn(async (input: string, init?: RequestInit) => {
+      expect(input).toBe('https://api.linear.app/graphql');
+      const { query, variables } = JSON.parse(String(init?.body));
+      const issue = { id: 'fixture-issue-id', identifier: 'WEB-42' };
+      if (query.includes('commentUpdate')) {
+        writes.push(variables);
+        return Response.json({ data: { commentUpdate: { success: true, comment: { id, url, issue, body: variables.body } } } });
+      }
+      expect(variables).toEqual({ hash: 'e12ab345' });
+      return Response.json({ data: { comment: { id, url, issue, body: 'Latest Linear text' } } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'linear', encryptedToken });
+      const input = { userId: user, workspaceId, app: 'linear' as const, type: 'create_comment', result: 'ok' as const, content: 'Captured Linear text',
+        title: 'Commented on WEB-42', destination: 'WEB-42', tool: 'fixture', sessionId: 'fixture', at: Date.now() };
+      await ctx.db.insert('actions', { ...input, id: 'issue-comment', refs: { url } });
+      await ctx.db.insert('actions', { ...input, id: 'review-comment', refs: { url, review: 'https://linear.app/example/review/task-123456abcdef' } });
+    });
+    const scope = { id: 'issue-comment', workspaceId };
+    await expect(t.withIdentity({ subject: other }).action(api.inbox.commentEdits.prepare, scope)).rejects.toThrow();
+    await expect(account.action(api.inbox.commentEdits.prepare, { workspaceId, id: 'review-comment' })).rejects.toThrow('exact ID');
+    expect(fetch).not.toHaveBeenCalled();
+    const draft = await account.action(api.inbox.commentEdits.prepare, scope);
+    await account.action(api.inbox.commentEdits.save, { ...scope, body: 'Updated Linear comment', version: draft.version });
+    expect(writes).toEqual([{ id, body: 'Updated Linear comment' }]);
+    await expect(account.query(api.inbox.items.item, scope)).resolves.toMatchObject({
+      item: { content: 'Captured Linear text', commentEdit: { body: 'Updated Linear comment' } },
+    });
+  });
+
   it('links Slack activity titles to their source and falls back to the Reno action', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     vi.stubEnv('SITE_URL', 'https://reno.example.com');
@@ -627,11 +795,17 @@ describe('Convex collector and workspace capture', () => {
     const encryptedToken = await encrypt('fixture-slack-token');
     const linearToken = await encrypt('lin_api_fixture');
     const channel = 'C0RELEASE42';
+    const readableChannel = 'C0READABLE42';
     const thread = '1790000000.000001';
     const timestamp = '1790000000.000002';
     const writes: { text: string; blocks: unknown[] }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input);
+      if (url.pathname === '/api/conversations.info') {
+        return Response.json(url.searchParams.get('channel') === readableChannel
+          ? { ok: true, channel: { id: readableChannel, name: 'release-notes' } }
+          : { ok: false, error: 'no_permission' });
+      }
       if (url.pathname === '/api/chat.getPermalink') {
         expect(url.searchParams.get('channel')).toBe(channel);
         const ts = url.searchParams.get('message_ts');
@@ -656,7 +830,17 @@ describe('Convex collector and workspace capture', () => {
         ...defaultSettings, activityNotifications: 'all', slackChannel: { id: destination.id, name: 'fixture-alerts', private: true },
       } });
     });
-    const cases: { action: Pick<Action, 'app' | 'type' | 'refs' | 'title'>; url?: string }[] = [
+    const cases: { action: Pick<Action, 'app' | 'type' | 'refs' | 'title'>; url?: string; label?: string; source?: string }[] = [
+      {
+        action: { app: 'linear', type: 'submit_diff_review', title: 'Submitted a Linear code review', refs: {
+          review: 'https://linear.app/example/review/task-123456abcdef',
+        } },
+        url: 'https://linear.app/example/review/task-123456abcdef',
+      },
+      {
+        action: { app: 'slack', type: 'message', title: 'Sent a Slack message', refs: { channel: readableChannel } },
+        label: 'Sent a Slack message · #release-notes', source: readableChannel,
+      },
       {
         action: { app: 'github', type: 'pr_open', title: 'Opened PR #42', refs: { repo: 'example/target', pr: 42 } },
         url: 'https://github.com/example/target/pull/42',
@@ -697,22 +881,23 @@ describe('Convex collector and workspace capture', () => {
         action: { app: 'slack', type: 'message', title: 'Sent a Slack message <!here>', refs: {
           channel, messageId: thread, url: `https://slack.com.example.com/archives/${channel}/p1790000000000001`,
         } },
+        source: channel,
       },
     ];
-    for (const [index, { action, url }] of cases.entries()) {
+    for (const [index, { action, url, label = action.title, source = '' }] of cases.entries()) {
       const id = `action-${index}`;
       await t.run((ctx) => ctx.db.insert('actions', {
-        userId: user, workspaceId, id, sessionId: 'fixture-session', at: Date.now(), result: 'ok', destination: '', tool: 'fixture', ...action,
+        userId: user, workspaceId, id, sessionId: 'fixture-session', at: Date.now(), result: 'ok', destination: source, tool: 'fixture', ...action,
       }));
       await t.action(internal.notifications.delivery.deliverNotification, {
         notification: { kind: 'activity', id, userId: user, workspaceId, destination },
       });
       const reno = `https://reno.example.com/actions/${id}?workspace=${workspaceId}`;
       expect(writes.at(-1)).toMatchObject({
-        text: `Fixture alerts · ${action.title}`,
+        text: `Fixture alerts · ${label}`,
         blocks: [
           { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [
-            { type: 'text', text: 'Fixture alerts · ' }, { type: 'link', text: action.title, url: url ?? reno },
+            { type: 'text', text: 'Fixture alerts · ' }, { type: 'link', text: label, url: url ?? reno },
           ] }] },
           { type: 'actions', elements: [{ type: 'button', url: reno }] },
         ],

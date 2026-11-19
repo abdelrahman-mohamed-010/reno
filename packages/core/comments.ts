@@ -1,9 +1,13 @@
-import type { ActionData } from './index';
+import type { Action, ActionData } from './index';
 import type { Refs } from './capture-schema';
 
 export type CommentSource = { body: string; url?: string; author?: string; destination?: string };
 
+export const linearReviewSubmission = (item: { app: string; type: string }) =>
+  item.app === 'linear' && item.type === 'submit_diff_review';
+
 export function commentOperation({ app, type }: Pick<ActionData, 'app' | 'type'>) {
+  if (linearReviewSubmission({ app, type })) return 'post';
   if (app !== 'github' && app !== 'linear' || !/(?:^|_)comments?(?:_|$)/.test(type)) return;
   if (/^(?:add|remove)_reaction_/.test(type)) return;
   if (/(?:^|_)(?:delete|remove)(?:_|$)/.test(type)) return 'delete';
@@ -66,8 +70,34 @@ export function linearReviewLocation(value?: string) {
 export const linearReviewComment = (item: { app: string; type: string; refs: { review?: string } }) =>
   item.app === 'linear' && (Boolean(item.refs.review) || /diff/i.test(item.type));
 
+export function linearReviewTitle(item: { app: string; type: string }, pr?: number) {
+  if (linearReviewSubmission(item)) return pr ? `Submitted a review on PR #${pr} in Linear` : 'Submitted a Linear code review';
+  return pr ? `Commented on PR #${pr} in Linear` : 'Commented on a Linear review';
+}
+
 export function commentLocation({ app, refs }: { app: ActionData['app']; refs: Refs }) {
   const location = app === 'github' ? githubCommentLocation(refs.url) : app === 'linear' ? linearCommentLocation(refs.url) : undefined;
   const id = location?.id ?? (app === 'linear' ? linearCommentId(refs.commentId) : undefined);
   return { url: location?.url, parentUrl: location?.parentUrl, direct: Boolean(location?.id), id };
+}
+
+/** An exact provider reference, never a parent issue or pull request by itself. */
+export function commentTarget({ app, refs }: { app: ActionData['app']; refs: Refs }) {
+  if (app === 'github') {
+    const location = githubCommentLocation(refs.url);
+    if (location?.id) return { app, ...location, id: location.id } as const;
+  }
+  if (app === 'linear') {
+    const location = linearCommentLocation(refs.url);
+    const id = linearCommentId(refs.commentId) ?? linearCommentId(location?.id);
+    const hash = location?.id;
+    if (id || hash) return { app, id, hash, issue: location?.issue ?? refs.issue?.toUpperCase() } as const;
+  }
+}
+
+export function editableComment(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'undone'>) {
+  const operation = commentOperation(item);
+  if (item.result === 'ok' && !item.undone && (operation === 'post' || operation === 'edit') && !linearReviewComment(item)) {
+    return commentTarget(item);
+  }
 }
