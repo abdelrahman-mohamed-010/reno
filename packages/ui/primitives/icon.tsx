@@ -1,7 +1,7 @@
 import {
   ArrowLeft, ArrowUpRight, Bold, BookOpen, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Code2,
   ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
-  Ellipsis, FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Italic, Laptop, Layers, LayoutGrid, Link2, List, ListFilter, ListOrdered, LogOut, Menu, MessageSquare, Moon, Pencil, Plug, Plus, UserRound, Bell,
+  Ellipsis, Eye, FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Italic, Laptop, Layers, LayoutGrid, Link2, List, ListFilter, ListOrdered, LogOut, Menu, MessageSquare, Moon, Pencil, Plug, Plus, Strikethrough, UserRound, Bell,
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal, TriangleAlert, X,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
@@ -22,7 +22,7 @@ export const icons = {
   quote: Quote, refresh: RefreshCw, search: Search, settings: Settings, shield: ShieldCheck,
   filters: SlidersHorizontal, sun: Sun, terminal: Terminal, x: X,
   more: EllipsisVertical, moreHorizontal: Ellipsis, maximize: Maximize2, minimize: Minimize2,
-  edit: Pencil, bold: Bold, italic: Italic, code: Code2, bulletList: List, orderedList: ListOrdered,
+  edit: Pencil, bold: Bold, italic: Italic, code: Code2, bulletList: List, orderedList: ListOrdered, strike: Strikethrough, preview: Eye,
 };
 export type IconName = keyof typeof icons;
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
