@@ -8,10 +8,7 @@
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-inbox-dark.png">
-  <img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. A Slack message claims PR #310 merged. GitHub shows it is still open, and Reno offers a correction.">
-</picture>
+<img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. Claude Code reports in Slack that a checkout timeout is fixed. Sentry records seven new events after the fix, and Reno flags the claim and suggests a reply in Slack.">
 
 ---
 
