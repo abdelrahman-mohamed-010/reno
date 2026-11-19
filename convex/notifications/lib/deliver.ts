@@ -10,6 +10,7 @@ import {
 } from '../../../packages/core/index';
 import { decrypt } from '../../model/crypto';
 import { slackChannel, type NotificationChannel } from './channels';
+import { notificationSource } from './links';
 import { workspaceId } from '../../validators';
 
 const minute = 60_000;
@@ -45,21 +46,29 @@ function summaryText(actions: Action[]) {
   const counts = new Map<string, number>();
   for (const item of actions) if (item.result === 'ok') counts.set(item.app, (counts.get(item.app) ?? 0) + 1);
   const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
+  if (!total) return;
   const appCounts = [...counts].map(([name, count]) => `${name}: ${count}`).join(', ');
-  return total ? `${total} actions reached shared tools (${appCounts}).` : 'No actions reached shared tools in this session.';
+  return `${total} action${total === 1 ? '' : 's'} reached shared tools (${appCounts}).`;
 }
 
-function claimText(name: string, claim: Doc<'statements'>, item: Doc<'actions'>) {
+function actionSubject(item: Action) {
+  const title = displayTitle(item);
+  const place = item.slackNames?.channel ?? item.destination;
+  return place && !title.includes(place) ? `${title} · ${place}` : title;
+}
+
+function claimText(name: string, claim: Doc<'statements'>, item: Action) {
   const heading = claim.state === 'broke_later' ? 'A claim stopped holding' : 'A claim isn’t true';
-  const where = `In ${item.destination ? `${displayTitle(item)} · ${item.destination}` : displayTitle(item)}`;
   const failed = claim.checks.filter((check) => check.state === 'fails').map((check) => `• ${check.note ?? checkLabel(check as ClaimCheck)}`);
   const unchecked = claim.checks.filter((check) => check.state === 'unavailable').length;
   const fix = correction(claim.checks as ClaimCheck[]);
   return [
-    `${name} · ${heading}`, where, `“${claim.quote}”`, ...failed,
-    ...(unchecked ? [`${unchecked} other part${unchecked === 1 ? '' : 's'} couldn’t be checked.`] : []),
-    ...(fix ? [`Suggested correction: ${fix}`] : []),
-  ].join('\n');
+    `${name} · ${heading}\nIn `, { text: actionSubject(item), item },
+    ['', `“${claim.quote}”`, ...failed,
+      ...(unchecked ? [`${unchecked} other part${unchecked === 1 ? '' : 's'} couldn’t be checked.`] : []),
+      ...(fix ? [`Suggested correction: ${fix}`] : []),
+    ].join('\n'),
+  ];
 }
 
 /** What to send for a notification and where, or undefined when it no longer applies (settings changed, item reviewed). */
@@ -72,7 +81,7 @@ async function notificationContent(ctx: ActionCtx, job: Notification) {
     if (!target || target.id !== job.destination.id || target.kind !== job.destination.kind) return undefined;
     // Repeats of the same statement in a session share one alert per state.
     return {
-      settings: context.settings, target, text: claimText(context.name, context.claim, context.item),
+      settings: context.settings, target, parts: claimText(context.name, context.claim, context.item),
       path: `/actions/${encodeURIComponent(context.item.id)}`, key: `claim:${context.claim.shareKey}:${context.claim.state}`,
       // Reply under the item's earlier notification only when it went to the same destination.
       thread: context.thread?.target === target.id ? { channel: context.thread.channel, ts: context.thread.ts } : undefined,
@@ -83,7 +92,9 @@ async function notificationContent(ctx: ActionCtx, job: Notification) {
     const { session, actions, settings } = await ctx.runQuery(internal.capture.ingest.context, { userId, workspaceId, sessionId: job.sessionId });
     const target = slackDestination(settings);
     if (!session?.endedAt || !settings.summaries || !target) return undefined;
-    return { settings, target, text: summaryText(actions), path: `/sessions/${encodeURIComponent(job.sessionId)}`, key: `summary:${job.sessionId}` };
+    const text = summaryText(actions);
+    if (!text) return undefined;
+    return { settings, target, parts: [text], path: `/sessions/${encodeURIComponent(job.sessionId)}`, key: `summary:${job.sessionId}` };
   }
   const context = await ctx.runQuery(internal.notifications.delivery.activityContext, { userId, workspaceId, id: job.id });
   if (!context) return undefined;
@@ -92,9 +103,8 @@ async function notificationContent(ctx: ActionCtx, job: Notification) {
   if (!target || target.id !== job.destination.id || target.kind !== job.destination.kind) return undefined;
   if (job.kind === 'sentry' && (!item.sentryOutcome?.events || item.reviewed)) return undefined;
   const reason = attentionReason(item);
-  const subject = item.destination && !item.title.includes(item.destination) ? `${item.title} · ${item.destination}` : item.title;
-  const text = reason ? `${name} · Needs attention\n${subject}\n${reason}` : `${name} · ${subject}`;
-  return { settings, target, text, path: `/actions/${encodeURIComponent(item.id)}`, key: `${job.kind}:${item.id}` };
+  const parts = [reason ? `${name} · Needs attention\n` : `${name} · `, { text: actionSubject(item), item }, ...(reason ? [`\n${reason}`] : [])];
+  return { settings, target, parts, path: `/actions/${encodeURIComponent(item.id)}`, key: `${job.kind}:${item.id}` };
 }
 
 /**
@@ -104,7 +114,7 @@ async function notificationContent(ctx: ActionCtx, job: Notification) {
 export async function deliver(ctx: ActionCtx, job: Notification, attempt = 0): Promise<void> {
   const content = await notificationContent(ctx, job);
   if (!content) return;
-  const { settings, target, key, text, path } = content;
+  const { settings, target, key, parts, path } = content;
   const thread = 'thread' in content ? content.thread : undefined;
   const urgent = 'urgent' in content && content.urgent;
   const { userId, workspaceId } = job;
@@ -117,7 +127,12 @@ export async function deliver(ctx: ActionCtx, job: Notification, attempt = 0): P
   const reservation = await ctx.runMutation(internal.notifications.delivery.reserveNotification, { userId, key });
   if (!reservation) return;
   try {
-    const sent = await channel.send(await decrypt(connection.encryptedToken), target, { text: redact(text).slice(0, 2800), url: renoLink(path, workspaceId), thread });
+    const token = await decrypt(connection.encryptedToken);
+    const url = renoLink(path, workspaceId);
+    const message = await Promise.all(parts.map(async (part) => typeof part === 'string'
+      ? { text: redact(part) }
+      : { text: redact(part.text), url: await notificationSource(ctx, { userId, workspaceId }, part.item, token) ?? url }));
+    const sent = await channel.send(token, target, { parts: message, url, thread });
     await ctx.runMutation(internal.notifications.delivery.saveDelivery, { reservation, target: target.id, channel: sent.channel, ts: sent.ts });
   } catch (error) {
     const wait = channel.retryAfter(error);

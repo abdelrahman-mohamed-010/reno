@@ -1,6 +1,6 @@
 // Slack's Web API. Reads send their fields in the query string; writes as a form or JSON body.
 import { z } from 'zod';
-import { slackUserId, type SlackChannel, type SlackDestination, type SlackMember } from '../../../packages/core/index';
+import { redact, slackUserId, type SlackChannel, type SlackDestination, type SlackMember } from '../../../packages/core/index';
 import { ProviderReadError, readJson, readRetry, send, type RetryPolicy } from './http';
 
 const api = (method: string) => `https://slack.com/api/${method}`;
@@ -113,6 +113,37 @@ export async function readSlackDestination(token: string, id?: string): Promise<
   }
 }
 
+const conversationId = /^[CDG][A-Z0-9]{5,29}$/;
+const messageTimestamp = /^\d{1,16}\.\d{1,6}$/;
+const permalinkResponse = z.object({ ok: z.literal(true), permalink: z.string() });
+
+export function slackMessageUrl(value?: string, channel?: string, timestamp?: string, threadTimestamp?: string) {
+  if (!value || value.length > 1000) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^(?:[a-z0-9-]+\.)?slack\.com$/.test(url.hostname)) return;
+    const message = /^\/archives\/([CDG][A-Z0-9]{5,29})\/p(\d{2,22})\/?$/.exec(url.pathname);
+    if (!message || channel && conversationId.test(channel) && channel !== message[1] ||
+        timestamp && messageTimestamp.test(timestamp) && timestamp.replace('.', '') !== message[2]) return;
+    const thread = url.searchParams.get('thread_ts') ?? threadTimestamp;
+    url.search = '';
+    url.hash = '';
+    if (thread && messageTimestamp.test(thread)) {
+      url.searchParams.set('thread_ts', thread);
+      url.searchParams.set('cid', message[1]);
+    }
+    if (redact(url.href) === url.href) return url.href;
+  } catch { /* The capture may not contain a Slack permalink. */ }
+}
+
+/** A best-effort lookup. The alert still goes out if Slack cannot see the original message. */
+export async function readSlackMessageUrl(token: string, channel?: string, timestamp?: string) {
+  if (!channel || !timestamp || !conversationId.test(channel) || !messageTimestamp.test(timestamp)) return;
+  const data = await readJson(slackGet('chat.getPermalink', token, { channel, message_ts: timestamp })).catch(() => null);
+  const parsed = permalinkResponse.safeParse(data);
+  if (parsed.success) return slackMessageUrl(parsed.data.permalink, channel, timestamp);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sending notifications
 
@@ -139,9 +170,20 @@ async function slackNotificationChannel(token: string, destination: SlackDestina
 }
 
 /** Sends a notification and returns where it landed, so later updates can reply in its thread. */
-export async function sendSlack(token: string, destination: SlackDestination, text: string, url?: string, thread?: { channel: string; ts: string }) {
+export async function sendSlack(token: string, destination: SlackDestination, parts: readonly { text: string; url?: string }[],
+  url?: string, thread?: { channel: string; ts: string }) {
   const channel = thread?.channel ?? await slackNotificationChannel(token, destination);
-  const blocks: unknown[] = [{ type: 'section', text: { type: 'plain_text', text: text.slice(0, 2800) } }];
+  const elements = [];
+  let text = '';
+  for (const part of parts) {
+    const segment = part.text.slice(0, Math.max(0, 2800 - text.length));
+    if (!segment) continue;
+    text += segment;
+    elements.push(part.url ? { type: 'link', url: part.url, text: segment } : { type: 'text', text: segment });
+  }
+  const blocks: unknown[] = [elements.some((part) => part.type === 'link')
+    ? { type: 'rich_text', elements: [{ type: 'rich_text_section', elements }] }
+    : { type: 'section', text: { type: 'plain_text', text } }];
   if (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open in Reno' }, url }] });
   // A timed-out write may still have reached Slack, so don't retry the send.
   const response = await slackJson('chat.postMessage', token,
