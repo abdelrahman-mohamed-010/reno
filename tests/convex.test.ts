@@ -6,6 +6,7 @@ import workpool from '@convex-dev/workpool/test';
 import { registerWorkflow } from './support/workflow-test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
+import type { Id } from '../convex/_generated/dataModel';
 import { encrypt } from '../convex/model/crypto';
 import { defaultSettings, needsAttention, type Action } from '../packages/core/index';
 import { normalize } from '../packages/cli/hooks';
@@ -37,6 +38,14 @@ async function confirmRoute(t: ReturnType<typeof instance>, tokenHash: string, f
   if (!routes) throw new Error('Expected a linked device');
   return { tokenHash, folderLinkId, folderRevision: routes.revision };
 }
+/**
+ * A capture time after the folders were linked. convex-test stamps a mutation with the later of the clock and its last
+ * commit, so when mutations run faster than the clock ticks, a link can be stamped a millisecond after Date.now().
+ */
+async function afterLink(t: ReturnType<typeof instance>, ...ids: Id<'folderLinks'>[]) {
+  const links = await t.run((ctx) => Promise.all(ids.map((id) => ctx.db.get('folderLinks', id))));
+  return Math.max(Date.now(), ...links.map((link) => link!.createdAt + 1));
+}
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -57,7 +66,7 @@ describe('Convex collector and workspace capture', () => {
     const { t, user, account, machineId } = await setup();
     const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/edits' });
     const route = await confirmRoute(t, 'test-hash', folderId);
-    const at = Date.now();
+    const at = await afterLink(t, folderId);
     const before = 'The original claim to check.';
     const after = 'A different claim to verify.';
     const send = (tool: string, session: string, id: string, delta: number, args: unknown, response: unknown) => {
@@ -97,7 +106,7 @@ describe('Convex collector and workspace capture', () => {
     const { t, account, machineId } = await setup();
     const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/late-post' });
     const route = await confirmRoute(t, 'test-hash', folderId);
-    const at = Date.now();
+    const at = await afterLink(t, folderId);
     const send = (id: string, time: number, tool: string, content: string, refs: Action['refs'], result: Action['result'] = 'ok') =>
       t.mutation(internal.capture.ingest.ingest, { ...route, capture: { kind: 'tool', id, sessionId: id, at: at + time, tool, content, refs, result } });
     const refs = { channel: slackRefs.channel, messageId: slackRefs.ts };
@@ -370,7 +379,7 @@ describe('Convex collector and workspace capture', () => {
     const second = await account.mutation(api.capture.folders.link, { machineId: secondMachine, path: '/fixture/projects' });
     const routes = [await confirmRoute(t, 'test-hash', first), await confirmRoute(t, 'second-hash', second)];
     const capture = {
-      id: 'shared-tool', sessionId: 'shared-session', kind: 'tool' as const, at: Date.now(),
+      id: 'shared-tool', sessionId: 'shared-session', kind: 'tool' as const, at: await afterLink(t, first, second),
       tool: 'PowerShell', command: 'git push', result: 'ok' as const, refs: { repo: 'example/reno' },
     };
     for (const route of [...routes, routes[0]]) {
@@ -400,7 +409,7 @@ describe('Convex collector and workspace capture', () => {
     const folderLinkId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/projects' });
     const route = await confirmRoute(t, 'test-hash', folderLinkId);
     const capture = {
-      id: 'write', sessionId: 'session', kind: 'tool' as const, at: Date.now(),
+      id: 'write', sessionId: 'session', kind: 'tool' as const, at: await afterLink(t, folderLinkId),
       tool: 'Bash', command: 'git push', result: 'ok' as const, refs: { repo: 'example/demo' },
     };
     expect(await t.mutation(internal.capture.ingest.ingest, { ...route, capture, tokenHash: 'unknown' })).toBe('unauthorized');
@@ -540,7 +549,7 @@ describe('Convex collector and workspace capture', () => {
     const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture destination' });
     const id = await account.mutation(api.capture.folders.link, { machineId, path: 'C:/Fixture/Shared folder' });
     const before = await confirmRoute(t, 'test-hash', id);
-    const draft = { id: 'captured-before-move', sessionId: 'fixture-session', kind: 'start' as const, at: Date.now(), refs: {} };
+    const draft = { id: 'captured-before-move', sessionId: 'fixture-session', kind: 'start' as const, at: await afterLink(t, id), refs: {} };
     await expect(t.mutation(internal.capture.ingest.ingest, { ...before, capture: draft })).resolves.toBe('accepted');
     await expect(account.mutation(api.capture.folders.link, { machineId, workspaceId, path: '"c:\\fixture\\shared folder"' })).rejects.toMatchObject({
       data: { code: 'folder_in_another_workspace', folderId: id, workspaceId: 'personal', workspaceName: 'Personal' },
@@ -863,7 +872,7 @@ describe('Convex collector and workspace capture', () => {
     const { t, account, machineId } = await setup();
     const folderLinkId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/legacy-collector' });
     const route = await confirmRoute(t, 'test-hash', folderLinkId);
-    const response = { id: 'old-stop', kind: 'stop' as const, sessionId: 'old-session', at: Date.now(), refs: {}, content: 'Released to production.' };
+    const response = { id: 'old-stop', kind: 'stop' as const, sessionId: 'old-session', at: await afterLink(t, folderLinkId), refs: {}, content: 'Released to production.' };
     await expect(t.mutation(internal.capture.ingest.ingest, { ...route, capture: response })).resolves.toBe('accepted');
     expect(await t.run((ctx) => ctx.db.query('events').collect())).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
