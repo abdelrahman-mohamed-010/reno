@@ -19,6 +19,7 @@ import planetscaleLogo from '../branding/planetscale.svg';
 import postgresLogo from '../branding/postgres.svg';
 import prismaLogo from '../branding/prisma.svg';
 import redisLogo from '../branding/redis.svg';
+import resendLogo from '../branding/resend.svg';
 import supabaseLogo from '../branding/supabase.svg';
 
 export const icons = {
@@ -55,9 +56,11 @@ const providerLogos: Record<string, string | undefined> = {
   claude: claudeLogo, cursor: cursorLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
   postgres: postgresLogo, supabase: supabaseLogo, neon: neonLogo, mysql: mysqlLogo, planetscale: planetscaleLogo, mongodb: mongodbLogo,
   redis: redisLogo, prisma: prismaLogo,
+  // The Email integration sends through Resend.
+  email: resendLogo, resend: resendLogo,
 };
 // Single-color marks that would disappear on a dark background.
-const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'planetscale', 'prisma']);
+const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'planetscale', 'prisma', 'email', 'resend']);
 
 export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   const src = providerLogos[name];

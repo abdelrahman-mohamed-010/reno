@@ -8,6 +8,7 @@ import {
   claimStateLabels, correction, databaseLabel, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
   type Action, type ClaimCheck, type MessageValues, type Provider, type Settings,
 } from '../../../../packages/core/index';
+import type { EmailSender } from '../../../integrations/providers/resend';
 import { decrypt } from '../../../model/crypto';
 import { emailChannel, slackChannel } from '../../../notifications/lib/channels';
 import { renderMessage, withHeadline, withLines, type RenderedMessage } from '../../../notifications/lib/deliver';
@@ -15,8 +16,12 @@ import { claimMessage, digestMessage, itemMessage, sessionMessage, type Message 
 import { done, failed, later, skipped, type StepReply } from '../runner';
 import type { ContextOf, RunContext } from './context';
 
+export const emailMissing = 'Connect Email in Settings → Integrations to send emails.';
+
 export type DeliveryData = {
   settings: Settings; name: string; email?: string; emailEnabled: boolean;
+  /** The workspace's Email connection. Without one, email goes from the server's sender. */
+  emailSender: (Pick<Doc<'integrations'>, '_id' | 'encryptedToken' | 'error'> & { sender: string }) | null;
   slack: Pick<Doc<'integrations'>, '_id' | 'encryptedToken' | 'team' | 'error'> | null;
   /** The session's actions, or the digest period's. */
   actions: Action[]; partial: boolean;
@@ -97,18 +102,29 @@ export async function runDeliveryStep(ctx: ActionCtx, context: ContextOf<'act.sl
   const key = `wf:${run.workflowId}:${node.id}:${eventTopic(run.event)}`;
 
   if (node.type === 'act.email') {
-    if (!data.emailEnabled) return failed('Email isn’t set up on this Reno server.');
+    if (!data.emailEnabled) return failed(emailMissing);
     if (!data.email) return failed('Your Reno account has no email address to send to.');
+    const own = data.emailSender;
+    let sender: EmailSender | undefined;
+    if (own) {
+      try { sender = { key: await decrypt(own.encryptedToken), from: own.sender }; }
+      catch { return failed('Reno couldn’t read the Resend API key. Connect Email again.'); }
+    }
     const reservation = await ctx.runMutation(internal.notifications.delivery.reserveNotification, { userId: scope.userId, key });
     if (!reservation) return done('Already sent for this event.');
     try {
-      await emailChannel.send(data.email, finish(await renderMessage(ctx, scope, message)));
+      await emailChannel.send(data.email, finish(await renderMessage(ctx, scope, message)), sender);
     } catch (error) {
       const wait = emailChannel.retryAfter(error);
-      if (wait === undefined) return failed(emailChannel.failure);
+      if (wait === undefined) {
+        const failure = emailChannel.failure(error, Boolean(own));
+        if (own) await ctx.runMutation(internal.integrations.connections.setStatus, { id: own._id, encryptedToken: own.encryptedToken, error: failure });
+        return failed(failure);
+      }
       await ctx.runMutation(internal.notifications.delivery.releaseNotification, { reservation });
       return later(wait, 'The email service asked Reno to slow down. Trying again shortly.');
     }
+    if (own?.error) await ctx.runMutation(internal.integrations.connections.setStatus, { id: own._id, encryptedToken: own.encryptedToken });
     return done('Emailed you.');
   }
 

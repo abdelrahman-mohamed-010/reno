@@ -14,8 +14,8 @@ export { commentOperation, commentLocation, editableComment, linearReviewComment
 export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
-import { providers, type Provider } from './providers';
-export { providers, providerNames, type Provider } from './providers';
+import { providers, type IntegrationProvider, type Provider } from './providers';
+export { integrationNames, integrationProviders, providers, providerNames, type IntegrationProvider, type Provider } from './providers';
 export * from './workflows/index';
 export * from './database';
 import { databaseNames, databaseType, mcpDatabase } from './database';
@@ -47,10 +47,12 @@ export type Machine = { id: string; label: string; createdAt: number; lastSeenAt
 export type WorkspaceOption = { id: string; name: string; logo?: string };
 export type LinkedFolder = { id: string; machineId: string; path: string; status: FolderStatus; checkedAt?: number };
 export type Integration = {
-  provider: Provider; connected: boolean; lastSyncAt?: number; error?: string; sentry?: SentryConnection; warning?: string;
+  provider: IntegrationProvider; connected: boolean; lastSyncAt?: number; error?: string; sentry?: SentryConnection; warning?: string;
   githubApp?: { installations: { account: string; type: string; selection: 'all' | 'selected' }[] };
   /** Slack: the connected Slack workspace, so a workflow's Slack destination can be matched to it. */
   team?: string;
+  /** Email: the address workflow emails come from. */
+  sender?: string;
 };
 export type SlackMember = { id: string; name: string; handle?: string };
 export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember; team?: string };

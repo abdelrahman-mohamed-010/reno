@@ -5,7 +5,7 @@ import { query, mutation, internalMutation, internalQuery, type MutationCtx } fr
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { removeWorkspaceBatch } from '../model/account';
-import { defaultSettings, needsAttention, providers, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
+import { defaultSettings, integrationProviders, needsAttention, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction } from '../model/actions';
 import { sessionData } from '../model/sessions';
@@ -108,10 +108,10 @@ export const snapshot = query({
       sessions: sessions.map((session) => sessionData(session, session.machineId ? machineLabels.get(session.machineId) : undefined)),
       machines: machines.map(({ _id, label, createdAt, revokedAt, lastSeenAt, folderRouting }) => ({ id: _id, label, createdAt, revokedAt, lastSeenAt, folderRouting })),
       folders: folders.map(({ _id, machineId, path, status, checkedAt }) => ({ id: _id, machineId, path, status, checkedAt })),
-      integrations: providers.map((key) => {
+      integrations: integrationProviders.map((key) => {
         const row = connections.find((entry) => entry.provider === key);
         return { provider: key, connected: Boolean(row), lastSyncAt: row?.lastSyncAt, error: row?.error, sentry: row?.sentry, warning: row?.warning,
-          team: key === 'slack' ? row?.team : undefined,
+          team: key === 'slack' ? row?.team : undefined, sender: row?.sender,
           githubApp: row?.githubApp && { installations: row.githubApp.installations.map(({ account, type, selection }) => ({ account, type, selection })) } };
       }),
       settings: workspace?.settings ?? defaultSettings,

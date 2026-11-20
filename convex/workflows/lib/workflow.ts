@@ -1,7 +1,7 @@
 // Saved workflows: creating one, and what Reno needs to know to say whether it can be turned on.
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { Doc } from '../../_generated/dataModel';
-import { providers, triggerNode, type ReadinessContext, type WorkflowDefinition } from '../../../packages/core/index';
+import { integrationProviders, triggerNode, type ReadinessContext, type WorkflowDefinition } from '../../../packages/core/index';
 import { emailAuthConfigured } from '../../model/features';
 import type { Scope } from './subject';
 
@@ -20,9 +20,9 @@ export async function insertWorkflow(ctx: MutationCtx, { userId, workspaceId }: 
 
 /** What the workspace has connected, for readiness checks. */
 export async function readinessContext(ctx: QueryCtx, { userId, workspaceId }: Scope): Promise<ReadinessContext> {
-  const rows = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(providers.length);
+  const rows = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(integrationProviders.length);
   return {
-    connected: new Set(rows.map((row) => row.provider)), email: emailAuthConfigured(),
+    connected: new Set(rows.map((row) => row.provider)), email: emailAuthConfigured() || rows.some((row) => row.provider === 'email'),
     slackTeam: rows.find((row) => row.provider === 'slack')?.team,
   };
 }

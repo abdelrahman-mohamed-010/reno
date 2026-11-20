@@ -1,4 +1,4 @@
-import { providers, type Provider } from '@reno/core';
+import { integrationProviders, type IntegrationProvider } from '@reno/core';
 import { routes, settingsRoutes } from '@/lib/routing';
 
 type DocContent = {
@@ -8,7 +8,7 @@ type DocContent = {
   action: { label: string; path: string };
 };
 
-export type DocArticle = DocContent & { slug: string; navTitle?: string; provider?: Provider };
+export type DocArticle = DocContent & { slug: string; navTitle?: string; provider?: IntegrationProvider };
 
 const basics: DocArticle[] = [
   {
@@ -61,7 +61,7 @@ const basics: DocArticle[] = [
 
 const integrationAction = { label: 'Open Integrations', path: settingsRoutes.integrations };
 
-const integrations: Record<Provider, Omit<DocContent, 'action'>> = {
+const integrations: Record<IntegrationProvider, Omit<DocContent, 'action'>> = {
   github: {
     title: 'GitHub', summary: 'Connect repositories for pull request checks, CI evidence, and comment review.',
     sections: [
@@ -100,9 +100,18 @@ const integrations: Record<Provider, Omit<DocContent, 'action'>> = {
       { heading: 'Connect in Reno', body: 'In **Settings → Integrations → Sentry**, enter the token and organization slug. Select the data region for that Sentry organization, **United States** or **European Union**.' },
     ],
   },
+  email: {
+    title: 'Email', summary: 'Send workflow emails from your own address, through your Resend account.',
+    sections: [
+      { heading: 'When you need it', body: 'Workflow **Send an email** steps email you at your Reno account’s address. If this Reno server has a sender set up, emails come from it until you connect your own. Without either, connect Email to use email steps.' },
+      { heading: 'Verify a domain in Resend', body: 'In [Resend Domains](https://resend.com/domains), add the domain you want to send from and add the DNS records Resend shows. Wait until the domain shows as verified.' },
+      { heading: 'Create an API key', body: 'In [Resend API Keys](https://resend.com/api-keys), create a key named Reno. **Sending access** is enough, and you can limit it to the domain you verified.' },
+      { heading: 'Connect in Reno', body: 'In **Settings → Integrations → Email**, paste the key and enter the sender, such as `Reno <reno@acme.dev>`. Reno sends you a test email to check the domain, then saves the connection. Each workspace has its own sender.' },
+    ],
+  },
 };
 
 export const docGroups = [
   { title: 'Using Reno', articles: basics },
-  { title: 'Integrations', articles: providers.map((provider): DocArticle => ({ slug: provider, provider, action: integrationAction, ...integrations[provider] })) },
+  { title: 'Integrations', articles: integrationProviders.map((provider): DocArticle => ({ slug: provider, provider, action: integrationAction, ...integrations[provider] })) },
 ];

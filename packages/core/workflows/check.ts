@@ -1,6 +1,6 @@
 // What a workflow needs before it can be turned on. The editor shows these on the steps; the backend refuses to turn
 // a workflow on while any remain. Drafts can be saved with them.
-import type { Provider } from '../providers';
+import type { IntegrationProvider } from '../providers';
 import { ruleNeeds } from './conditions';
 import { approvedFirst, reachable, triggerNode } from './graph';
 import { messageProblem } from './message';
@@ -10,8 +10,8 @@ import { isTimeZone, maxWait, waitDuration } from './time';
 
 export type ReadinessContext = {
   /** Integrations connected in this workspace. */
-  connected: ReadonlySet<Provider>;
-  /** Whether this Reno server can send email. */
+  connected: ReadonlySet<IntegrationProvider>;
+  /** Whether workflows can send email: through the workspace’s Email connection or the server’s sender. */
   email: boolean;
   /** The connected Slack workspace, to catch a destination from another one. */
   slackTeam?: string;
@@ -26,7 +26,7 @@ export function requirementMissing(requirement: NodeRequirement | undefined, con
     case 'github': return context.connected.has('github') ? undefined : 'Connect GitHub to use this.';
     case 'sentry': return context.connected.has('sentry') ? undefined : 'Connect Sentry to use this.';
     case 'github_or_linear': return context.connected.has('github') || context.connected.has('linear') ? undefined : 'Connect GitHub or Linear to use this.';
-    case 'email': return context.email ? undefined : 'Email isn’t set up on this Reno server.';
+    case 'email': return context.email ? undefined : 'Connect Email to use this.';
     default: return undefined;
   }
 }

@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
 import {
-  action, capture, changeMade, claimFields, folderStatus, githubInstallation, legacyClaim, pendingChange, provider, runStatus, sentryConnection,
+  action, capture, changeMade, claimFields, folderStatus, githubInstallation, integrationProvider, legacyClaim, pendingChange, provider, runStatus, sentryConnection,
   settings, workflowDefinition, workflowEvent, workspaceId,
 } from './validators';
 
@@ -30,7 +30,9 @@ export default defineSchema({
   pairCodes: defineTable({ userId: v.string(), codeHash: v.string(), expiresAt: v.number() })
     .index('by_hash', ['codeHash']).index('by_user', ['userId']),
   integrations: defineTable({
-    userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()),
+    userId: v.string(), workspaceId, provider: integrationProvider, encryptedToken: v.string(), project: v.optional(v.string()),
+    // Email: the address workflow emails come from.
+    sender: v.optional(v.string()),
     team: v.optional(v.string()), sentry: v.optional(sentryConnection), lastSyncAt: v.optional(v.number()), error: v.optional(v.string()),
     // Set when GitHub is connected through the Reno GitHub App; encryptedToken then holds a marker, not a token.
     githubApp: v.optional(v.object({ installations: v.array(githubInstallation) })),

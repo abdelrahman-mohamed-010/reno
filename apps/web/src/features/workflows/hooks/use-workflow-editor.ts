@@ -15,11 +15,13 @@ const autosaveDelay = 800;
 export function useReadiness(): ReadinessContext {
   const { snapshot } = useWorkspace();
   const config = useQuery(api.system.config.config, {});
-  return useMemo(() => ({
-    connected: new Set(snapshot.integrations.filter(({ connected }) => connected).map(({ provider }) => provider)),
-    email: config?.email ?? false,
-    slackTeam: snapshot.integrations.find(({ provider }) => provider === 'slack')?.team,
-  }), [snapshot.integrations, config?.email]);
+  return useMemo(() => {
+    const connected = new Set(snapshot.integrations.filter(({ connected }) => connected).map(({ provider }) => provider));
+    return {
+      connected, email: connected.has('email') || (config?.email ?? false),
+      slackTeam: snapshot.integrations.find(({ provider }) => provider === 'slack')?.team,
+    };
+  }, [snapshot.integrations, config?.email]);
 }
 
 /**

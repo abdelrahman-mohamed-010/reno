@@ -43,7 +43,17 @@ function providers() {
         return Response.json({ ok: true, ts: `1790000000.00000${state.ts}` });
       }
     }
-    if (url.hostname === 'api.resend.com') { emails.push(body!); return Response.json({ id: `email-${emails.length}` }); }
+    if (url.hostname === 'api.resend.com') {
+      const key = String(new Headers(init?.headers).get('Authorization')).replace('Bearer ', '');
+      if (key === 're_revoked') return Response.json({ name: 'validation_error', message: 'API key is invalid' }, { status: 400 });
+      // A send-only key, the kind Reno asks for: it can't list domains.
+      if (url.pathname === '/domains') return Response.json({ name: 'restricted_api_key', message: 'This API key is restricted to only send emails' }, { status: 401 });
+      if (String(body?.from).includes('unverified.dev')) {
+        return Response.json({ name: 'validation_error', message: 'The unverified.dev domain is not verified. Please, add and verify your domain.' }, { status: 403 });
+      }
+      emails.push({ ...body!, key });
+      return Response.json({ id: `email-${emails.length}` });
+    }
     if (url.hostname === 'api.github.com') {
       const method = init?.method ?? (body ? 'POST' : 'GET');
       github.push({ method, path: url.pathname, body });
@@ -339,6 +349,58 @@ describe('steps', () => {
     expect(fake.emails).toMatchObject([{ to: ['sample@example.com'], subject: 'Acme · New agent action' }]);
     expect(String(fake.emails[0].text)).toContain('Commented on a pull request');
     expect((await runs(workflowId))[0].status).toBe('succeeded');
+  });
+
+  it('sends from the workspace’s own Email connection, after a test email proves the sender', async () => {
+    const { t, workflow, action, dispatch, runAll, fake, runs, account, workspaceId } = await setup();
+    vi.stubEnv('AUTH_RESEND_KEY', '');
+    const blocked = await workflow(line([node('t', 'trigger.action'), node('e', 'act.email')]), { enabled: false });
+    await expect(account.mutation(api.workflows.manage.setEnabled, { workspaceId, id: blocked, enabled: true })).rejects.toThrow('Connect Email to use this.');
+
+    const connect = (token: string, sender: string) => account.action(api.integrations.connections.connect, { workspaceId, provider: 'email', token, sender });
+    await expect(connect('re_workspace_key', 'not an address')).rejects.toThrow('Enter a sender such as reno@acme.dev or Reno <reno@acme.dev>.');
+    await expect(connect('re_revoked', 'Reno <reno@acme.dev>')).rejects.toThrow('Resend didn’t accept the API key.');
+    await expect(connect('re_workspace_key', 'Reno <reno@unverified.dev>')).rejects.toThrow('Resend didn’t send the test email: The unverified.dev domain is not verified. Please, add and verify your domain.');
+    expect(await t.run((ctx) => ctx.db.query('integrations').collect())).toEqual([]);
+
+    await connect('re_workspace_key', 'Reno <reno@acme.dev>');
+    expect(fake.emails).toMatchObject([{ to: ['sample@example.com'], from: 'Reno <reno@acme.dev>', key: 're_workspace_key', subject: 'Reno can send email' }]);
+    expect((await account.query(api.workspaces.manage.snapshot, { workspaceId }))!.integrations.find(({ provider }) => provider === 'email'))
+      .toMatchObject({ connected: true, sender: 'Reno <reno@acme.dev>' });
+
+    await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id: blocked, enabled: true });
+    await action('emailed');
+    await dispatch({ type: 'action', actionId: 'emailed' });
+    await runAll();
+    expect(fake.emails[1]).toMatchObject({ to: ['sample@example.com'], from: 'Reno <reno@acme.dev>', key: 're_workspace_key', subject: 'Acme · New agent action' });
+    expect((await runs(blocked))[0].status).toBe('succeeded');
+  });
+
+  it('shows a refused email on the Email connection, and falls back to the server’s sender without one', async () => {
+    const { t, user, workflow, action, dispatch, runAll, fake, runs, account, workspaceId } = await setup();
+    const id = await workflow(line([node('t', 'trigger.action'), node('e', 'act.email')]));
+    await action('server');
+    await dispatch({ type: 'action', actionId: 'server' });
+    await runAll();
+    expect(fake.emails).toMatchObject([{ from: 'Reno <reno@example.com>', key: 're_fixture' }]);
+
+    // The domain was verified when connecting, and removed from Resend later.
+    const connection = await t.run(async (ctx) => ctx.db.insert('integrations', {
+      userId: user, workspaceId, provider: 'email', encryptedToken: await encrypt('re_workspace_key'), sender: 'Reno <reno@unverified.dev>', lastSyncAt: Date.now(),
+    }));
+    await action('refused');
+    await dispatch({ type: 'action', actionId: 'refused' });
+    await runAll();
+    const failure = 'Resend didn’t send the email: The unverified.dev domain is not verified. Please, add and verify your domain. Check the Email connection in Settings → Integrations.';
+    expect((await runs(id)).find(({ actionId }) => actionId === 'refused')).toMatchObject({ status: 'failed' });
+    expect((await t.run((ctx) => ctx.db.get('integrations', connection)))!.error).toBe(failure);
+    expect(fake.emails).toHaveLength(1);
+
+    await account.mutation(api.integrations.connections.disconnect, { workspaceId, provider: 'email' });
+    await action('again');
+    await dispatch({ type: 'action', actionId: 'again' });
+    await runAll();
+    expect(fake.emails[1]).toMatchObject({ from: 'Reno <reno@example.com>', key: 're_fixture' });
   });
 
   it('marks items for review without hiding problems Reno found', async () => {

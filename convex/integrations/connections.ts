@@ -2,15 +2,17 @@
 import { ConvexError, v } from 'convex/values';
 import { mutation, internalMutation, internalQuery, action, internalAction } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { providerNames } from '../../packages/core/index';
+import { integrationNames } from '../../packages/core/index';
 import { sentryOrganization } from '../../packages/core/sentry';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { decrypt, encrypt } from '../model/crypto';
+import { emailChannel } from '../notifications/lib/channels';
 import { ensureMigrated } from '../workflows/lib/migration';
 import { readInstallation } from './providers/githubApp';
 import { githubTokenWarning } from './providers/github';
 import { verifyConnection } from './providers/registry';
-import { provider, sentryConnection, workspaceId } from '../validators';
+import { EmailRateLimit, EmailRefused, senderPattern } from './providers/resend';
+import { integrationProvider as provider, sentryConnection, workspaceId } from '../validators';
 
 export const disconnect = mutation({
   args: { provider, workspaceId },
@@ -38,8 +40,19 @@ export const stale = internalQuery({
   handler: (ctx, { now }) => ctx.db.query('integrations').withIndex('by_sync', (q) => q.lt('lastSyncAt', now - 24 * 60 * 60 * 1000)).take(100),
 });
 
+export const accountEmail = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const key = ctx.db.normalizeId('users', userId);
+    return (key && (await ctx.db.get('users', key))?.email) ?? null;
+  },
+});
+
 export const save = internalMutation({
-  args: { userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()), team: v.optional(v.string()), sentry: v.optional(sentryConnection), warning: v.optional(v.string()) },
+  args: {
+    userId: v.string(), workspaceId, provider, encryptedToken: v.string(), project: v.optional(v.string()), team: v.optional(v.string()),
+    sentry: v.optional(sentryConnection), warning: v.optional(v.string()), sender: v.optional(v.string()),
+  },
   handler: async (ctx, row) => {
     await assertWorkspace(ctx, row.userId, row.workspaceId);
     const previous = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
@@ -63,7 +76,10 @@ export const setStatus = internalMutation({
 });
 
 export const connect = action({
-  args: { provider, token: v.string(), project: v.optional(v.string()), team: v.optional(v.string()), sentry: v.optional(sentryConnection), workspaceId },
+  args: {
+    provider, token: v.string(), project: v.optional(v.string()), team: v.optional(v.string()), sentry: v.optional(sentryConnection),
+    sender: v.optional(v.string()), workspaceId,
+  },
   handler: async (ctx, args): Promise<void> => {
     const userId = await requireUser(ctx);
     await ctx.runQuery(internal.workspaces.manage.validateScope, { userId, workspaceId: args.workspaceId });
@@ -71,22 +87,38 @@ export const connect = action({
     const project = args.project?.trim() || undefined;
     const team = args.team?.trim() || undefined;
     const sentry = args.provider === 'sentry' && args.sentry ? { ...args.sentry, organization: args.sentry.organization.trim().toLowerCase() } : undefined;
+    const sender = args.provider === 'email' ? args.sender?.trim() ?? '' : undefined;
     if (token.length < 10 || token.length > 2048 || /\s/.test(token)) throw new ConvexError('Enter a valid access token.');
     if (args.provider === 'vercel' && !project) throw new ConvexError('Enter a Vercel project name or ID.');
     if (args.provider === 'sentry' && (!sentry || !sentryOrganization.test(sentry.organization))) throw new ConvexError('Enter a valid Sentry organization slug.');
+    if (sender !== undefined && !senderPattern.test(sender)) throw new ConvexError('Enter a sender such as reno@acme.dev or Reno <reno@acme.dev>.');
     if ([project, team].some((value) => value && !/^[a-zA-Z0-9_-]{1,100}$/.test(value))) throw new ConvexError('Enter a valid project or team ID.');
     let slackTeam: string | undefined;
     try { slackTeam = await verifyConnection(args.provider, token, { project, team, sentry }); }
     catch {
-      throw new ConvexError(`Reno couldn’t connect to ${providerNames[args.provider]}. Check the token and its permissions.`);
+      throw new ConvexError(args.provider === 'email' ? 'Resend didn’t accept the API key. Check that it’s copied in full.'
+        : `Reno couldn’t connect to ${integrationNames[args.provider]}. Check the token and its permissions.`);
     }
+    if (sender !== undefined) await sendTestEmail(await ctx.runQuery(internal.integrations.connections.accountEmail, { userId }), { key: token, from: sender });
     const warning = args.provider === 'github' ? await githubTokenWarning(token) : undefined;
     await ctx.runMutation(internal.integrations.connections.save, {
       userId, workspaceId: args.workspaceId, provider: args.provider, encryptedToken: await encrypt(token), project, sentry,
-      team: args.provider === 'slack' ? slackTeam : team, warning,
+      team: args.provider === 'slack' ? slackTeam : team, warning, sender,
     });
   },
 });
+
+/** Proves the sender's domain is verified in Resend: a key alone can't show that. */
+async function sendTestEmail(to: string | null, sender: { key: string; from: string }) {
+  if (!to) throw new ConvexError('Your Reno account has no email address to send to.');
+  try {
+    await emailChannel.send(to, { subject: 'Reno can send email', parts: [{ text: `Workflow emails in Reno will come from ${sender.from}.` }] }, sender);
+  } catch (error) {
+    if (error instanceof EmailRateLimit) throw new ConvexError('Resend is limiting emails right now. Try again in a minute.');
+    if (error instanceof EmailRefused && error.reason) throw new ConvexError(`Resend didn’t send the test email: ${error.reason.replace(/\.$/, '')}.`);
+    throw new ConvexError('Resend didn’t send the test email. Check the API key and sender.');
+  }
+}
 
 export const checkStale = internalAction({
   args: {},
@@ -109,7 +141,7 @@ export const checkStale = internalAction({
             await verifyConnection(connection.provider, token, connection);
             // Personal GitHub tokens are re-checked for more access than Reno needs.
             if (connection.provider === 'github') warning = await githubTokenWarning(token) ?? null;
-          } catch { error = `Reno couldn’t verify the ${providerNames[connection.provider]} connection. Check the token and permissions.`; }
+          } catch { error = `Reno couldn’t verify the ${integrationNames[connection.provider]} connection. Check the token and permissions.`; }
         }
         await ctx.runMutation(internal.integrations.connections.setStatus, { id: connection._id, encryptedToken: connection.encryptedToken, error, warning });
       }));
