@@ -96,7 +96,7 @@ Claude Code / Cursor ─hooks─▶ collector (packages/cli, on the person's mac
   separate Checks feature**: a custom check is a workflow that ends with "Mark item: Needs attention". Capture rules,
   the built-in rules and the claim engine stay as they are. See [`docs/workflows-plan.md`](../../../docs/workflows-plan.md).
 - **Workspace:** activity, settings and integrations are scoped to one. Devices link local folders to a workspace.
-- **Integrations:** GitHub, Linear, Slack, Sentry and Vercel, each with a client in `convex/integrations/providers/`
+- **Integrations:** GitHub, Linear, Slack, Sentry, Vercel and Email (a workspace's own Resend sender for workflow emails), each with a client in `convex/integrations/providers/`
   and an entry in `registry.ts`. Connected with personal tokens today; the GitHub App path is built and shown only
   when its environment variables are set.
 

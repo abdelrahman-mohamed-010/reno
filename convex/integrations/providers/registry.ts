@@ -1,10 +1,11 @@
 // Every integration Reno can connect, in one place. A new provider is added to `providers` in packages/core and
 // given an entry here; connecting, the daily connection check and Settings → Integrations all read it.
 import { z } from 'zod';
-import type { Provider, SentryConnection } from '../../../packages/core/index';
+import type { IntegrationProvider, SentryConnection } from '../../../packages/core/index';
 import { readJson, readRetry } from './http';
 import { github } from './github';
 import { linear } from './linear';
+import { checkEmailKey } from './resend';
 import { slackForm } from './slack';
 import { vercel } from './vercel';
 import { probeSentry } from './sentry';
@@ -20,7 +21,7 @@ type Integration = {
   verify(token: string, details: ConnectionDetails): Promise<string | undefined>;
 };
 
-export const integrations: Record<Provider, Integration> = {
+export const integrations: Record<IntegrationProvider, Integration> = {
   github: {
     async verify(token) {
       z.object({ login: z.string() }).parse(await readJson(github('user', { token, retry: readRetry })));
@@ -53,7 +54,14 @@ export const integrations: Record<Provider, Integration> = {
       return undefined;
     },
   },
+  // Only the key: the sender's domain is proven by the test email sent when connecting.
+  email: {
+    async verify(token) {
+      await checkEmailKey(token);
+      return undefined;
+    },
+  },
 };
 
 /** Proves a token works for its provider. See Integration.verify. */
-export const verifyConnection = (provider: Provider, token: string, details: ConnectionDetails) => integrations[provider].verify(token, details);
+export const verifyConnection = (provider: IntegrationProvider, token: string, details: ConnectionDetails) => integrations[provider].verify(token, details);

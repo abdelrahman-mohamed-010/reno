@@ -105,7 +105,7 @@ evidence.
 | Step | Does | Wraps |
 | --- | --- | --- |
 | Send a Slack message | DM or channel, or a reply in the item's thread; waits out quiet hours unless set to send right away | `notifications/` |
-| Send an email | To the account's own address, through Resend | `integrations/providers/resend.ts` |
+| Send an email | To the account's own address, through Resend: the workspace's Email connection, else the server's sender | `integrations/providers/resend.ts` |
 | Mark item | Needs attention (with the workflow as the reason) or reviewed | |
 | Undo the agent's action | Delete the comment, close the pull request, trash the issue | `inbox/lib/undo.ts` (shared with Undo) |
 | Post the correction | Reno's correction where the claim was made | `claims/lib/correction.ts` (shared with Post correction) |

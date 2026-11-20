@@ -1,5 +1,5 @@
-import { Button, Disclosure, DisclosureContent, DisclosureTrigger, Field, Form, FormActions, Icon, Input, IntegrationList, IntegrationRow, Modal, PageHeader, Select } from '@reno/ui';
-import { providerNames, providers } from '@reno/core';
+import { Button, Callout, Disclosure, DisclosureContent, DisclosureTrigger, Field, Form, FormActions, Icon, Input, IntegrationList, IntegrationRow, Modal, PageHeader, Select } from '@reno/ui';
+import { integrationNames, integrationProviders } from '@reno/core';
 import { Link } from 'react-router';
 import type { WorkspacePageProps } from '@/lib/workspace';
 import { dateOf, timeOf } from '@/lib/format';
@@ -27,7 +27,7 @@ const sentryRegions = [{ value: 'us', label: 'United States' }, { value: 'de', l
 
 export function Integrations(scope: WorkspacePageProps) {
   const { snapshot, workspaceId, workspaceName } = scope;
-  const { selected, connection, region, pending, connecting, select, setRegion, close, submit, remove } = useIntegrationSettings(scope);
+  const { selected, connection, serverEmail, region, pending, connecting, select, setRegion, close, submit, remove } = useIntegrationSettings(scope);
   const details = selected && integrationInfo[selected];
   const app = useGithubApp(scope);
   // With the app available, the personal token becomes the advanced option.
@@ -35,20 +35,24 @@ export function Integrations(scope: WorkspacePageProps) {
   return <>
     <PageHeader title="Integrations" description={`Manage service connections for ${workspaceName}.`}/>
     <IntegrationList>
-      {providers.map((provider) => {
+      {integrationProviders.map((provider) => {
         const entry = snapshot.integrations.find((item) => item.provider === provider);
-        const status = entry?.error ? 'Needs attention' : entry?.connected ? 'Connected' : 'Disconnected';
-        return <IntegrationRow key={provider} service={provider} label={providerNames[provider]} description={integrationInfo[provider].description}
+        const fallback = provider === 'email' && serverEmail ? 'Server sender' : 'Disconnected';
+        const status = entry?.error ? 'Needs attention' : entry?.connected ? 'Connected' : fallback;
+        return <IntegrationRow key={provider} service={provider} label={integrationNames[provider]} description={integrationInfo[provider].description}
           status={status} tone={entry?.error ? 'warn' : entry?.connected ? 'ok' : 'mute'} onClick={() => select(provider)}/>;
       })}
     </IntegrationList>
     {selected && details && <Modal open onOpenChange={(open) => { if (!open) close(); }}
-      title={providerNames[selected]} description={details.description}>
+      title={integrationNames[selected]} description={details.description}>
       {tokenTucked && <GithubAppPanel app={app}/>}
       {selected === 'github' && app.warning && <p role="status" className="problemText">{app.warning}</p>}
       <TokenSection tucked={tokenTucked} open={app.usesToken}>
         {connection?.lastSyncAt && <p>Last successful read {dateOf(connection.lastSyncAt)} at {timeOf(connection.lastSyncAt)}.</p>}
         {connection?.error && <p role="status" className="problemText">{connection.error}</p>}
+        {selected === 'email' && !connection?.connected && serverEmail && <Callout size="sm">
+          Until you connect your own, workflow emails come from this Reno server’s sender.
+        </Callout>}
         <Form onSubmit={submit}>
           <Field label={details.tokenLabel} description={details.tokenHint} required>
             <Input name="token" type="password" autoComplete="off" maxLength={2048}/>
@@ -60,6 +64,9 @@ export function Integrations(scope: WorkspacePageProps) {
             <Field label="Project name or ID" required><Input name="project"/></Field>
             <Field label="Team ID" optional><Input name="team"/></Field>
           </>}
+          {selected === 'email' && <Field label="Sender" description="An address on a domain you verified in Resend. Reno sends a test email to you when you connect." required>
+            <Input name="sender" placeholder="Reno <reno@acme.dev>" defaultValue={connection?.sender} maxLength={200} autoCapitalize="none" spellCheck={false}/>
+          </Field>}
           {selected === 'sentry' && <>
             <Field label="Organization slug" required><Input name="organization" placeholder="acme-team" defaultValue={connection?.sentry?.organization} maxLength={63} autoCapitalize="none" spellCheck={false}/></Field>
             <Field label="Data region" compact>
@@ -68,7 +75,7 @@ export function Integrations(scope: WorkspacePageProps) {
           </>}
           <FormActions>
             {connection?.connected && <Button variant="danger" disabled={pending} onClick={remove}>Disconnect</Button>}
-            <Button type="submit" variant="primary" disabled={pending}>{connecting ? 'Connecting…' : connection?.connected ? 'Replace token' : 'Connect'}</Button>
+            <Button type="submit" variant="primary" disabled={pending}>{connecting ? 'Connecting…' : connection?.connected ? selected === 'email' ? 'Save' : 'Replace token' : 'Connect'}</Button>
           </FormActions>
         </Form>
       </TokenSection>

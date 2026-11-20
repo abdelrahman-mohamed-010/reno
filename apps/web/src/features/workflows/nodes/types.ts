@@ -1,12 +1,12 @@
 import type { ComponentType } from 'react';
 import type { StepGlyph, StepTone } from '@reno/ui';
-import type { NodeSettings, NodeType, Port, Provider, WorkflowIssue } from '@reno/core';
+import type { IntegrationProvider, NodeSettings, NodeType, Port, WorkflowIssue } from '@reno/core';
 import type { Id } from '@/lib/convex';
 
 /** What a settings form needs to know about the workspace and the workflow it is in. */
 export type FormContext = {
   workspaceId?: Id<'workspaces'>;
-  connected: ReadonlySet<Provider>;
+  connected: ReadonlySet<IntegrationProvider>;
   /** The workflow's trigger, which decides what the event carries. */
   triggerType?: NodeType;
   timeZone: string;

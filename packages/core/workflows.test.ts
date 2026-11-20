@@ -92,7 +92,7 @@ describe('readiness', () => {
       { nodeId: 's', message: 'Connect Slack to use this.' },
       { nodeId: 's', field: 'to', message: 'Choose where to send the message.' },
       { nodeId: 'ci', message: 'Connect GitHub to use this.' },
-      { nodeId: 'm', message: 'Email isn’t set up on this Reno server.' },
+      { nodeId: 'm', message: 'Connect Email to use this.' },
     ]);
     const otherTeam = graph([node('t', 'trigger.action'), node('s', 'act.slack', { to: { ...slackTo, team: 'T0OTHER' } })], [edge('t', 's')]);
     expect(checkWorkflow(otherTeam, everything)).toEqual([{ nodeId: 's', field: 'to', message: 'Slack was reconnected to another workspace. Choose the destination again.' }]);

@@ -21,7 +21,7 @@ import { actionTitle, eventSubject, type Scope, type Subject } from './lib/subje
 import { readyToChange } from './lib/steps/changes';
 import type { ContextOf, RunContext } from './lib/steps/context';
 import { loadDeliveryData, loadEvidenceData } from './lib/steps/data';
-import { previewDelivery } from './lib/steps/delivery';
+import { emailMissing, previewDelivery } from './lib/steps/delivery';
 import { checkEvidence } from './lib/steps/evidence';
 import { approvalQuestion, onceKey } from './lib/steps/flow';
 
@@ -189,7 +189,7 @@ export const run = action({
           const settings = node.settings;
           if (node.type === 'act.slack' && !node.settings.to) { record(node.id, 'failed', 'Choose where to send the message.'); return failed(''); }
           if (node.type === 'act.slack' && !data.delivery.slack) { record(node.id, 'failed', 'Slack isn’t connected in this workspace.'); return failed(''); }
-          if (node.type === 'act.email' && !data.delivery.emailEnabled) { record(node.id, 'failed', 'Email isn’t set up on this Reno server.'); return failed(''); }
+          if (node.type === 'act.email' && !data.delivery.emailEnabled) { record(node.id, 'failed', emailMissing); return failed(''); }
           const preview = await previewDelivery(ctx, context as ContextOf<'act.slack' | 'act.email'>, { ...data.delivery, findings });
           if ('skipped' in preview) { record(node.id, 'skipped', `Would send nothing: ${preview.skipped}`); return skipped(''); }
           const quiet = settings.quietHours === 'wait' && quietHours(data.settings, now).quiet;

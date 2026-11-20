@@ -5,6 +5,7 @@ export const workspaceId = v.optional(v.id('workspaces'));
 export const folderStatus = v.union(v.literal('pending'), v.literal('linked'), v.literal('missing'), v.literal('conflict'));
 
 export const provider = v.union(v.literal('slack'), v.literal('linear'), v.literal('github'), v.literal('vercel'), v.literal('sentry'));
+export const integrationProvider = v.union(provider, v.literal('email'));
 export const sentryConnection = v.object({ organization: v.string(), region: v.union(v.literal('us'), v.literal('de')) });
 export const githubInstallation = v.object({ id: v.number(), account: v.string(), type: v.string(), selection: v.union(v.literal('all'), v.literal('selected')) });
 export const sentryOutcome = v.object({

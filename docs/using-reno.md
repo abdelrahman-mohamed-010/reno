@@ -44,6 +44,8 @@ Steps that delete or post on their own (**Undo the agent's action**, **Post the 
 
 **Settings → Automation** pauses every workflow at once, switches off undo and corrections everywhere, sets the default Slack destination for templates and new Slack steps, and sets quiet hours: Slack messages and emails wait until they end, unless a step says to send right away. Notification settings from before workflows became equivalent workflows on their own.
 
+Emails go to your Reno account's address. They come from this Reno server's sender, or from your own: connect **Email** in **Settings → Integrations** with a Resend API key and a sender on a domain you verified there. Reno sends you a test email when you connect.
+
 Slack posting uses `chat:write`. DMs use `users:read` and `im:write`, and **Send to me** uses `users:read.email`. For a channel, invite the connected Slack app and allow `channels:read` for public channels or `groups:read` for private channels.
 
 ## The collector on your machine

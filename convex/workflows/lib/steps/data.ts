@@ -15,10 +15,12 @@ type RunScope = Pick<Doc<'workflowRuns'>, 'userId' | 'workspaceId' | 'event'>;
 /** Everything a Slack message or email needs except what earlier steps found, which only a real run has. */
 export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, event }: RunScope): Promise<Omit<DeliveryData, 'findings'>> {
   const userKey = ctx.db.normalizeId('users', userId);
-  const [row, workspace, user, slack] = await Promise.all([
+  const connection = (provider: 'slack' | 'email') => ctx.db.query('integrations')
+    .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique();
+  const [row, workspace, user, slack, email] = await Promise.all([
     workspaceRow(ctx, { userId, workspaceId }), workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
     userKey ? ctx.db.get('users', userKey) : null,
-    ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique(),
+    connection('slack'), connection('email'),
   ]);
   let rows: Doc<'actions'>[] = [];
   let partial = false;
@@ -33,7 +35,8 @@ export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, eve
   }
   return {
     settings: row?.settings ?? defaultSettings, name: workspace?.name ?? row?.personalName ?? 'Personal',
-    email: user?.email, emailEnabled: emailAuthConfigured(),
+    email: user?.email, emailEnabled: Boolean(email?.sender) || emailAuthConfigured(),
+    emailSender: email?.sender ? { _id: email._id, encryptedToken: email.encryptedToken, sender: email.sender, error: email.error } : null,
     slack: slack && { _id: slack._id, encryptedToken: slack.encryptedToken, team: slack.team, error: slack.error },
     actions: rows.map(toAction), partial,
   };

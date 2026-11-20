@@ -158,6 +158,13 @@ test('mobile live workspace and integration setup fit at 390px', async ({ page }
   await expect(slackDialog.getByText('users:read.email', { exact: true })).toHaveCount(0);
   await expect(slackDialog.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Email / }).click();
+  const emailDialog = page.getByRole('dialog', { name: 'Email' });
+  await emailDialog.getByLabel('Resend API key').fill('re_e2e_fixture_key');
+  await emailDialog.getByLabel('Sender').fill('not an address');
+  await emailDialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText('Enter a sender such as reno@acme.dev or Reno <reno@acme.dev>.')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Sentry / }).click();
   const sentryDialog = page.getByRole('dialog', { name: 'Sentry' });
   await expect(sentryDialog.getByLabel('Sentry access token')).toBeEditable();
