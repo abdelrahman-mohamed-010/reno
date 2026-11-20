@@ -26,7 +26,7 @@ Comment cards show the body, destination, and direct link when Claude Code repor
 
 ## Workflows: alerts, digests and follow-ups
 
-**Workflows** decide what Reno does when something happens: when a claim isn't true, a write fails, a Sentry error comes back, a session ends, or on a schedule. They live under **Automate** in the sidebar: **Workflows**, **Runs**, **Templates** and **Workflow settings**.
+**Workflows** decide what Reno does when something happens: when a claim isn't true, a write fails, a Sentry error comes back, a session ends, or on a schedule. They live under **Automate** in the sidebar: **Workflows**, **Runs** and **Templates**. Their settings are in **Settings → Automation**.
 
 Start from a template on the **Templates** page (for example **Ping me when a claim is false**, **Daily digest** or **Session summary**), fill in the blanks, and turn it on. Templates are grouped into alerts, checks (your own reasons to put something in Needs attention), follow-ups, auto-fix and digests. A workflow can send a Slack message or an email, put an item in Needs attention (the card then says **Workflow: <name>**), check a claim again, or check CI, a pull request, a branch or Sentry and go a different way on each result; the message says what the check found. Give a Slack message or email your own headline with fields such as `{repository}` or `{claim}`, and choose a detailed or short message; the step shows a preview.
 
@@ -36,7 +36,7 @@ In the editor, press **+** at the end of a step to add the next one, already con
 
 Steps that delete or post on their own (**Undo the agent's action**, **Post the correction**) run only on claims Reno confirmed are false, only after you switch them on or approve them with **Ask me first**, and only after a cancel window you can stop from the run history or the item's card. Reno can't delete Slack messages. The **Runs** page lists every run, filtered by workflow, status and date; each workflow's **Runs** tab shows what every step did.
 
-**Workflow settings** pause every workflow at once, switch off undo and corrections everywhere, set the default Slack destination for templates and new Slack steps, and set quiet hours: Slack messages and emails wait until they end, unless a step says to send right away. Notification settings from before workflows became equivalent workflows on their own.
+**Settings → Automation** pauses every workflow at once, switches off undo and corrections everywhere, sets the default Slack destination for templates and new Slack steps, and sets quiet hours: Slack messages and emails wait until they end, unless a step says to send right away. Notification settings from before workflows became equivalent workflows on their own.
 
 Slack posting uses `chat:write`. DMs use `users:read` and `im:write`, and **Send to me** uses `users:read.email`. For a channel, invite the connected Slack app and allow `channels:read` for public channels or `groups:read` for private channels.
 

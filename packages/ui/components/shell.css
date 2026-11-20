@@ -4,6 +4,15 @@
   @apply [grid-template-columns:236px_minmax(0,_1fr)];
   @apply h-dvh;
 }
+.workspace.sidebarHidden {
+  @apply [grid-template-columns:minmax(0,_1fr)];
+}
+.workspace.sidebarHidden > .sidebar {
+  @apply hidden;
+}
+.workspace.sidebarHidden > .frame {
+  @apply ml-(--space-4);
+}
 .sidebar {
   @apply flex;
   @apply flex-col;

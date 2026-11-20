@@ -72,7 +72,7 @@ Undo takes it back.
 | Read the draft, with what's left to fill in (`describe_workflow`) | Save the workflow, turn it on, or run it |
 | Set the trigger, keeping its connections | Send a Slack message or an email, or mark, delete or post anything |
 | Add, change, connect, disconnect and remove steps | Switch "on its own" on: `optIn` stays as it was, and new steps start off |
-| Name the workflow | Choose where Slack messages go: `to` stays as it was; a new Slack step gets the workspace's default destination (Workflow settings), or stays blank to fill in |
+| Name the workflow | Choose where Slack messages go: `to` stays as it was; a new Slack step gets the workspace's default destination (Settings → Automation), or stays blank to fill in |
 | Write a short headline for a Slack message or email, with fields like `{repository}` | Write the message body: Reno writes it from what it checked |
 | Answer a question about workflows without changing anything | See activity, other workflows, tokens or other people's data |
 

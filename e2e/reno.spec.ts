@@ -33,9 +33,9 @@ test('protects web routes and persists an account across browsers', async ({ pag
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByRole('heading', { name: 'Sign in to Reno' })).toBeVisible();
   const account = await register(page);
-  // Notification settings became workflows: the old page leads to Workflow settings, with quiet hours.
+  // Notification settings became workflows: the old page leads to Settings → Automation, with quiet hours.
   await expect(page).toHaveURL(/\/workflows\/settings$/);
-  await expect(page.getByRole('heading', { name: 'Workflow settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Automation', exact: true })).toBeVisible();
   const quietHours = page.getByRole('switch', { name: 'Quiet hours' });
   await expect(quietHours).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByLabel('Start', { exact: true })).toHaveCount(0);
@@ -142,7 +142,8 @@ test('mobile live workspace and integration setup fit at 390px', async ({ page }
   await expect(githubDialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/docs\/github$/);
   await expect(page.getByRole('link', { name: 'Create a fine-grained GitHub token' })).toHaveAttribute('href', /github\.com\/settings\/personal-access-tokens\/new/);
-  await page.getByRole('link', { name: 'Docs home', exact: true }).click();
+  await page.getByRole('button', { name: 'Browse docs', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Link agents', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Link Claude Code or Cursor', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Browse docs', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Workspaces and folders', exact: true })).toBeVisible();
@@ -212,6 +213,21 @@ test('updates a workspace profile from the expandable Settings menu', async ({ p
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(trigger.locator('img')).toHaveCount(0);
   await expect(trigger.getByText('S', { exact: true })).toBeVisible();
+  // Personal can't be deleted; a workspace you created can, and you land back in Personal.
+  await expect(page.getByRole('button', { name: 'Delete workspace' })).toHaveCount(0);
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'New workspace' }).click();
+  await page.getByRole('dialog').getByLabel('Workspace name').fill('Sample Delete');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page.getByRole('button', { name: 'Switch workspace, Sample Delete' })).toBeVisible();
+  await settingsPages.getByRole('link', { name: 'Workspace profile' }).click();
+  await page.getByRole('button', { name: 'Delete workspace' }).click();
+  await page.getByRole('alertdialog', { name: 'Delete workspace' }).getByRole('button', { name: 'Delete workspace' }).click();
+  await expect(trigger).toBeVisible();
+  await expect(page.getByText('Sample Delete deleted')).toBeVisible();
+  await trigger.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Sample Delete' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.goto('/rules');
   await expect(page).toHaveURL(/\/settings\/rules$/);
   await page.getByRole('link', { name: 'Needs attention' }).click();
@@ -403,15 +419,17 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('button', { name: /Sent a message in #cursor-test/ }).click();
     await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Cursor', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'All actions 2', exact: true })).toBeVisible();
+    // Expanding the review hides the sidebar and keeps the action list.
     await page.getByRole('button', { name: 'Expand review', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'All actions', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Main navigation' })).toBeHidden();
+    await expect(page.getByRole('region', { name: 'All actions', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'More action options' }).click();
     await expect(page.getByRole('menuitem', { name: 'Copy prompt', exact: true })).toBeEnabled();
     await expect(page.getByRole('menuitem', { name: 'Copy review link' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Copy captured text' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Show action list' }).click();
-    await expect(page.getByRole('region', { name: 'All actions', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Show sidebar' }).click();
+    await expect(page.getByRole('complementary', { name: 'Main navigation' })).toBeVisible();
     await page.getByRole('button', { name: /Mark reviewed/ }).click();
     await expect(page.getByRole('button', { name: /Unmark reviewed/ })).toBeVisible();
     await expect(page.getByRole('link', { name: 'All actions 1', exact: true })).toBeVisible();
@@ -701,13 +719,14 @@ test('builds a workflow from a template, saves it, and sees it run on a captured
   await expect(table.getByRole('link', { name: 'Force-pushed a branch, Succeeded' })).toBeVisible();
 
   // Pausing every workflow shows on the Workflows page, until you resume them.
-  await page.getByRole('link', { name: 'Workflow settings', exact: true }).click();
+  await openSettingsSection(page, 'Automation');
   const pause = page.getByRole('switch', { name: 'Pause all workflows' });
   await pause.click();
   await expect(pause).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('link', { name: 'Workflows', exact: true }).click();
   await expect(page.getByText('Workflows are paused')).toBeVisible();
-  await page.getByRole('link', { name: 'Workflow settings', exact: true }).first().click();
+  await page.getByRole('link', { name: 'Open Automation settings' }).click();
+  await expect(page.getByRole('group', { name: 'Settings pages' }).getByRole('link', { name: 'Automation' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('switch', { name: 'Pause all workflows' }).click();
   await expect(page.getByRole('switch', { name: 'Pause all workflows' })).toHaveAttribute('aria-checked', 'false');
 });

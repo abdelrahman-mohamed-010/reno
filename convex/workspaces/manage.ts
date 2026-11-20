@@ -1,7 +1,10 @@
 // Workspaces: the list, creating and renaming them, and the snapshot the app loads for one.
 import { getAuthUserId } from '@convex-dev/auth/server';
 import { ConvexError, v } from 'convex/values';
-import { query, mutation, internalQuery } from '../_generated/server';
+import { query, mutation, internalMutation, internalQuery, type MutationCtx } from '../_generated/server';
+import { internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
+import { removeWorkspaceBatch } from '../model/account';
 import { defaultSettings, needsAttention, providers, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction } from '../model/actions';
@@ -50,6 +53,29 @@ export const updateProfile = mutation({
     }
   },
 });
+
+// The workspace disappears at once; its data follows in batches. Personal, the default workspace, can't be deleted.
+export const remove = mutation({
+  args: { workspaceId: v.id('workspaces') },
+  handler: async (ctx, { workspaceId }) => {
+    const userId = await requireUser(ctx);
+    const workspace = await ctx.db.get('workspaces', workspaceId);
+    if (!workspace || workspace.userId !== userId) throw new ConvexError('Workspace unavailable.');
+    await ctx.db.delete('workspaces', workspaceId);
+    await removeWorkspaceData(ctx, userId, workspaceId);
+  },
+});
+
+export const continueRemoval = internalMutation({
+  args: { userId: v.string(), workspaceId: v.id('workspaces') },
+  handler: (ctx, { userId, workspaceId }) => removeWorkspaceData(ctx, userId, workspaceId),
+});
+
+async function removeWorkspaceData(ctx: MutationCtx, userId: string, workspaceId: Id<'workspaces'>) {
+  if (!await removeWorkspaceBatch(ctx, userId, workspaceId)) {
+    await ctx.scheduler.runAfter(0, internal.workspaces.manage.continueRemoval, { userId, workspaceId });
+  }
+}
 
 export const validateScope = internalQuery({
   args: { userId: v.string(), workspaceId },

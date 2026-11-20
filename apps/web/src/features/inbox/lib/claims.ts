@@ -5,8 +5,9 @@ import type { api } from '@/lib/convex';
 
 export type ActionClaims = FunctionReturnType<typeof api.claims.review.forAction>;
 
+// As in the reference design: in progress is blue, not fully verified is yellow, wrong is red.
 export const claimTone: Record<ClaimState, Tone> = {
-  true: 'ok', partly: 'warn', checking: 'mute', cant_tell: 'mute', false: 'bad', broke_later: 'bad',
+  true: 'ok', partly: 'warn', checking: 'info', cant_tell: 'warn', false: 'bad', broke_later: 'bad',
 };
 export const checkIcon: Record<CheckState, IconName> = { holds: 'good', fails: 'bad', pending: 'clock', unavailable: 'help' };
 export const checkStateLabel: Record<CheckState, string> = { holds: 'Holds', fails: 'Doesn’t hold', pending: 'Checking', unavailable: 'Not checked' };

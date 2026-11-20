@@ -22,7 +22,7 @@ export const Status: Story = {
   render: () => <div className="flex flex-wrap items-center gap-3">
     <Chip tone="ok" icon="good">Verified</Chip><Chip tone="warn" icon="alert">Not verified</Chip>
     <Chip tone="bad" icon="search">Never happened</Chip><Chip tone="bad" icon="bad">Failed</Chip>
-    <Chip tone="bad" icon="bad">Contradicted</Chip><Chip tone="mute" icon="help">Can’t tell</Chip>
+    <Chip tone="bad" icon="bad">Contradicted</Chip><Chip tone="warn" icon="help">Can’t tell</Chip><Chip tone="info" icon="clock">Checking</Chip>
     <Chip tone="outline">Captured</Chip><Chip tone="merge" icon="pr">Merged</Chip>
     <Chip tone="brand">Demo</Chip>
   </div>,

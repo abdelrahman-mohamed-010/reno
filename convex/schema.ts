@@ -42,7 +42,7 @@ export default defineSchema({
     branch: v.optional(v.string()), folder: v.optional(v.string()), startedAt: v.number(), endedAt: v.optional(v.number()),
   }).index('by_user_workspace_start', ['userId', 'workspaceId', 'startedAt']).index('by_user_id', ['userId', 'id']).index('by_started', ['startedAt']),
   events: defineTable({ userId: v.string(), workspaceId, id: v.string(), capture, processed: v.boolean() })
-    .index('by_user_id', ['userId', 'id']).index('by_at', ['capture.at']),
+    .index('by_user_id', ['userId', 'id']).index('by_user_workspace', ['userId', 'workspaceId']).index('by_at', ['capture.at']),
   actions: defineTable({ userId: v.string(), workspaceId, ...action.fields,
     commentEditLease: v.optional(v.object({ id: v.string(), until: v.number() })),
   })

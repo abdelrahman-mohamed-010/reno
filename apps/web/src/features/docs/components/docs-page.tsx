@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router';
 import { Button, Empty, Icon, Logo, Menu, MenuContent, MenuItem, MenuLabel, MenuPortal, MenuTrigger, PageHeader, RichText } from '@reno/ui';
 import { WorkspacePage } from '@/features/app-shell';
-import { docUrl, routes, workspaceHref } from '@/lib/routing';
+import { docUrl, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { docGroups, type DocArticle } from '../lib/articles';
 
@@ -10,7 +10,7 @@ const articles = docGroups.flatMap(({ articles }) => articles);
 type NavigationProps = { active?: string; workspaceId?: string };
 
 function DocsNavigation({ active, workspaceId }: NavigationProps) {
-  return <nav aria-label="Documentation topics" className="sticky top-0 hidden self-start min-[980px]:grid content-start gap-5 py-(--space-8)">
+  return <nav aria-label="Documentation topics" className="sticky top-0 hidden self-start min-[980px]:grid content-start gap-5 pb-(--space-8)">
     {docGroups.map(({ title, articles: topics }) => <div key={title}>
       <h2 className="mb-1 px-(--space-3) text-sm font-medium text-ink-3">{title}</h2>
       <ul>
@@ -47,11 +47,14 @@ function DocsTopicMenu({ active, workspaceId }: NavigationProps) {
 }
 
 function DocsArticle({ article, workspaceId }: { article: DocArticle; workspaceId?: string }) {
-  return <article className="min-w-0 max-w-[660px] pt-(--space-6)">
-    <PageHeader title={article.title} description={article.summary}/>
+  return <article className="min-w-0 max-w-[660px]">
+    <header className="mb-(--space-9)">
+      <h2 className="text-[length:var(--text-xl)] font-semibold">{article.title}</h2>
+      <p className="mt-(--space-2) text-ink-3">{article.summary}</p>
+    </header>
     <div className="grid gap-(--space-10)">
       {article.sections.map(({ heading, body }) => <section key={heading}>
-        <h2 className="mb-2 text-lg font-semibold">{heading}</h2>
+        <h3 className="mb-2 text-lg font-semibold">{heading}</h3>
         <RichText>{body}</RichText>
       </section>)}
       <div className="border-t border-line pt-(--space-8)">
@@ -67,12 +70,8 @@ export function DocsPage() {
   const article = topic ? articles.find(({ slug }) => slug === topic) : articles[0];
 
   return <WorkspacePage key={topic}>
-    <header className="flex min-h-9 items-center justify-between border-b border-line pb-2">
-      <Link to={workspaceHref(routes.docs, workspaceId)} className="inline-flex items-center gap-2 font-semibold" aria-label="Docs home">
-        <Icon name="book" size={16}/>Docs
-      </Link>
-      <DocsTopicMenu active={article?.slug} workspaceId={workspaceId}/>
-    </header>
+    <PageHeader title="Docs" description="How Reno works, and how to set up your agents and tools."
+      action={<DocsTopicMenu active={article?.slug} workspaceId={workspaceId}/>}/>
     <div className="grid min-[980px]:grid-cols-[176px_minmax(0,1fr)] min-[980px]:gap-(--space-11)">
       <DocsNavigation active={article?.slug} workspaceId={workspaceId}/>
       {article ? <DocsArticle article={article} workspaceId={workspaceId}/>

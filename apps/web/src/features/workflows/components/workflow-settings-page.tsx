@@ -8,7 +8,7 @@ import { QuietHours } from './quiet-hours';
 export function WorkflowSettingsPage() {
   const page = useWorkflowSettings();
   return <>
-    <PageHeader title="Workflow settings" description="Settings for every workflow in this workspace."/>
+    <PageHeader title="Automation" description="Settings for every workflow in this workspace."/>
     <div className="grid gap-(--space-8)">
       <SettingsGroup title="Running" description="Stop everything at once, without turning each workflow off.">
         <SettingRow label="Pause all workflows" description={page.paused

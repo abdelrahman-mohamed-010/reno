@@ -12,7 +12,7 @@ import { ReviewPane } from './review-pane';
 
 export function InboxPage({ attention }: { attention: boolean }) {
   const { workspaceId, snapshot } = useWorkspace();
-  const { openNavigation, closeDetail } = useShell();
+  const { openNavigation, closeDetail, sidebarHidden, toggleSidebar } = useShell();
   const compact = useCompactLayout();
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
@@ -45,5 +45,5 @@ export function InboxPage({ attention }: { attention: boolean }) {
       viewTitle={viewTitle} total={pageIndex < 0 ? 1 : count} index={Math.max(0, pageIndex)}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
       onMove={move} onBack={closeDetail} onReview={markSelected}
-      expanded={!compact && layout.expanded} onExpand={compact ? undefined : layout.toggle}/>}/>;
+      expanded={sidebarHidden} onExpand={compact ? undefined : toggleSidebar}/>}/>;
 }
