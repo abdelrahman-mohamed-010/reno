@@ -18,7 +18,7 @@ export function useStepPicker({ from, onAdded }: { from: AddFrom | null; onAdded
   const { screenToFlowPosition, setCenter } = useReactFlow();
   const view = useStoreApi();
   const { toast, snapshot } = useWorkspace();
-  // New Slack steps send to the default destination from Workflow settings, unless Slack moved to another workspace.
+  // New Slack steps send to the default destination from Automation settings, unless Slack moved to another workspace.
   const slack = snapshot.settings.workflowSlack;
   const defaults = (type: NodeType) => type === 'act.slack' && slack && (!slack.team || !readiness.slackTeam || slack.team === readiness.slackTeam) ? { to: slack } : undefined;
   const current = useEditor((state) => triggerNode(state.graph)?.type);

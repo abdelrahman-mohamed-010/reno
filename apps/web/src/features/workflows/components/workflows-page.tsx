@@ -42,7 +42,7 @@ export function WorkflowsPage() {
 
     {page.paused && <Callout tone="warn" title="Workflows are paused" className="mb-(--space-8)">
       <div className="grid justify-items-start gap-2"><span>No workflow starts until you resume them.</span>
-        <Button size="sm" asChild><Link to={page.settingsHref}>Workflow settings</Link></Button></div>
+        <Button size="sm" asChild><Link to={page.settingsHref}>Open Automation settings</Link></Button></div>
     </Callout>}
 
     {workflows === undefined ? <WorkflowListSkeleton/>

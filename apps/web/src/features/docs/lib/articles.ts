@@ -37,6 +37,17 @@ const basics: DocArticle[] = [
     ],
     action: { label: 'Open Needs attention', path: routes.inbox },
   },
+  {
+    slug: 'workflows', title: 'Workflows', summary: 'Decide what Reno does when something happens: tell you, check again, or fix a wrong claim.',
+    sections: [
+      { heading: 'How a workflow works', body: 'A workflow starts with a trigger, such as **Claim isn’t true**, **A write failed**, **Session ended** or a **Schedule**, then runs its steps in order. Steps send a Slack message or an email, mark the item in **Needs attention**, check CI, a pull request or a branch, count Sentry events, or check the claim again. **If**, **Filter**, **Wait**, **Ask me first** and **Only once per…** decide when the next steps run.' },
+      { heading: 'Start from a template', body: 'Open **Templates** for ready-made workflows, such as **Ping me when a claim is false** or **Daily digest**. Each one starts with safe settings. Change it on the canvas, use **Dry run** to see what it would do with a recent event, then turn it on.' },
+      { heading: 'Describe it instead', body: 'In the editor, **Ask Reno** builds a draft from what you describe. Review it on the canvas, then apply or discard it. Ask Reno can’t save a workflow or turn it on for you.' },
+      { heading: 'Changes stay safe', body: 'Steps that undo the agent’s action or post a correction run only on claims Reno confirmed are false, after your opt-in or approval and a cancel window. Reno checks again right before acting, makes at most 5 such changes an hour, and never retries one. Pause every workflow, or switch changes off, in **Settings → Automation**.' },
+      { heading: 'See what ran', body: 'Open **Runs** for each time a workflow ran: what it was about, how it went, and what it did.' },
+    ],
+    action: { label: 'Open Workflows', path: routes.workflows },
+  },
 ];
 
 const integrationAction = { label: 'Open Integrations', path: settingsRoutes.integrations };
@@ -55,7 +66,7 @@ const integrations: Record<Provider, Omit<DocContent, 'action'>> = {
     sections: [
       { heading: 'Get a bot token', body: 'In the [Slack App Dashboard](https://api.slack.com/apps), create an app called Reno in your Slack workspace. Open **OAuth & Permissions → Bot Token Scopes**, add the permissions below, and install the app. If Slack asks for approval, request it from your workspace admin.' },
       { heading: 'Permissions by destination', body: 'All destinations use `chat:write`.\n\n- **Direct messages** use `users:read` and `im:write`. Add `users:read.email` for **Send to me**.\n- **Public channels** use `channels:read`. **Private channels** use `groups:read`. Invite the Slack app to the destination channel.\n\nReinstall the app if you change its scopes after installation.' },
-      { heading: 'Connect in Reno', body: 'Copy the **Bot token** that starts with `xoxb-`. Paste it into **Slack access token** in **Settings → Integrations → Slack**. Then choose a DM or channel in **Settings → Notifications** and select which activity alerts to send.' },
+      { heading: 'Connect in Reno', body: 'Copy the **Bot token** that starts with `xoxb-`. Paste it into **Slack access token** in **Settings → Integrations → Slack**. Then choose where messages go: a default DM or channel in **Settings → Automation**, or one in a workflow’s Slack step. **Templates** has ready-made Slack alerts.' },
     ],
   },
   linear: {

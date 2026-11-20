@@ -100,7 +100,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   return <ActivityDetail title={viewTitle} current={item && { service: item.app, title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
-        label={expanded ? 'Show action list' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
+        label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
       {item && <ActivityActionsMenu item={item} source={review?.source} claims={review?.claims}/>}
     </>}>
     {body}

@@ -173,15 +173,21 @@ export const remove = mutation({
   handler: async (ctx, { workspaceId, id }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
-    const workflow = await load(ctx, { userId, workspaceId }, id);
-    await cancelRuns(ctx, id, 'Canceled: the workflow was deleted.');
-    await syncSchedule(ctx, { ...workflow, enabled: false });
-    await ctx.db.delete('workflows', id);
-    // Its chats with the builder go too (a workflow keeps at most `maxChats`).
-    for (const chat of await ctx.db.query('workflowBuilds').withIndex('by_workflow_updated', (q) => q.eq('workflowId', id)).take(maxChats)) await removeBuild(ctx, chat);
-    await ctx.scheduler.runAfter(0, internal.workflows.manage.removeRuns, { workflowId: id });
+    await deleteWorkflow(ctx, await load(ctx, { userId, workspaceId }, id), 'Canceled: the workflow was deleted.');
   },
 });
+
+/** Stops a workflow's runs and schedule, deletes it with its builder chats, then removes its runs in the background. */
+export async function deleteWorkflow(ctx: MutationCtx, workflow: Doc<'workflows'>, note: string) {
+  await cancelRuns(ctx, workflow._id, note);
+  await syncSchedule(ctx, { ...workflow, enabled: false });
+  await ctx.db.delete('workflows', workflow._id);
+  // A workflow keeps at most `maxChats` chats with the builder.
+  for (const chat of await ctx.db.query('workflowBuilds').withIndex('by_workflow_updated', (q) => q.eq('workflowId', workflow._id)).take(maxChats)) {
+    await removeBuild(ctx, chat);
+  }
+  await ctx.scheduler.runAfter(0, internal.workflows.manage.removeRuns, { workflowId: workflow._id });
+}
 
 /** Deletes a deleted workflow's run history, in batches. Runs still finishing are cleaned up on a later pass. */
 export const removeRuns = internalMutation({

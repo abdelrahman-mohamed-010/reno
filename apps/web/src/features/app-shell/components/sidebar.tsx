@@ -1,4 +1,4 @@
-import type { ChangeEventHandler, Ref } from 'react';
+import type { ChangeEventHandler, MouseEvent, Ref } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import {
   Button, Disclosure, DisclosureContent, DisclosureTrigger, Icon, IconButton, Logo, SearchInput, StatusDot,
@@ -11,11 +11,13 @@ import { routes, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/rou
 import { useWorkspace } from '@/lib/workspace';
 import { AccountMenu } from './account-menu';
 
+// Every setting lives here, in the order activity flows: where it comes from, what is kept, what Reno does with it.
 const settingsSections = [
   { value: settingsRoutes.profile, label: 'Workspace profile', icon: 'workspace' },
   { value: settingsRoutes.devices, label: 'Devices', icon: 'laptop' },
-  { value: settingsRoutes.rules, label: 'Capture rules', icon: 'captureRules' },
   { value: settingsRoutes.integrations, label: 'Integrations', icon: 'plug' },
+  { value: settingsRoutes.rules, label: 'Capture rules', icon: 'captureRules' },
+  { value: workflowRoutes.settings, label: 'Automation', icon: 'zap' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 
 function NavItem({ href, icon, logo, children, count, hot, trailing, end = true, active }: {
@@ -65,6 +67,9 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
   const count = (value: number) => value ? overview?.partial ? `${value}+` : value : undefined;
   const collectorLinked = snapshot.machines.some((machine) => !machine.revokedAt);
   const pageUrl = (href: string) => workspaceHref(href, workspaceId);
+  const closeOnLink = (event: MouseEvent) => {
+    if (event.target instanceof Element && event.target.closest('a')) onNavigate();
+  };
   return <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation">
     <div className="flex items-center gap-(--space-2)">
       <WorkspacePicker workspaces={workspaces} active={workspace} onSelect={onPickWorkspace} onCreate={onCreate}
@@ -75,9 +80,7 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <SearchInput ref={searchRef} label="Search activity" value={search} placeholder="Search activity" shortcut="/" maxLength={240} onChange={onSearch}/>
       <IconButton boxed icon={dark ? 'sun' : 'moon'} label="Dark mode" aria-pressed={dark} onClick={toggleTheme}/>
     </div>
-    <nav className="nav" aria-label="Workspace" onClick={(event) => {
-      if (event.target instanceof Element && event.target.closest('a')) onNavigate();
-    }}>
+    <nav className="nav" aria-label="Workspace" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.inbox)} icon="attention" count={count(attention)}
         hot={attention > 0}>Needs attention</NavItem>
       <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)}>All actions</NavItem>
@@ -85,10 +88,11 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <NavItem href={pageUrl(routes.workflows)} icon="workflow" end={false} active={inWorkflows}>Workflows</NavItem>
       <NavItem href={pageUrl(workflowRoutes.allRuns)} icon="history">Runs</NavItem>
       <NavItem href={pageUrl(workflowRoutes.templates)} icon="templates">Templates</NavItem>
-      <NavItem href={pageUrl(workflowRoutes.settings)} icon="cog">Workflow settings</NavItem>
       <div className="navLabel">Setup</div>
       <SettingsMenu active={inSettings}/>
       <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor']}>Link agents</NavItem>
+    </nav>
+    <nav className="shrink-0 pt-(--space-2)" aria-label="Help" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.docs)} icon="book" end={false}>Docs</NavItem>
     </nav>
     {!collectorLinked && <div className="collectorCard">

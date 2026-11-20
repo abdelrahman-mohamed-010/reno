@@ -27,6 +27,8 @@
   --color-bad-bg: var(--bad-bg);
   --color-merge: var(--merge);
   --color-merge-bg: var(--merge-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
   --color-mute-bg: var(--mute-bg);
   --color-overlay: var(--overlay);
   --color-claude: var(--claude);
@@ -64,6 +66,9 @@
   --merge: #6d41c6;
   --merge-bg: #f1ecfc;
   --merge-line: #d9cbf6;
+  --info: #2563c9;
+  --info-bg: #e8f0fc;
+  --info-line: #c7d8f6;
   --mute-bg: #f0f1f3;
   --overlay: #12141955;
   --claude: #c65a3d;
@@ -124,6 +129,9 @@
   --merge: #b59cf6;
   --merge-bg: #2a2241;
   --merge-line: #40336a;
+  --info: #6fa2f5;
+  --info-bg: #1c2a44;
+  --info-line: #2a4067;
   --mute-bg: #24272f;
   --overlay: #08090bb0;
   --claude: #ed9b82;

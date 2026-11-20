@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './icon';
 
-export type Tone = 'warn' | 'bad' | 'ok' | 'mute' | 'brand' | 'merge' | 'outline';
+export type Tone = 'warn' | 'bad' | 'ok' | 'info' | 'mute' | 'brand' | 'merge' | 'outline';
 export function Chip({ tone = 'outline', icon, children }: { tone?: Tone; icon?: IconName; children: ReactNode }) {
   return <span className={`uiChip ${tone === 'outline' ? '' : tone}`}>{icon && <Icon name={icon} size={12}/>} {children}</span>;
 }

@@ -58,7 +58,7 @@ export type Settings = {
   overrides: { pattern: string; mode: 'show' | 'hide' }[];
   /** True once the notification settings below became workflows (see workflows/migration.ts). */
   workflowsMigrated?: boolean;
-  /** Workflow settings: no workflow starts while paused. */
+  /** Automation settings: no workflow starts while paused. */
   workflowsPaused?: boolean;
   /** Steps that undo or post corrections skip while this is on. */
   workflowChangesOff?: boolean;

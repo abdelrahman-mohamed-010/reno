@@ -191,6 +191,11 @@ textarea.uiInput {
   @apply bg-ok-bg;
   @apply [border-color:var(--ok-line)];
 }
+.uiChip.info {
+  @apply text-info;
+  @apply bg-info-bg;
+  @apply [border-color:var(--info-line)];
+}
 .uiChip.mute {
   @apply bg-mute-bg;
 }

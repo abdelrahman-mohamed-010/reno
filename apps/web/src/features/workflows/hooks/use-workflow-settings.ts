@@ -8,7 +8,7 @@ import type { FormContext } from '../nodes/types';
 
 type Change = { workflowsPaused?: boolean; workflowChangesOff?: boolean; workflowSlack?: SlackTarget | null };
 
-/** Workflow settings: pause every workflow, turn Undo and corrections off, the default Slack destination, quiet hours. */
+/** Automation settings: pause every workflow, turn Undo and corrections off, the default Slack destination, quiet hours. */
 export function useWorkflowSettings() {
   const { workspaceId, snapshot, toast } = useWorkspace();
   const update = useMutation(api.workspaces.settings.updateWorkflows);

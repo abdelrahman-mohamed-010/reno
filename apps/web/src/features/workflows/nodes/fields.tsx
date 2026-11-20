@@ -131,7 +131,7 @@ export function MessagePreview({ headline, format, context, slack }: { headline:
 
 export function QuietHoursField({ value, onChange }: { value: 'wait' | 'send'; onChange: (value: 'wait' | 'send') => void }) {
   return <ChoiceField label="During quiet hours" value={value} onChange={onChange}
-    description="Quiet hours are set in Workflow settings."
+    description="Quiet hours are set in Settings → Automation."
     options={[{ value: 'wait', label: 'Wait until they end' }, { value: 'send', label: 'Send right away' }]}/>;
 }
 
