@@ -8,7 +8,7 @@
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
 </p>
 
-<img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. Claude Code reports in Slack that a checkout timeout is fixed. Sentry records seven new events after the fix, and Reno flags the claim and suggests a reply in Slack.">
+<img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. Claude Code reports in Slack that a checkout timeout is fixed. Sentry records seven new events after the fix, so Reno marks the claim as stopped holding and suggests a reply in Slack. The list also shows a dropped database table, a false claim on a Linear issue and a failed Vercel deploy.">
 
 ---
 
@@ -17,8 +17,11 @@ Claude Code and Cursor now comment on pull requests, post in Slack and close Lin
 - **Captured agent actions, in one inbox.** Review comments, pull requests, Slack messages, Linear tickets, pushes and failed attempts from linked folders on your devices.
 - **Claims, checked.** When an agent tells someone "#310 is merged and CI is green", Reno checks GitHub, Linear and Sentry and marks it true, partly true or false, with the evidence. If it changes later, for example an error comes back, you hear about it.
 - **Undo.** Delete a comment, close a pull request or trash a ticket the agent created, in one confirmed click.
-- **Needs attention, not noise.** Force pushes, failures and wrong claims go to the top. Everything else stays quiet unless you ask for it.
+- **Needs attention, not noise.** Failures, wrong claims and destructive database changes go to the top. Everything else stays quiet unless you ask for it.
+- **Workflows.** Decide what happens next: a Slack message or an email when a claim is false, a CI check on pull requests agents open, a second look an hour later, or a daily digest. Start from a template, or describe it and let Ask Reno build the draft.
 - **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send the Slack messages and emails your workflows ask for, and perform supported actions such as Undo or Post correction when you request them (or when a workflow you opted in does, after a cancel window). Stored integration tokens are encrypted.
+
+<img src="docs/images/reno-workflows-light.png" alt="A Reno workflow on the canvas: when a claim couldn’t be fully checked, wait an hour and check it again. If the result changed, send a Slack message to #agent-alerts; if not, and you haven’t reviewed it, mark the item as needing attention.">
 
 Works with **Claude Code** and **Cursor's agent** (beta), checks against **GitHub**, **Linear**, **Slack** and **Sentry**, and records database changes in **Supabase**, **Neon**, **PlanetScale**, **PostgreSQL**, **MySQL**, **MongoDB** and **Redis**.
 
@@ -52,11 +55,11 @@ The collector receives hook events from Claude Code and Cursor. From linked fold
 
 `pnpm dev` runs your Reno backend locally. When you deploy your own copy, it stores activity and integration credentials in the Convex deployment you configured. Installing the collector or deploying Reno does not give the Reno maintainers access to that deployment, your machine, or your connected accounts.
 
-Optional integrations make requests to the services you connect. If you enable AI claim checks, your backend sends captured text and relevant context to Google Gemini using your configured key. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
+Optional integrations make requests to the services you connect. If you enable AI claim checks, your backend sends captured text and relevant context to Anthropic’s Claude or Google Gemini, using the key you configured. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
 
 ## Docs
 
-- [Using Reno](docs/using-reno.md): workspaces, folders, capture rules, Slack alerts
+- [Using Reno](docs/using-reno.md): workspaces, folders, capture rules, workflows
 - [Run your own Reno](docs/self-hosting.md): deploy, your own keys, updates
 - [Claim checks](docs/claims.md): how Reno reads and verifies what agents say
 - [GitHub App](docs/github-app.md): connecting GitHub with least privilege
