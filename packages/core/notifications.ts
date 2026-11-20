@@ -20,13 +20,15 @@ export function flagReasons(item: Attention): FlagReason[] {
   if (item.reviewed) return [];
   const reasons: FlagReason[] = [];
   if (item.result === 'error') reasons.push({ by: 'reno', label: 'failed write', message: 'The tool call returned an error.' });
+  const alarm = item.claimState === 'false' || item.claimState === 'broke_later';
   if (item.claimState === 'false') reasons.push({ by: 'reno', label: 'false claim', message: 'A claim in this message isn’t true.' });
   if (item.claimState === 'broke_later') reasons.push({ by: 'reno', label: 'claim stopped holding', message: 'A claim in this message stopped holding.' });
   if (item.sentryOutcome?.events) reasons.push({ by: 'reno', label: 'Sentry error came back', message: 'Sentry found new events after resolution.' });
   if (item.reviewRequested) {
     reasons.push({ by: 'capture rule', label: captureRuleLabel(actionCaptureRule(item)), message: 'Your capture rule requires review.' });
   }
-  if (item.claimAttention) reasons.push({ by: 'claim rule', label: 'review every claim', message: 'Your claim rule requires review.' });
+  // claimAttention is also set for a false claim, which Reno's own reason above already covers.
+  if (item.claimAttention && !alarm) reasons.push({ by: 'claim rule', label: 'review every claim', message: 'Your claim rule requires review.' });
   if (item.workflowFlag) {
     reasons.push({ by: 'workflow', label: item.workflowFlag.name, message: `The workflow “${item.workflowFlag.name}” flagged it.` });
   }

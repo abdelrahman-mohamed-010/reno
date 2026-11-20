@@ -144,6 +144,12 @@ export const claimStateRank: Record<ClaimState, number> = { broke_later: 6, fals
 export function worstClaimState(states: ClaimState[]): ClaimState | undefined {
   return states.reduce<ClaimState | undefined>((worst, state) => !worst || claimStateRank[state] > claimStateRank[worst] ? state : worst, undefined);
 }
+/**
+ * Whether Reno has any way to check a statement. One it never could (what the agent saw itself, work on its machine, a
+ * service Reno doesn't connect to) isn't a result: it isn't counted, doesn't need attention and starts no workflow.
+ */
+export const checkable = ({ checks }: { checks: readonly { name: string }[] }) => checks.some(({ name }) => name !== 'unsupported');
+
 export const claimAlarm = (state?: ClaimState) => state === 'false' || state === 'broke_later';
 
 export const claimStateLabels: Record<ClaimState, string> = {

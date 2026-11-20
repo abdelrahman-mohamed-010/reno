@@ -13,8 +13,8 @@ export const checkIcon: Record<CheckState, IconName> = { holds: 'good', fails: '
 export const checkStateLabel: Record<CheckState, string> = { holds: 'Holds', fails: 'Doesn’t hold', pending: 'Checking', unavailable: 'Not checked' };
 export const claimLabel = (state: ClaimState) => claimStateLabels[state];
 
-/** "3 of 4 verified", or an honest count of what couldn't be checked. */
-export function claimSummary(states: ClaimState[]) {
+/** "3 of 4 verified", or an honest count of what couldn't be checked, including statements Reno has no way to check. */
+export function claimSummary(states: ClaimState[], unchecked = 0) {
   if (!states.length) return undefined;
   const verified = states.filter((state) => state === 'true').length;
   const partly = states.filter((state) => state === 'partly').length;
@@ -24,5 +24,6 @@ export function claimSummary(states: ClaimState[]) {
   if (partly) parts.push(`${partly} partly`);
   if (wrong) parts.push(`${wrong} not holding`);
   if (unknown) parts.push(`${unknown} can’t tell`);
+  if (unchecked) parts.push(`${unchecked} not checked`);
   return parts.join(' · ');
 }

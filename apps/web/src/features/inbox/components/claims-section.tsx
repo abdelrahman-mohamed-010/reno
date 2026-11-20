@@ -85,6 +85,19 @@ export function ClaimsSection({ item, workspaceId, claims }: { item: Action; wor
     {!!state.claims?.length && <div className="overflow-hidden rounded-(--radius-card) border border-line">
       {state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state} defaultOpen={claim.id === firstDisputed}/>)}
     </div>}
+    {!!state.unchecked.length && <Disclosure className="mt-2">
+      <DisclosureTrigger asChild>
+        <Button variant="ghost" size="sm" className="group h-auto justify-start whitespace-normal px-0 text-left font-normal text-ink-3">
+          <span className="shrink-0 transition-transform group-data-[state=open]:rotate-90" aria-hidden><Icon name="right" size={13}/></span>
+          Not checked: {state.unchecked.length === 1 ? '1 statement' : `${state.unchecked.length} statements`} Reno has no way to check
+        </Button>
+      </DisclosureTrigger>
+      <DisclosureContent>
+        <ul className="grid gap-1 pt-1 pl-5 text-sm text-ink-3">
+          {state.unchecked.map((claim) => <li key={claim.id} className="wrap-anywhere">“{claim.quote}”</li>)}
+        </ul>
+      </DisclosureContent>
+    </Disclosure>}
     {state.offer && <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button size="sm" onClick={state.check}><Icon name="refresh" size={13}/>{state.offer.label}</Button>
       <span className="text-ink-3">{state.offer.why}</span>

@@ -3,7 +3,7 @@
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, env } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
+import { checkable, claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
 import { githubCommentLocation, linearReviewLocation } from '../../packages/core/comments';
 import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
@@ -199,8 +199,9 @@ export const save = internalMutation({
       const job = await schedule(ctx, claimId, checks, 0);
       if (job) await ctx.db.patch('statements', claimId, { job });
       else await ctx.db.patch('statements', claimId, { closedAt: now });
-      // A statement Reno can't check at all settles right away; workflows hear about it like any other result.
-      if (state !== 'checking') {
+      // A statement whose checks couldn't run settles right away, and workflows hear about it. One Reno has no way to check
+      // isn't a result.
+      if (state !== 'checking' && checkable(statement)) {
         await queueWorkflowEvent(ctx, { userId, workspaceId }, {
           type: 'claim', actionId: item.id, claimId: `${item.id}#${revision ? `${revision}:` : ''}${index}`, state, topic: statement.shareKey,
         });

@@ -1,7 +1,7 @@
 import { useAction, useMutation as useConvexMutation, useQuery } from 'convex/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { claimCheckOffer, claimNotes, claimSource, type Action } from '@reno/core';
+import { checkable, claimCheckOffer, claimNotes, claimSource, type Action } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
@@ -25,18 +25,21 @@ export function useClaims(item: Action, claims: ActionClaims | undefined, worksp
   // While results load, offer nothing rather than a button that might disappear.
   const offer = eligible && !(item.claimCount && claims === undefined)
     ? claimCheckOffer(item, claims?.flatMap(({ checks }) => checks)) : undefined;
+  // Statements Reno has no way to check aren't results: they're listed apart, and only beside ones it checked.
+  const shown = claims?.filter(checkable);
+  const unchecked = claims?.filter((claim) => !checkable(claim)) ?? [];
   const status = item.claimNote === claimNotes.checking ? 'checking' as const
-    : !item.claimCount && item.claimNote === claimNotes.none ? 'none' as const
+    : !item.claimCount && item.claimNote === claimNotes.none || shown?.length === 0 ? 'none' as const
       : !item.claimCount && item.claimNote ? 'failed' as const
         : item.claimCount ? 'checked' as const : 'unchecked' as const;
   return {
-    claims,
+    claims: shown, unchecked: shown?.length ? unchecked : [],
     loading: Boolean(item.claimCount) && claims === undefined,
     status,
     visible: status !== 'unchecked' || eligible,
     offer,
     check: () => void recheck({ workspaceId, actionId: item.id }).catch((error) => toast(readableError(error, 'Reno couldn’t start the check.'))),
-    summary: claims && claimSummary(claims.map(({ state }) => state)),
+    summary: shown && claimSummary(shown.map(({ state }) => state), unchecked.length),
     note: status === 'failed' ? item.claimNote : undefined,
     connectHref: workspaceHref(settingsRoutes.integrations, workspaceId),
     canPost: postable.has(item.app) && connected(item.app),
