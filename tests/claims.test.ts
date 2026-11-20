@@ -284,3 +284,61 @@ describe('claim checks', () => {
     expect(claim.checks[0].note).toContain('new events');
   });
 });
+
+describe('reading what was sent', () => {
+  const actions = (t: Awaited<ReturnType<typeof setup>>['t']) => t.run((ctx) => ctx.db.query('actions').collect());
+
+  it('reads a pull request description the agent wrote to a file from GitHub', async () => {
+    const fake = fixtures(() => [said('#43 is ready for review', [{ name: 'pr.open', pr: 43 }])]);
+    fake.pulls[43] = { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/43`, head: { sha, ref: 'fix' }, title: 'Fix checkout', body: '#43 is ready for review.' };
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true } });
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id: 'opened', sessionId: 'session', at: at(), kind: 'tool', tool: 'Bash', command: 'gh pr create --title "Fix checkout" --body-file body.md',
+      result: 'ok', repo, refs: { repo, pr: 43, url: `https://github.com/${repo}/pull/43` },
+    } });
+    await runJobs();
+    const item = (await actions(t)).find((row) => row.id.endsWith(':opened'))!;
+    expect(item.content).toBe('Fix checkout\n\n#43 is ready for review.');
+    expect(fake.calls()).toBe(1);
+    const [claim] = await account.query(api.claims.review.forAction, { workspaceId, actionId: item.id });
+    expect(claim).toMatchObject({ quote: '#43 is ready for review', state: 'true' });
+  });
+
+  it('finds the issue a Linear reply is about from the comment it answers', async () => {
+    fixtures(() => []);
+    const { t, route, at } = await setup();
+    const comment = (id: string, content: string, refs: Record<string, string>, destination?: string) => t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id, sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__linear__save_comment', result: 'ok', content, destination, refs,
+    } });
+    await comment('first', 'The export is ready.', { issue: 'ENG-40', commentId: 'comment-1' }, 'ENG-40');
+    await comment('reply', 'Yes, it sends totals now.', { parentId: 'comment-1', commentId: 'comment-2' });
+    expect((await actions(t)).find((row) => row.id.endsWith(':reply'))).toMatchObject({ destination: 'ENG-40', refs: { issue: 'ENG-40', parentId: 'comment-1' } });
+  });
+
+  it('reads a message again when it is still being checked long after every retry', async () => {
+    const fake = fixtures(() => [said('#308 is merged', [{ name: 'pr.merged', pr: 308 }])]);
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true } });
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id: 'stuck', sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__slack__post_message', result: 'ok', content: '#308 is merged.', repo, refs: {},
+    } });
+    // The read never ran: the scheduled job is dropped, as when a deployment restarts mid-run.
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query('_scheduled_functions').collect()) await ctx.scheduler.cancel(job._id);
+    });
+    const sweep = async (minutes: number) => {
+      vi.advanceTimersByTime(minutes * 60_000);
+      await t.mutation(internal.claims.reading.sweep, {});
+      await runJobs();
+    };
+    await sweep(30);
+    expect(fake.calls()).toBe(0);
+    await sweep(15);
+    expect(fake.calls()).toBe(1);
+    expect((await actions(t)).find((row) => row.id.endsWith(':stuck'))).toMatchObject({ claimCount: 1 });
+    await sweep(10);
+    expect(fake.calls()).toBe(1);
+  });
+});

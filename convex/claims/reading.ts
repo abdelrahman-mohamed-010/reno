@@ -3,12 +3,12 @@
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery, env } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, redact, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
+import { claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
 import { githubCommentLocation, linearReviewLocation } from '../../packages/core/comments';
 import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
-import { AiError, aiFailure, extractStatements } from './lib/reader';
-import { currentClaims, refreshAction, schedule, scope } from './lib/queue';
+import { AiError, aiFailure, extractionRequest, extractStatements } from './lib/reader';
+import { currentClaims, queueClaims, refreshAction, schedule, scope } from './lib/queue';
 import { claimCheck } from '../validators';
 import { readLinearIssueLinks } from '../integrations/providers/linear';
 import { queueWorkflowEvent } from '../workflows/lib/events';
@@ -47,23 +47,41 @@ export const extractionInput = internalQuery({
     const prs = new Map<string, { repo: string; pr: number }>();
     const issues = new Set<string>();
     const sentryIssues = new Set<string>();
+    const repos = new Set<string>(repo ? [repo] : []);
+    const opened = new Map<string, { repo: string; pr: number }>();
+    const posts: string[] = [];
     for (const row of recent) {
       const rowRepo = row.refs.repo ?? repo;
-      const captured = capturedPull(row);
+      if (row.refs.repo) repos.add(row.refs.repo);
+      const captured = capturedPull(row) ?? (row.app === 'github' && row.refs.repo && row.refs.pr ? { repo: row.refs.repo, pr: row.refs.pr } : undefined);
       const mentioned = row.result === 'ok' && row.content ? textReferences(row.content).prs : [];
       for (const pull of captured ? [captured, ...mentioned] : mentioned) prs.set(`${pull.repo.toLowerCase()}#${pull.pr}`, pull);
+      if (row.result === 'ok' && row.app === 'github' && /^(?:pr_open|create_pull_request)$/.test(row.type) && row.refs.repo && row.refs.pr) {
+        opened.set(`${row.refs.repo.toLowerCase()}#${row.refs.pr}`, { repo: row.refs.repo, pr: row.refs.pr });
+      }
       if (row.app === 'sentry' && row.refs.issue) sentryIssues.add(row.refs.issue);
       else if (row.refs.issue && /^[A-Z][A-Z0-9]*-\d+$/i.test(row.refs.issue)) issues.add(row.refs.issue.toUpperCase());
       else if (row.refs.issue && rowRepo && /^#\d+$/.test(row.refs.issue)) issues.add(`${rowRepo}${row.refs.issue}`);
+      if (row.id !== item.id && row.result === 'ok' && row.at <= item.at && ['slack', 'linear', 'github'].includes(row.app) && posts.length < 20) {
+        posts.push(`${row.title}${row.refs.issue && !row.title.includes(row.refs.issue) ? ` (${row.refs.issue})` : ''}`);
+      }
     }
+    const parent = recent.find((row) => row.id !== item.id && row.content && (
+      (item.app === 'slack' && item.refs.threadId && row.app === 'slack' && row.refs.messageId === item.refs.threadId) ||
+      (item.app === 'linear' && item.refs.parentId && row.app === 'linear' && row.refs.commentId === item.refs.parentId)));
     const text = item.content;
     const subject = capturedPull(item);
     if (subject) prs.set(`${subject.repo.toLowerCase()}#${subject.pr}`, subject);
+    const ownPr = opened.size === 1 ? [...opened.values()][0] : undefined;
     return {
       text, source: source.source, destination: item.destination, sessionId,
       linearIssue: item.app === 'linear' && /^[A-Z][A-Z0-9]*-\d+$/i.test(item.refs.issue ?? '') ? item.refs.issue : undefined,
-      context: { text, repo, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues], subject } satisfies ClaimContext,
-      session: { repo, branch: session?.branch },
+      context: {
+        text, repo, branch: session?.branch, prs: [...prs.values()], issues: [...issues], sentryIssues: [...sentryIssues], subject,
+        ownPr, repos: [...repos],
+      } satisfies ClaimContext,
+      session: { repo, branch: session?.branch, ownPr: ownPr && `${ownPr.repo}#${ownPr.pr}`, posts: posts.reverse() },
+      replyingTo: parent?.content?.slice(0, 1_500),
     };
   },
 });
@@ -136,20 +154,13 @@ export const extract = internalAction({
       } catch { /* Unavailable attachments leave the pull request unresolved. */ }
     }
     try {
-      const result = await extractStatements({
-        source: input.source, destination: input.destination, text: redact(input.text).slice(0, 5000),
-        session: {
-          repo: input.session.repo, branch: input.session.branch, issues: input.context.issues, sentryIssues: input.context.sentryIssues,
-          postedOn: input.context.subject && `${input.context.subject.repo}#${input.context.subject.pr}`,
-          pullRequests: [...context.prs, ...(context.relatedPrs ?? [])].map(({ repo, pr }) => `${repo}#${pr}`),
-        },
-      });
+      const result = await extractStatements(extractionRequest(input));
       raw = result.statements;
       await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
     } catch (error) {
       if (!(error instanceof AiError)) console.error(`Claim extraction failed: ${error instanceof Error ? error.message : String(error)}`);
-      const retryable = !(error instanceof AiError) || error.status === 429 || error.status >= 500;
-      if (retryable && attempt < 2) {
+      const retryable = !(error instanceof AiError) || error.status === 0 || error.status === 429 || error.status >= 500;
+      if (retryable && attempt < 5) {
         await ctx.scheduler.runAfter(60_000 * 2 ** attempt, internal.claims.reading.extract, { ...args, attempt: attempt + 1 });
         return;
       }
@@ -196,5 +207,26 @@ export const save = internalMutation({
       }
     }
     await refreshAction(ctx, item, settings);
+  },
+});
+
+// Every retry of a read ends within about 35 minutes. A message still "Checking…" 40 to 50 minutes after it was sent is
+// read once more; the window matches the cron's interval, so each message is swept once.
+export const sweep = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const stuckSince = now - 40 * 60_000;
+    const recent = await ctx.db.query('actions').withIndex('by_at', (q) => q.gte('at', stuckSince - 10 * 60_000).lt('at', stuckSince)).take(500);
+    const settings = new Map<string, Awaited<ReturnType<typeof loadSettings>>>();
+    let queued = 0;
+    for (const item of recent) {
+      if (queued >= 25) break;
+      if (item.claimNote !== claimNotes.checking || (item.agentEdit?.at ?? item.at) > stuckSince) continue;
+      if (await currentClaims(ctx, item.userId, item.id).first()) continue;
+      const key = `${item.userId}:${item.workspaceId ?? ''}`;
+      if (!settings.has(key)) settings.set(key, await loadSettings(ctx, { userId: item.userId, workspaceId: item.workspaceId }));
+      if (await queueClaims(ctx, settings.get(key)!, { userId: item.userId, workspaceId: item.workspaceId, actionId: item.id, item })) queued += 1;
+    }
   },
 });

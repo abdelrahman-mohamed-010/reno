@@ -17,6 +17,9 @@ const app = defineApp({
     GOOGLE_GENERATIVE_AI_API_KEY: v.optional(v.string()),
     RENO_GEMINI_MODEL: v.optional(v.string()),
     RENO_AI_MONTHLY_CALLS: v.optional(v.string()),
+    // Claims are read with claude-haiku-5-5 when this is set. RENO_CLAIMS_MODEL picks another claude-* or gemini-* model.
+    ANTHROPIC_API_KEY: v.optional(v.string()),
+    RENO_CLAIMS_MODEL: v.optional(v.string()),
     // The workflow builder's model. Defaults to RENO_GEMINI_MODEL; uses the same key and monthly budget.
     RENO_BUILDER_MODEL: v.optional(v.string()),
     // Sign-in with GitHub, and email codes.

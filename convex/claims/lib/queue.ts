@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { claimAlarm, claimMode, claimNotes, claimSource, worstClaimState, type Settings } from '../../../packages/core/index';
-import { aiConfigured } from './reader';
+import { claimsConfigured } from './reader';
 import { workspaceId } from '../../validators';
 
 /** A message to check: the action and the bits of it that decide whether it has claims. */
@@ -13,17 +13,18 @@ type ClaimJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: stri
 
 /** Marks a message as being checked, so it never looks unchecked while Reno works. False when it won't be checked. */
 export async function markChecking(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
-  if (!aiConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return false;
+  if (!claimsConfigured() || !claimSource(job.item) || claimMode(settings) === 'skip') return false;
   const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', job.userId).eq('id', job.actionId)).unique();
   if (item) await ctx.db.patch('actions', item._id, { claimNote: claimNotes.checking });
   return true;
 }
 
 export async function queueClaims(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
-  if (!await markChecking(ctx, settings, job)) return;
+  if (!await markChecking(ctx, settings, job)) return false;
   await ctx.scheduler.runAfter(0, internal.claims.reading.extract, {
     userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, attempt: 0, revision: job.item.agentEdit?.revision,
   });
+  return true;
 }
 
 export function currentClaims(ctx: QueryCtx | MutationCtx, userId: string, actionId: string) {

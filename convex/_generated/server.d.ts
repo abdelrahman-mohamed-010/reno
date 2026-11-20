@@ -30,6 +30,7 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly ANTHROPIC_API_KEY: string | undefined;
   readonly AUTH_GITHUB_ID: string | undefined;
   readonly AUTH_GITHUB_SECRET: string | undefined;
   readonly AUTH_RESEND_KEY: string | undefined;
@@ -37,6 +38,7 @@ type Env = {
   readonly RENO_AI_MONTHLY_CALLS: string | undefined;
   readonly RENO_AUTH_FROM: string | undefined;
   readonly RENO_BUILDER_MODEL: string | undefined;
+  readonly RENO_CLAIMS_MODEL: string | undefined;
   readonly RENO_ENCRYPTION_KEY: string | undefined;
   readonly RENO_GEMINI_MODEL: string | undefined;
   readonly RENO_GITHUB_APP_CLIENT_ID: string | undefined;

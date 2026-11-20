@@ -17,6 +17,7 @@ export const slackChannel = v.object({ id: v.string(), name: v.string(), private
 const text = v.optional(v.string());
 export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: text, issue: text, channel: text, messageId: text, threadId: text, commentId: text, author: text, project: text, deploymentId: text, url: text, review: text,
   sentryOrganization: text, sentryResolution: v.optional(v.boolean()), created: v.optional(v.boolean()), commentEdited: v.optional(v.boolean()),
+  branch: text, parentId: text, reviewers: v.optional(v.array(v.string())),
 });
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
@@ -53,12 +54,17 @@ export const action = v.object({
 });
 export const claimCheck = v.object({
   name: v.string(),
-  args: v.object({ repo: text, pr: v.optional(v.number()), issue: text, person: text, terms: v.optional(v.array(v.string())), what: text }),
+  args: v.object({
+    repo: text, pr: v.optional(v.number()), issue: text, person: text, terms: v.optional(v.array(v.string())), what: text,
+    ref: text, path: text, count: v.optional(v.number()), commit: text, base: text, app: text, where: text, state: text,
+    linkedBy: v.optional(v.union(v.literal('session'), v.literal('name'))),
+  }),
   state: v.union(v.literal('pending'), v.literal('holds'), v.literal('fails'), v.literal('unavailable')),
   unavailable: v.optional(v.union(v.literal('not_connected'), v.literal('no_access'), v.literal('unsupported'), v.literal('not_linked'),
     v.literal('provider_error'), v.literal('timeout'), v.literal('limit'))),
   note: text, evidence: v.array(v.object({ label: v.string(), value: v.string(), url: text, at: v.number() })),
   runs: v.number(), strike: v.optional(v.boolean()), done: v.boolean(), nextAt: v.optional(v.number()),
+  weak: v.optional(v.boolean()), later: v.optional(v.object({ runs: v.number(), heldAt: v.optional(v.number()) })),
   pinned: v.optional(v.object({ commit: text })),
 });
 export const claimFields = {

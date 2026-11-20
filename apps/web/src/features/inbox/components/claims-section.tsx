@@ -13,6 +13,7 @@ type Claim = ActionClaims[number];
 type ClaimsState = ReturnType<typeof useClaims>;
 
 const checkedAt = (at: number) => `${dateOf(at)}, ${timeOf(at)}`;
+const laterLabel = 'Later: ';
 
 function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
   return <div className="grid gap-3 border-t border-line-2 px-3 py-3 text-sm">
@@ -20,7 +21,8 @@ function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
     <ul className="grid gap-2" aria-label="Evidence">
       {claim.checks.map((check, index) => {
         const detail = check.state === 'unavailable' ? unavailableText(check) : check.note;
-        const latest = check.evidence.at(-1);
+        const latest = check.evidence.filter(({ label }) => !label.startsWith(laterLabel)).at(-1);
+        const later = check.later?.heldAt ? check.evidence.find(({ label }) => label.startsWith(laterLabel)) : undefined;
         return <li key={index} className="flex items-start gap-2">
           <span className="mt-0.5 shrink-0" aria-hidden><Icon name={checkIcon[check.state]} size={14}/></span>
           <div className="grid min-w-0 gap-0.5 wrap-anywhere">
@@ -28,7 +30,7 @@ function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
             {latest && <><strong className="text-[length:var(--text-xl)] font-semibold">{latest.value}</strong>
               <span className="text-ink-3">{latest.label} · checked {checkedAt(latest.at)}</span>
               <span className={claim.checks.length > 1 ? 'text-ink-2' : 'sr-only'}>{checkStateLabel[check.state]} · {checkLabel(check)}</span></>}
-            {detail && detail !== latest?.value && <span className="text-ink-3">{detail}</span>}
+            {detail && detail !== latest?.value && <span className="text-ink-3">{detail}</span>}            {later && <span className="text-ink-2">Became true later: {later.value}, {checkedAt(check.later!.heldAt!)}</span>}
             {check.unavailable === 'not_connected' && <Link className="text-brand underline" to={state.connectHref}>Connect it in Integrations</Link>}
           </div>
           {latest?.url && <span className="ml-auto shrink-0"><ActivitySourceLink compact href={latest.url} label={`Open evidence for ${checkLabel(check)}`}/></span>}

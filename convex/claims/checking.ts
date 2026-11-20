@@ -25,7 +25,14 @@ export const runContext = internalQuery({
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
     const [github, linear, sentry, item] = await Promise.all([connection('github'), connection('linear'), connection('sentry'),
       ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique()]);
-    return { claim, slackPeople: item && item.workspaceId === claim.workspaceId ? item.slackNames?.people : undefined, github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp }, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
+    const posts = claim.checks.some((check) => check.name === 'reno.posted') ? (await ctx.db.query('actions')
+      .withIndex('by_user_workspace_session_at', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('sessionId', claim.sessionId))
+      .order('desc').take(300)).flatMap((row) => row.result !== 'ok' || !['slack', 'linear', 'github'].includes(row.app) ? [] : [{
+      app: row.app, title: row.title, at: row.at, url: row.refs.url,
+      places: [row.destination, row.refs.issue, row.refs.channel, row.slackNames?.channel, row.refs.pr ? `#${row.refs.pr}` : undefined]
+        .filter((place): place is string => Boolean(place)),
+    }]) : undefined;
+    return { claim, posts, slackPeople: item && item.workspaceId === claim.workspaceId ? item.slackNames?.people : undefined, github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp }, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
   },
 });
 
@@ -34,7 +41,7 @@ export const run = internalAction({
   handler: async (ctx, { claimId, generation }): Promise<void> => {
     const data = await ctx.runQuery(internal.claims.checking.runContext, { claimId });
     if (!data || data.claim.generation !== generation || data.claim.closedAt) return;
-    const connections: Connections = { slackPeople: data.slackPeople };
+    const connections: Connections = { slackPeople: data.slackPeople, posts: data.posts };
     try {
       if (data.github) {
         // One read-only token per repository per run, however many checks need it.

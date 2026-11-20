@@ -118,6 +118,15 @@ export const ingest = internalMutation({
       result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,
       reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
     } : undefined;
+    if (action?.app === 'linear' && action.refs.parentId && !action.refs.issue) {
+      const parentId = action.refs.parentId;
+      const parent = await ctx.db.query('actions').withIndex('by_user_workspace_comment', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('app', 'linear').eq('refs.commentId', parentId)).first();
+      if (parent?.refs.issue) {
+        action.refs = { ...action.refs, issue: parent.refs.issue };
+        action.destination = parent.refs.issue;
+      }
+    }
     const merged = action && await mergeCapturedMessage(ctx, { userId, workspaceId }, action, settings);
     if (action && !merged) {
       await ctx.db.insert('actions', { ...action, userId, workspaceId });
@@ -128,6 +137,10 @@ export const ingest = internalMutation({
         await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
         await ctx.scheduler.runAfter(0, internal.inbox.comments.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
       } else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+      if (github && action.app === 'github' && action.result === 'ok' && !action.content && action.refs.repo && action.refs.pr &&
+        /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(action.type)) {
+        await ctx.scheduler.runAfter(5_000, internal.capture.pullRequests.readText, { userId, workspaceId, actionId: action.id, attempt: 0 });
+      }
       // A GitHub comment captured without its link or its text is filled in from GitHub, so the text, claims and Undo work.
       if (followUp(action) && github) {
         await ctx.scheduler.runAfter(5_000, internal.inbox.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });

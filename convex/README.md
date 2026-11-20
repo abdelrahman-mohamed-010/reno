@@ -64,8 +64,9 @@ the others for provider calls), and give it an editor entry in `apps/web/src/fea
 `event`; the domain that sees the event calls `queueWorkflowEvent` (`workflows/lib/events.ts`).
 
 **A claim check.** Add its name to `checkNames` in `packages/core/claims.ts`, describe it in the prompt in
-`claims/lib/reader.ts`, and implement it in `claims/lib/checks.ts`, where it returns `holds`, `fails` or `unavailable`
-with evidence.
+`claims/lib/reader.ts`, accept its arguments in `groundStatements` only when the message itself contains them, and
+implement it in `claims/lib/checks.ts`, where it returns `holds`, `fails` or `unavailable` with evidence. A check that
+can't be sure (a term not found in code, a post Reno didn't see) returns `unavailable`, never `fails`.
 
 **A feature.** Put its functions in its domain folder (or a new one) and its logic in that domain's `lib/`; logic several domains share goes in `model/`. Keep the
 handlers short: check access, call the model, return.
