@@ -235,6 +235,35 @@ textarea.uiInput {
   @apply [padding:var(--space-2)_var(--space-4)];
   @apply text-[length:var(--text-xs)];
 }
+/* A switch between a few views, such as Formatted | Markdown. */
+.uiSegmented {
+  @apply inline-flex;
+  @apply p-[2px];
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply bg-panel-2;
+}
+.uiSegmented button {
+  @apply [padding:2px_var(--space-4)];
+  @apply rounded-(--radius-input);
+  @apply text-ink-3;
+  @apply text-[length:var(--text-sm)];
+  @apply font-medium;
+}
+.uiSegmented button:hover:not(:disabled) {
+  @apply text-ink;
+}
+.uiSegmented button[aria-pressed="true"] {
+  @apply bg-panel;
+  @apply text-ink;
+  @apply [box-shadow:0_0_0_1px_var(--line)];
+}
+.uiSegmented button:disabled {
+  @apply opacity-50;
+}
+.uiSegmented button:focus-visible {
+  @apply [outline-offset:0];
+}
 .uiSelectContent {
   @apply [min-width:max(140px,var(--radix-select-trigger-width))];
   @apply max-h-(--radix-select-content-available-height);
