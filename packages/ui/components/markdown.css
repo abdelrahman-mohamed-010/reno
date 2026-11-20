@@ -109,3 +109,50 @@
 .messageText .markdown > * + * {
   @apply mt-(--space-3);
 }
+
+/* Editing a comment in place: the text keeps the message's size, and focus shows once, on the whole message. */
+.commentEditor {
+  @apply min-w-0;
+}
+.commentEditorBar {
+  @apply flex;
+  @apply flex-wrap;
+  @apply items-center;
+  @apply justify-between;
+  @apply gap-(--space-3);
+  @apply [padding:var(--space-2)_var(--space-4)];
+  @apply [border-bottom:1px_solid_var(--line-2)];
+}
+.commentEditorText {
+  @apply min-h-28;
+  @apply [padding:var(--space-5)_var(--space-6)];
+  @apply text-[length:var(--text-xl)];
+  @apply outline-none;
+}
+.commentEditorText :is(h1, h2, h3, h4, h5, h6) {
+  @apply font-semibold;
+  @apply text-[length:inherit];
+}
+.commentEditorText h1 {
+  @apply text-[length:1.2em];
+}
+.commentEditorText h2 {
+  @apply text-[length:1.1em];
+}
+textarea.commentEditorSource {
+  @apply block;
+  @apply min-h-28;
+  @apply [padding:var(--space-5)_var(--space-6)];
+  @apply [border:0];
+  @apply rounded-none;
+  @apply bg-transparent;
+  @apply [box-shadow:none];
+  @apply outline-none;
+  @apply resize-none;
+  @apply [field-sizing:content];
+  @apply [font:var(--text-lg)/1.55_var(--mono)];
+}
+.message:has(.commentEditorField:focus) {
+  @apply [border-color:var(--brand)];
+  @apply [box-shadow:0_0_0_2px_var(--brand-soft)];
+}

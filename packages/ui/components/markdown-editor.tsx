@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
-import { Button, Icon, Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger, Textarea, type IconName } from '../primitives';
+import { Button, Icon, IconButton, Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger, Segmented, Textarea, type IconName } from '../primitives';
 import { commentMarkdownExtensions, formatCommentSource, preservesCommentMarkdown, serializeCommentMarkdown, type CommentFormat } from './comment-markdown';
 import { RichText } from './markdown';
 
 const rawHtml = /<(?:!--|\/?[a-z][\w-]*(?:\s|\/?>))/i;
 const editorProps = {
-  attributes: {
-    role: 'textbox', 'aria-label': 'Edit comment', 'aria-multiline': 'true',
-    class: 'markdown min-h-28 px-3 py-2 outline-none wrap-anywhere [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold',
-  },
+  attributes: { role: 'textbox', 'aria-label': 'Edit comment', 'aria-multiline': 'true', class: 'markdown commentEditorText commentEditorField' },
 };
 const tools = [
   { mark: 'bold', icon: 'bold', label: 'Bold', run: (editor: Editor) => editor.chain().focus().toggleBold().run() },
@@ -47,11 +44,9 @@ function Formatting({ editor, disabled, source, formatSource }: {
         </MenuItem>)}
       </MenuContent></MenuPortal>
     </Menu>
-    {tools.map(({ mark, icon, label, run }, index) => <Button key={label} size="sm" variant="ghost" className="uiIconButton aria-pressed:bg-panel-2"
-      type="button" disabled={disabled} aria-label={label} aria-pressed={source ? undefined : state?.active[index]} title={label}
-      onMouseDown={(event) => event.preventDefault()} onClick={() => editor ? run(editor) : formatSource(mark)}>
-      <Icon name={icon} size={15}/>
-    </Button>)}
+    {tools.map(({ mark, icon, label, run }, index) => <IconButton key={label} icon={icon} label={label} size="sm" className="aria-pressed:bg-panel-2"
+      disabled={disabled} aria-pressed={source ? undefined : state?.active[index]}
+      onMouseDown={(event) => event.preventDefault()} onClick={() => editor ? run(editor) : formatSource(mark)}/>)}
   </div>;
 }
 
@@ -90,25 +85,20 @@ export default function MarkdownEditor({ value, onChange, disabled = false }: {
     onChange(formatted.text);
     requestAnimationFrame(() => { input.focus(); input.setSelectionRange(formatted.start, formatted.end); });
   };
-  return <div className="min-w-0">
-    <div className="flex items-start justify-between gap-2 border-b border-line px-2 py-1">
+  return <div className="commentEditor">
+    <div className="commentEditorBar">
       <Formatting editor={!markdown && visual ? editor : null} disabled={disabled || !markdown && !visual}
         source={markdown} formatSource={formatSource}/>
-      <div className="flex shrink-0 items-center gap-0.5 border-l border-line pl-2" role="group" aria-label="Editor view">
-        <Button variant="ghost" size="sm" type="button" className="uiIconButton aria-pressed:bg-panel-2"
-          aria-label={visual ? 'Rich text' : 'Preview'} title={visual ? 'Rich text' : 'Preview'}
-          aria-pressed={!markdown} onClick={() => changeTab('formatted')}><Icon name="preview" size={15}/></Button>
-        <Button variant="ghost" size="sm" type="button" className="uiIconButton aria-pressed:bg-panel-2"
-          aria-label="Markdown" title="Markdown" aria-pressed={markdown} onClick={() => changeTab('markdown')}><Icon name="terminal" size={15}/></Button>
-      </div>
+      <Segmented label="Editor view" value={tab} onChange={changeTab}
+        options={[{ value: 'formatted', label: visual ? 'Formatted' : 'Preview' }, { value: 'markdown', label: 'Markdown' }]}/>
     </div>
     {markdown
       ? <Textarea ref={sourceInput} aria-label="Edit comment" aria-multiline="true" spellCheck={false} disabled={disabled} value={value}
-        onChange={(event) => onChange(event.currentTarget.value)} className="min-h-28 rounded-none border-0 py-2 font-mono text-sm"/>
-      : visual ? <EditorContent editor={editor} className="min-w-0 focus-within:ring-1 focus-within:ring-inset focus-within:ring-line"/>
-        : <div className="min-h-28 px-3 py-2">
-        <p className="mb-2 text-sm text-ink-3">Edit this formatting in Markdown.</p>
-        <RichText>{value}</RichText>
+        onChange={(event) => onChange(event.currentTarget.value)} className="commentEditorSource commentEditorField"/>
+      : visual ? <EditorContent editor={editor} className="min-w-0"/>
+        : <div className="commentEditorText">
+          <p className="text-[length:var(--text-sm)] text-ink-3">Edit this formatting in Markdown.</p>
+          <RichText>{value}</RichText>
         </div>}
   </div>;
 }

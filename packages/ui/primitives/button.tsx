@@ -31,3 +31,13 @@ export function Hint({ label, side = 'top', children }: { label: ReactNode; side
   </Tooltip.Root>;
 }
 export const TooltipProvider = Tooltip.Provider;
+
+/** A small switch between a few views, labeled in words so it needs no tooltip. */
+export function Segmented<T extends string>({ label, value, options, onChange, disabled }: {
+  label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; disabled?: boolean;
+}) {
+  return <div className="uiSegmented" role="group" aria-label={label}>
+    {options.map((option) => <button key={option.value} type="button" aria-pressed={option.value === value} disabled={disabled}
+      onClick={() => onChange(option.value)}>{option.label}</button>)}
+  </div>;
+}

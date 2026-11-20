@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import {
   ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, DateRangeCalendar, Empty, Field, Form,
-  FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MessageBody, MessageSurface, Modal, Select,
+  FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MarkdownEditor, MessageBody, MessageSkeleton, MessageSurface, Modal, Select,
   SettingRow, SettingsGroup, Skeleton, Switch,
 } from './index';
 
@@ -111,3 +111,22 @@ function CalendarControls() {
   </div>;
 }
 export const Calendar: Story = { render: () => <CalendarControls/> };
+
+const comment = 'The retry fix is merged in **#418**. Checkout calls now time out after `8s` and retry once.\n\n- Raised the payment provider timeout\n- Added a single retry';
+function CommentEditing() {
+  const [draft, setDraft] = useState(comment);
+  return <div className="grid max-w-xl gap-4">
+    <MessageSurface service="github" destination="acme/storefront#418">
+      <MessageBody service="claude" author="Maya Chen" via="Claude Code" time={{ text: '09:42', dateTime: '2026-11-20T09:42:00Z' }}>{comment}</MessageBody>
+    </MessageSurface>
+    <MessageSurface service="github" destination="acme/storefront#418" badge="Editing">
+      <Form className="gap-0" onSubmit={(event) => event.preventDefault()}>
+        <Suspense fallback={<MessageSkeleton label="Loading the editor"/>}><MarkdownEditor value={draft} onChange={setDraft}/></Suspense>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
+          <Button size="sm">Cancel</Button><Button size="sm" type="submit" variant="primary">Save changes</Button>
+        </div>
+      </Form>
+    </MessageSurface>
+  </div>;
+}
+export const CommentEditor: Story = { render: () => <CommentEditing/> };
