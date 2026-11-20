@@ -6,7 +6,7 @@ Choose **Create an account**. Sign in with the same email and password in anothe
 
 To link Claude Code or Cursor, choose **Link agents** in Reno, copy the setup command, and paste it into a terminal on the device you want to link. The command uses `npx` and requires Node.js 22.18 or newer. It installs a persistent collector under your user account and adds hooks to the Claude profiles it discovers. Run a fresh setup command on an existing device to upgrade its collector.
 
-## Cursor's agent
+## Cursor's agent (beta)
 
 When Cursor is installed, the same setup command also adds Reno to `~/.cursor/hooks.json` (next to any hooks you already have), so actions by Cursor's own agent are captured and shown as **Cursor**. Reno only runs for shell and MCP calls, never for file reads or edits. Cursor also runs Claude Code's hooks by default; Reno ignores those calls, so nothing is recorded twice. A failed MCP call is recorded only when its tool name names the app, because Cursor doesn't report the server for failures. `logout` removes Reno's Cursor hooks and keeps yours.
 

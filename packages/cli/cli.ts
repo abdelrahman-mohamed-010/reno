@@ -19,6 +19,8 @@ const hookHome = ['capture', 'flush'].includes(process.argv[2] ?? '') && process
   ? process.argv[4] : undefined;
 const directory = resolve(hookHome ?? process.env.RENO_COLLECTOR_HOME ?? join(homedir(), '.reno-collector'));
 const queue = join(directory, 'queue');
+// <time>-<call>[-<write>]-<pid>.json: a command's second and later writes add their position.
+const queueFile = /^\d+-[a-f0-9]{64}(?:-\d+)?-\d+\.json$/;
 const configFile = join(directory, 'config.json');
 const installedCollector = join(directory, 'agent-review.mjs');
 const tokenStore = credential(directory);
@@ -304,7 +306,7 @@ async function flush() {
         continue;
       }
       if (routes === null) return;
-      const files = readdirSync(queue).filter((name) => /^\d+-[a-f0-9]{64}-\d+\.json$/.test(name)).sort();
+      const files = readdirSync(queue).filter((name) => queueFile.test(name)).sort();
       if (files.length === 0) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         if (!readdirSync(queue).some((name) => name.endsWith('.json'))) return;
@@ -361,7 +363,7 @@ async function main() {
     updateCursorHooks(false);
     tokenStore.remove();
     unlinkSync(configFile);
-    for (const file of readdirSync(queue).filter((name) => /^\d+-[a-f0-9]{64}-\d+\.json$/.test(name))) unlinkSync(join(queue, file));
+    for (const file of readdirSync(queue).filter((name) => queueFile.test(name))) unlinkSync(join(queue, file));
     console.log('Reno is unlinked.');
     return;
   }

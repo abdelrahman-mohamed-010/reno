@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Button, Chip, Icon, Logo, PageHeader, SetupStep, SetupSteps } from '@reno/ui';
+import { Button, Callout, Chip, Icon, Logo, PageHeader, SetupStep, SetupSteps } from '@reno/ui';
 import type { Snapshot } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
@@ -29,11 +29,12 @@ export function Onboarding({ snapshot, workspaceId, workspaceName, siteUrl, toas
             </Button>
           </>}
           <div id="collector-setup" hidden={linked && !showSetup} className={linked ? 'mt-(--space-3)' : ''}>
-            <p className="mb-(--space-3) flex flex-wrap items-center gap-(--space-3)" aria-label="Supported agents">
+            <p className="mb-(--space-2) flex flex-wrap items-center gap-(--space-3)" aria-label="Supported agents">
               <span className="text-ink-3">Works with</span>
               <span className="inline-flex items-center gap-(--space-2)"><Logo name="claude" size={16}/>Claude Code</span>
               <span className="inline-flex items-center gap-(--space-2)"><Logo name="cursor" size={16}/>Cursor</span>
             </p>
+            <Callout size="sm" title="Cursor is in beta" className="mb-(--space-3)">It’s tested less than Claude Code, so Reno may miss some of Cursor’s actions.</Callout>
             <p>Run the setup command once on each device you want to link. It sets up every supported agent it finds on that device. It works from any folder with Node.js 22.18 or newer.</p>
             {command && <pre className="command">{command}</pre>}
             <div className="stepActions">
