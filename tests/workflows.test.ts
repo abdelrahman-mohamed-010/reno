@@ -483,7 +483,8 @@ describe('safety rules', () => {
       await action(`wrong-${index}`);
       await falseClaim(`wrong-${index}`);
     }
-    await runAll();
+    // Past the 10-minute cancel window but within the hour: a false claim is looked at again an hour later.
+    await settle(15 * 60);
     expect(fake.github.filter(({ method }) => method === 'DELETE')).toHaveLength(5);
     const skipped = await t.run((ctx) => ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', user)).collect());
     expect(skipped.filter((row) => row.id.startsWith('wrong-') && !row.undone)).toHaveLength(1);

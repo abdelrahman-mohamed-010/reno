@@ -493,6 +493,12 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('link', { name: 'All actions' }).click();
     await expect(page.getByRole('button', { name: /Pushed to GitHub/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Commented on a pull request/ })).toHaveCount(1);
+    // One command, two writes: both reach Reno, not only the first.
+    await cli(['capture'], { ...comment, tool_use_id: 'push-and-open',
+      tool_input: { command: 'git push -u origin fixture-branch && gh pr create --repo example/fixture --title "Fixture change" --body "Adds the fixture."' },
+      tool_response: { stdout: 'https://github.com/example/fixture/pull/14', stderr: 'To https://github.com/example/fixture.git\n * [new branch]      fixture-branch -> fixture-branch' } });
+    await expect(page.getByRole('button', { name: /Opened pull request #14/ })).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /Pushed fixture-branch to fixture/ })).toHaveCount(1);
     await cli(['capture'], {
       hook_event_name: 'PostToolUseFailure', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'mcp__slack__post_message',
       tool_use_id: 'failed-message', tool_input: { channel: '#weekly-notes', text: 'Weekly notes.' }, error: 'not_in_channel',

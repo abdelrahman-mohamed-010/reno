@@ -15,7 +15,7 @@ const basics: DocArticle[] = [
     slug: 'link-agents', title: 'Link Claude Code or Cursor', navTitle: 'Link agents',
     summary: 'Set up the collector on a device and capture activity from your project folders.',
     sections: [
-      { heading: 'Set up a device', body: 'Open **Link agents** in Reno and copy the setup command. Run it in a terminal with Node.js 22.18 or later. The same setup adds hooks for Claude Code and Cursor when their profiles are available.' },
+      { heading: 'Set up a device', body: 'Open **Link agents** in Reno and copy the setup command. Run it in a terminal with Node.js 22.18 or later. The same setup adds hooks for Claude Code and Cursor when their profiles are available. Cursor support is in beta: it is tested less than Claude Code, so Reno may miss some of Cursor’s actions.' },
       { heading: 'Start capturing activity', body: 'Open **Settings → Devices → Link folder**. Choose the device and enter the full project folder path. Then start or resume an agent session in that folder.' },
     ],
     action: { label: 'Open Link agents', path: routes.onboarding },
