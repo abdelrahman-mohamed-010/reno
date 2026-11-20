@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, resolve } from 'node:path';
 import { z } from 'zod';
-import { classify, clean, commentOperation, redact, shellWrite, type Capture } from '../core/index';
-import { captureSchema, refsSchema } from '../core/capture-schema';
+import { classify, clean, commentOperation, redact, shellWrites, type Capture, type ShellWrite } from '../core/index';
+import { captureSchema, contentLimit, refsSchema } from '../core/capture-schema';
 import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewLocation } from '../core/comments';
 import { githubCommentPatch } from '../core/shell';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
@@ -114,7 +115,7 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
     .flatMap((value) => string(value) ?? []);
   const reportedBody = base.result === 'ok' ? string(comment.body ?? comment.text) : undefined;
   const issuedBody = string(input.body ?? input.text ?? input.content ?? input.comment ?? input.message);
-  const content = text(reportedBody ?? issuedBody ?? literalCommentBody(shell, base.tool?.toLowerCase() === 'powershell'), 5000);
+  const content = text(reportedBody ?? issuedBody ?? literalCommentBody(shell, base.tool?.toLowerCase() === 'powershell'), contentLimit);
 
   if (app === 'github') {
     const patch = githubCommentPatch(shell);
@@ -194,43 +195,98 @@ function sentryResolutionRefs(tool: string, input: Record<string, unknown>, resp
   };
 }
 
-export function normalize(payload: unknown, at = Date.now()): { record: Capture; cwd?: string } | null {
+export type Normalized = { record: Capture; cwd?: string; dir?: string; dirUnknown?: boolean };
+
+// git prints where it pushed on stderr.
+function outputText(value: unknown) {
+  const row = object(value);
+  const blocks = Array.isArray(row.content) ? row.content : Array.isArray(value) ? value : [];
+  return [value, row.stdout, row.stderr, row.output, ...blocks.slice(0, 5).map((block) => object(block).text)]
+    .flatMap((entry) => typeof entry === 'string' ? [entry.slice(0, 20_000)] : []).join('\n');
+}
+
+export type PushResult = { repo?: string; branch?: string; commit?: string };
+export function pushResults(output: string): PushResult[] {
+  const results: PushResult[] = [];
+  let current: PushResult | undefined;
+  for (const line of output.split(/\r?\n/)) {
+    const target = /^To\s+(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?\s*$/i.exec(line.trim());
+    if (target) { current = { repo: `${target[1]}/${target[2]}` }; results.push(current); continue; }
+    const ref = /^\s*[+*-]?\s*(?:([a-f0-9]{7,40})(?:\.\.\.?([a-f0-9]{7,40}))?|\[[\w\s]+\])\s+(\S+)\s+->\s+(\S+)/i.exec(line);
+    if (current && ref && !current.branch) {
+      current.branch = ref[4].replace(/^refs\/heads\//, '');
+      const commit = ref[2] ?? undefined;
+      if (commit) current.commit = commit;
+    }
+  }
+  return results;
+}
+
+export function normalizeAll(payload: unknown, at = Date.now()): Normalized[] {
   const parsed = hook.safeParse(payload);
-  if (!parsed.success) return null;
-  const { hook_event_name: event, session_id, cwd } = parsed.data;
+  if (!parsed.success) return [];
   const tool = parsed.data.tool_name;
   const input = parsed.data.tool_input ?? {};
-  const response = resultPayload(parsed.data.tool_response);
+  const writes = tool && /^(bash|powershell)$/i.test(tool) && typeof input.command === 'string' ? shellWrites(input.command, tool) : [];
+  if (!writes.length) {
+    const one = normalizeOne(parsed.data, at);
+    return one ? [one] : [];
+  }
+  const pushes = pushResults(outputText(parsed.data.tool_response));
+  let next = 0;
+  return writes.flatMap((write, index) => {
+    const push = /(?:^|_)push$/.test(write.type) ? pushes[next++] : undefined;
+    return normalizeOne(parsed.data, at, { write, index, push, count: writes.length }) ?? [];
+  });
+}
+
+export const normalize = (payload: unknown, at = Date.now()): Normalized | null => normalizeAll(payload, at)[0] ?? null;
+
+function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: ShellWrite; index: number; push?: PushResult; count: number }): Normalized | null {
+  const { hook_event_name: event, session_id, cwd } = data;
+  const tool = data.tool_name;
+  const input = data.tool_input ?? {};
+  const response = resultPayload(data.tool_response);
   const kind = event === 'SessionStart' ? 'start' : event === 'SessionEnd' ? 'end' : 'tool';
-  const id = createHash('sha256').update(JSON.stringify([
-    session_id, event, parsed.data.tool_use_id ?? (kind === 'tool' ? input : event),
+  const call = createHash('sha256').update(JSON.stringify([
+    session_id, event, data.tool_use_id ?? (kind === 'tool' ? input : event),
   ])).digest('hex');
-  const remote = tool && /^(bash|powershell)$/i.test(tool) && typeof input.command === 'string'
-    ? shellWrite(input.command, tool)
-    : undefined;
+  // The first write keeps the call's ID, so records from older collectors still count as repeats.
+  const id = shell?.index ? `${call}:${shell.index + 1}` : call;
+  const remote = shell?.write;
   const shellTarget = githubShellTarget(remote?.source);
   const patch = githubCommentPatch(remote?.source);
   const issue = object(response.issue);
   const message = object(response.message);
   const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
     (shellTarget?.direct?.parent === 'pull' ? shellTarget.direct.number : undefined) ??
-    remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit)\s+#?(\d+)/i)?.[1] ??
+    remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit|review|ready)\s+#?(\d+)/i)?.[1] ??
     (/^gh pr /i.test(remote?.command ?? '') || /pull_request|pullrequest/i.test(tool ?? '') ? input.number ?? response.number : undefined);
   const number = Number(prNumber);
-  const stringifiedResponse = typeof parsed.data.tool_response === 'string' ? parsed.data.tool_response.slice(0, 1000) : '';
+  const stringifiedResponse = typeof data.tool_response === 'string' ? data.tool_response.slice(0, 1000) : '';
+  const reviewers = remote?.type === 'review_request' || remote?.type === 'pr_open'
+    ? [...new Set(shellArgs(remote.source).flatMap((arg, index, args) => ['--add-reviewer', '--reviewer', '-r'].includes(args[index - 1] ?? '')
+      ? arg.split(',').map((login) => login.trim().replace(/^@/, '')).filter((login) => /^[\w.-]{1,100}$/.test(login)) : []))].slice(0, 10)
+    : [];
+  const pushed = shell?.push;
   const refs = refsSchema.parse({
     pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
-    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(patch?.repo ?? shellTarget?.repo, 160),
+    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(patch?.repo ?? shellTarget?.repo ?? pushed?.repo, 160),
     issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
-      remote?.source.match(/^gh\s+issue\s+comment\s+(\d+)/i)?.[1], 80),
+      remote?.source.match(/^gh\s+issue\s+(?:comment|close)\s+#?(\d+)/i)?.[1], 80),
     channel: text(response.channel ?? response.channel_id ?? input.channel ?? input.channel_id ?? input.channelId, 100),
     messageId: text(response.ts ?? message.ts ?? response.message_ts, 40),
     threadId: text(message.thread_ts ?? input.thread_ts ?? input.threadTs, 40),
     project: text(input.project ?? input.projectId ?? response.project, 100),
     // Linear's save_issue creates an issue when it is called without one.
     created: /linear/i.test(tool ?? '') && /(?:^|_)save_issue$/i.test(tool ?? '') && !(input.id ?? input.issueId ?? input.issue_id) ? true : undefined,
+    parentId: /linear/i.test(tool ?? '') ? text(input.parentId ?? input.parent_id, 80) : undefined,
+    branch: text(pushed?.branch, 160),
+    commit: pushed?.commit && /^[a-f0-9]{7,40}$/i.test(pushed.commit) ? pushed.commit : undefined,
+    reviewers: reviewers.length ? reviewers : undefined,
     url: safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url) ??
-      stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]),
+      // With several writes, a printed link may belong to another one.
+      (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0])),
   });
   const destination = text(input.channel_name ?? input.channel ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
   const mutation = object(object(response.data).commentCreate ?? object(response.data).commentUpdate);
@@ -244,7 +300,7 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   } satisfies Capture;
   const real = classify(base);
   const comment = real && (real.app === 'github' || real.app === 'linear') && commentOperation(real)
-    ? commentDetails(base, real.app, input, response, parsed.data.tool_response, remote?.source) : undefined;
+    ? commentDetails(base, real.app, input, response, data.tool_response, remote?.source) : undefined;
   const slackEdit = real?.app === 'slack' && real.type === 'message_edit';
   const slackEditBody = slackEdit && !failed ? string(message.text ?? response.text) : undefined;
   const outbound = real?.app === 'slack' || real?.app === 'linear';
@@ -253,7 +309,7 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   // than the working folder (gh pr create --repo, or a cd first), and pairing the folder's repo with the URL's
   // number would point at a different pull request. Only a single, unambiguous URL is used.
   const printedUrls = pullRequest && (!refs.pr || !refs.repo)
-    ? [...new Map([refs.url ?? '', ...outputUrls(parsed.data.tool_response)]
+    ? [...new Map([refs.url ?? '', ...outputUrls(data.tool_response)]
       .map((url) => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})\/?$/.exec(url))
       .flatMap((match) => match && (!refs.pr || Number(match[2]) === refs.pr) && (!refs.repo || match[1].toLowerCase() === refs.repo.toLowerCase())
         ? [[`${match[1].toLowerCase()}#${match[2]}`, match] as const] : [])).values()]
@@ -263,16 +319,16 @@ export function normalize(payload: unknown, at = Date.now()): { record: Capture;
   const canonicalPr = real?.app === 'github' && refs.repo && refs.pr && /^[\w.-]+\/[\w.-]+$/.test(refs.repo)
     ? `https://github.com/${refs.repo}/pull/${refs.pr}` : undefined;
   const record = clean({ ...base,
-    content: pullRequest ? text(pullRequestText(input, remote?.source), 5000)
-      : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), 5000) : undefined,
+    content: pullRequest ? text(pullRequestText(input, remote?.source), contentLimit)
+      : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), contentLimit) : undefined,
     ...(slackEdit && { refs: { ...refs, messageId: refs.messageId ?? text(input.ts ?? input.message_ts ?? input.messageTs ?? input.message_id ?? input.messageId, 40) } }),
     ...(printedUrl && printedPr && { refs: { ...refs, repo: printedUrl[1], pr: printedPr, url: `https://github.com/${printedUrl[1]}/pull/${printedPr}` } }),
     ...(printedUrls.length > 1 && { refs: { ...refs, url: undefined } }),
     ...(canonicalPr && !refs.url && !printedUrl && { refs: { ...refs, url: canonicalPr } }),
     ...comment,
-    error: failed && real ? text(parsed.data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
+    error: failed && real ? text(data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });
-  return { record: captureSchema.parse(record), cwd };
+  return { record: captureSchema.parse(record), cwd, ...(remote?.dir && { dir: remote.dir }), ...(remote?.dirUnknown && { dirUnknown: true }) };
 }
 
 function safeUrl(value?: string) {
@@ -286,11 +342,18 @@ function safeUrl(value?: string) {
   } catch { return undefined; }
 }
 
-export function enrich(capture: Capture, cwd?: string): Capture {
+export function localPath(dir: string, platform = process.platform) {
+  const home = dir.replace(/^~(?=[\\/]|$)/, homedir());
+  return platform === 'win32' ? home.replace(/^\/([a-z])(?=\/|$)/i, (_, drive: string) => `${drive.toUpperCase()}:`) : home;
+}
+
+export function enrich(capture: Capture, cwd?: string, place: { dir?: string; dirUnknown?: boolean } = {}): Capture {
   if (!cwd || capture.kind === 'end') return capture;
+  const where = place.dir ? resolve(cwd, localPath(place.dir)) : cwd;
   function git(...args: string[]) {
+    if (place.dirUnknown) return '';
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 1000 }).trim();
+      return execFileSync('git', args, { cwd: where, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 1000 }).trim();
     } catch { return ''; }
   }
   const remote = git('config', '--get', 'remote.origin.url');
@@ -335,9 +398,9 @@ const jsonValue = (value: unknown) => {
 const providerName = /(?:^|[^a-z])(slack|linear|github|vercel|sentry)(?:$|[^a-z])/i;
 const mcpPart = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
 
-export function normalizeCursor(payload: unknown, at = Date.now()) {
+export function normalizeCursorAll(payload: unknown, at = Date.now()): Normalized[] {
   const parsed = cursorHook.safeParse(payload);
-  if (!parsed.success) return null;
+  if (!parsed.success) return [];
   const event = parsed.data;
   const cwd = event.cwd ?? event.workspace_roots?.[0];
   const session = { session_id: event.conversation_id, cwd };
@@ -352,7 +415,7 @@ export function normalizeCursor(payload: unknown, at = Date.now()) {
     case 'sessionEnd': translated = { ...session, hook_event_name: 'SessionEnd' }; break;
     case 'postToolUse':
       // MCP calls are taken from afterMCPExecution, which names the server. Other tools don't act outside the machine.
-      if (event.tool_name !== 'Shell' || !command) return null;
+      if (event.tool_name !== 'Shell' || !command) return [];
       translated = { ...session, hook_event_name: 'PostToolUse', tool_name: shell, tool_use_id: event.tool_use_id, tool_input: command,
         tool_response: jsonValue(event.tool_output) };
       break;
@@ -364,13 +427,13 @@ export function normalizeCursor(payload: unknown, at = Date.now()) {
       // A failed MCP call here doesn't say which server it was. Record it only when the tool name itself says.
       const tool = /^MCP:(.+)$/.exec(event.tool_name ?? '')?.[1];
       const app = tool && providerName.exec(tool)?.[1];
-      if (!tool || !app) return null;
+      if (!tool || !app) return [];
       translated = { ...session, hook_event_name: 'PostToolUseFailure', tool_name: `mcp__${app.toLowerCase()}__${mcpPart(tool)}`,
         tool_use_id: event.tool_use_id, tool_input: input && typeof input === 'object' ? input : {}, error: event.error_message };
       break;
     }
     case 'afterMCPExecution': {
-      if (!event.mcp_server_name || !event.tool_name) return null;
+      if (!event.mcp_server_name || !event.tool_name) return [];
       const name = `mcp__${mcpPart(event.mcp_server_name)}__${mcpPart(event.tool_name.replace(/^MCP:/, ''))}`;
       // afterMCPExecution has no tool_use_id. The turn, tool and exact input identify the call.
       const id = createHash('sha256').update(JSON.stringify([event.generation_id, name, input, event.result_json?.slice(0, 2000)])).digest('hex');
@@ -379,6 +442,8 @@ export function normalizeCursor(payload: unknown, at = Date.now()) {
       break;
     }
   }
-  const result = normalize(translated, at);
-  return result && { ...result, record: { ...result.record, agent: 'cursor' as const } };
+  return normalizeAll(translated, at).map((result) => ({ ...result, record: { ...result.record, agent: 'cursor' as const } }));
 }
+
+export const normalizeCursor = (payload: unknown, at = Date.now()) => normalizeCursorAll(payload, at)[0] ?? null;
+

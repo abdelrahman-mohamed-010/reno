@@ -6,7 +6,7 @@ import type { Doc } from '../_generated/dataModel';
 import { claimAlarm, claimCheckOffer, claimMode, claimNotes, claimSource, correction, type ClaimCheck } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { loadSettings } from '../model/settings';
-import { aiConfigured } from './lib/reader';
+import { claimsConfigured } from './lib/reader';
 import { correctionProvider, postCorrectionText } from './lib/correction';
 import { workspaceId } from '../validators';
 import { currentClaims, scope } from './lib/queue';
@@ -19,7 +19,7 @@ export const recheck = mutation({
     await assertWorkspace(ctx, userId, workspaceId);
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     if (!item || item.workspaceId !== workspaceId) throw new ConvexError('This action is unavailable.');
-    if (!aiConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
+    if (!claimsConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
     if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
     if (claimMode(await loadSettings(ctx, { userId, workspaceId })) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
     const previous = await currentClaims(ctx, userId, actionId).take(50);
@@ -35,7 +35,7 @@ export const recheck = mutation({
 
 export type ClaimView = {
   id: string; quote: string; meaning: string; state: Doc<'statements'>['state']; at: number; closed: boolean;
-  checks: Pick<ClaimCheck, 'name' | 'args' | 'state' | 'unavailable' | 'note' | 'evidence' | 'done'>[];
+  checks: Pick<ClaimCheck, 'name' | 'args' | 'state' | 'unavailable' | 'note' | 'evidence' | 'done' | 'weak' | 'later'>[];
   correction?: string; posted?: { at: number; url?: string };
 };
 
@@ -48,7 +48,7 @@ export const forAction = query({
     return claims.filter((claim) => claim.workspaceId === workspaceId).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
       .map((claim) => ({
         id: claim.id, quote: claim.quote, meaning: claim.meaning, state: claim.state, at: claim.at, closed: Boolean(claim.closedAt),
-        checks: claim.checks.map(({ name, args, state, unavailable, note, evidence, done }) => ({ name: name as ClaimCheck['name'], args, state, unavailable, note, evidence, done })),
+        checks: claim.checks.map(({ name, args, state, unavailable, note, evidence, done, weak, later }) => ({ name: name as ClaimCheck['name'], args, state, unavailable, note, evidence, done, weak, later })),
         correction: claimAlarm(claim.state) ? correction(claim.checks as ClaimCheck[]) : undefined,
         posted: claim.correction,
       }));

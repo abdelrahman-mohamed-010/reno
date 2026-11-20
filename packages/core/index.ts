@@ -7,7 +7,7 @@ import { commentOperation, linearReviewComment, linearReviewSubmission, linearRe
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
 export type { Capture, Refs } from './capture-schema';
-export { shellWrite } from './shell';
+export { shellWrite, shellWrites, type ShellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
 export { commentOperation, commentLocation, editableComment, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
@@ -116,6 +116,27 @@ export function clean<T>(input: T): T {
 export const slackId = /^[CDGUW][A-Z0-9]{7,}$/;
 export const slackUserId = /^[UW][A-Z0-9]{7,}$/;
 
+function shellTitle(type: string, title: string, event: Capture) {
+  const pr = event.refs.pr ? `#${event.refs.pr}` : undefined;
+  const repo = (event.refs.repo ?? event.repo)?.split('/')[1];
+  const branch = event.refs.branch;
+  switch (type) {
+    case 'push': return branch ? `Pushed ${branch}${repo ? ` to ${repo}` : ''}` : title;
+    case 'force_push': return branch ? `Force-pushed ${branch}${repo ? ` in ${repo}` : ''}` : title;
+    case 'pr_open': return pr ? `Opened pull request ${pr}` : title;
+    case 'pr_edit': return pr ? `Edited pull request ${pr}` : title;
+    case 'pr_merge': return pr ? `Merged pull request ${pr}` : title;
+    case 'pr_close': return pr ? `Closed pull request ${pr}` : title;
+    case 'pr_ready': return pr ? `Marked ${pr} ready for review` : title;
+    case 'review_request': {
+      const who = event.refs.reviewers?.length ? ` from ${event.refs.reviewers.join(', ')}` : '';
+      return `Requested a review${who}${pr ? ` on ${pr}` : ''}`;
+    }
+    case 'pr_review': return pr ? `${title.replace(/ a pull request$/, '')} ${pr}` : title;
+    default: return title;
+  }
+}
+
 export function classify(event: Capture, overrides: Settings['overrides'] = []): ActionData | null {
   if (event.kind !== 'tool' || !event.tool) return null;
   const name = event.tool.toLowerCase();
@@ -143,7 +164,7 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   }
   if (name === 'bash' || name === 'powershell') {
     const match = shellWrite(event.command ?? '', name);
-    if (match) return comment(match.app, match.type) ?? make(match.app, match.type, match.title);
+    if (match) return comment(match.app, match.type) ?? make(match.app, match.type, event.result === 'error' ? match.title : shellTitle(match.type, match.title, event));
   } else if (name.startsWith('mcp__') || /^(slack|linear|github|vercel)[._]/.test(name)) {
     const parts = name.replace(/^mcp__/, '').split('__');
     const normalized = (parts.at(-1) ?? '').replace(/^(slack|linear|github|vercel)[._]/, '').replaceAll('.', '_');

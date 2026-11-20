@@ -11,7 +11,7 @@ import { redact } from '../core/index';
 import { captureSchema } from '../core/capture-schema';
 import { folderRoute } from '../core/folders';
 import { credential } from './credential';
-import { cursorHookNames, enrich, hookNames, isCursorPayload, normalize, normalizeCursor } from './hooks';
+import { cursorHookNames, enrich, hookNames, isCursorPayload, normalizeAll, normalizeCursorAll } from './hooks';
 import { configuredClaudeProfiles } from './editor-profiles';
 import { inspectFolders, resolveFolder } from './folder-routing';
 
@@ -24,7 +24,7 @@ const installedCollector = join(directory, 'agent-review.mjs');
 const tokenStore = credential(directory);
 const executable = fileURLToPath(import.meta.url);
 const errors = z.object({ url: z.string().url(), hookCommand: z.string().optional(), hookProfiles: z.array(z.string()).default([]) });
-const queued = z.object({ record: captureSchema, cwd: z.string().optional() });
+const queued = z.object({ record: captureSchema, cwd: z.string().optional(), dir: z.string().optional(), dirUnknown: z.boolean().optional() });
 const folderResponse = z.object({
   folders: z.array(folderRoute).max(100), revision: z.number().int().nonnegative(), removedAt: z.number().int().optional(),
 });
@@ -254,12 +254,14 @@ async function capture() {
   // Cursor also runs Claude Code's hooks, with Cursor-shaped input. Only Reno's own Cursor hook records those,
   // so an action is never captured twice.
   if (isCursorPayload(payload) && !fromCursorHook) return;
-  const parsed = isCursorPayload(payload) ? normalizeCursor(payload) : normalize(payload);
-  if (!parsed) return;
+  const records = isCursorPayload(payload) ? normalizeCursorAll(payload) : normalizeAll(payload);
+  if (!records.length) return;
   mkdirSync(queue, { recursive: true, mode: 0o700 });
-  const path = join(queue, `${parsed.record.at}-${parsed.record.id}-${process.pid}.json`);
-  writeFileSync(`${path}.tmp`, JSON.stringify(parsed), { mode: 0o600 });
-  renameSync(`${path}.tmp`, path);
+  for (const parsed of records) {
+    const path = join(queue, `${parsed.record.at}-${parsed.record.id.replaceAll(':', '-')}-${process.pid}.json`);
+    writeFileSync(`${path}.tmp`, JSON.stringify(parsed), { mode: 0o600 });
+    renameSync(`${path}.tmp`, path);
+  }
   kick();
 }
 
@@ -313,12 +315,12 @@ async function flush() {
         const path = join(queue, file);
         const parsed = queued.safeParse(JSON.parse(readFileSync(path, 'utf8')));
         if (!parsed.success) { unlinkSync(path); continue; }
-        const { record, cwd } = parsed.data;
+        const { record, cwd, dir, dirUnknown } = parsed.data;
         if (record.kind === 'stop') { unlinkSync(path); continue; }
         const folderLinkId = record.at >= (routes.removedAt ?? 0) && resolveFolder(routes.folders, cwd, record.at);
         if (!folderLinkId) { unlinkSync(path); continue; }
         try {
-          const res = await post(url, '/ingest', token, { folderLinkId, folderRevision: routes.revision, capture: enrich(record, cwd) });
+          const res = await post(url, '/ingest', token, { folderLinkId, folderRevision: routes.revision, capture: enrich(record, cwd, { dir, dirUnknown }) });
           if (res.ok || res.status === 400 || res.status === 409 || res.status === 413) { unlinkSync(path); continue; }
           if (res.status === 401) return;
         } catch { /* Keep the queue for a later attempt. */ }

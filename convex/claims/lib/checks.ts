@@ -14,6 +14,7 @@ export type Connections = {
   sentry?: { connection: SentryConnection; token: string };
   /** Slack user IDs in the message, with the names Slack gave them. */
   slackPeople?: { id: string; name: string }[];
+  posts?: { app: string; places: string[]; title: string; at: number; url?: string }[];
 };
 
 type Reply = { status: number; body: unknown };
@@ -90,7 +91,14 @@ export function matchPerson(written: string, people: Person[]): Person | 'ambigu
   });
   const unique = [...new Map(scored.map((person) => [person.login.toLowerCase(), person])).values()];
   if (unique.length > 1) return 'ambiguous';
-  return unique[0];
+  if (unique[0]) return unique[0];
+  // Many profiles have no name: "Dana" is the one login with a "dana" part, such as dana-qa.
+  const byLogin = people.filter((person) => {
+    const parts = person.login.toLowerCase().split(/[-_.\d]+/).filter(Boolean);
+    return target.some((word) => word.length >= 3 && parts.includes(word));
+  });
+  const logins = [...new Map(byLogin.map((person) => [person.login.toLowerCase(), person])).values()];
+  return logins.length > 1 ? 'ambiguous' : logins[0];
 }
 
 async function people(token: string, logins: string[]): Promise<Person[]> {
@@ -153,8 +161,10 @@ export async function ci(token: string, repo: string, sha: string, statementAt: 
     : unavailable('unsupported', `No CI ran on ${short}, so there is nothing to check.`);
 }
 
+export const testFile = /(?:^|\/)(?:__tests__|tests?|spec|e2e|fixtures?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:go|py)$/i;
+
 async function addedLines(token: string, repo: string, pr: number) {
-  const lines: string[] = [];
+  const lines: { file: string; text: string }[] = [];
   const names: string[] = [];
   let complete = true;
   for (let page = 1; page <= 3; page += 1) {
@@ -166,12 +176,37 @@ async function addedLines(token: string, repo: string, pr: number) {
       if (name) names.push(name);
       const patch = text(file.patch);
       if (!patch) { if (text(file.status) !== 'removed') complete = false; continue; }
-      for (const line of patch.split('\n')) if (line.startsWith('+') && !line.startsWith('+++')) lines.push(line.slice(1));
+      for (const line of patch.split('\n')) if (line.startsWith('+') && !line.startsWith('+++')) lines.push({ file: name ?? '', text: line.slice(1) });
     }
     if (files.length < 100) break;
     if (page === 3) complete = false;
   }
   return { lines, names, complete };
+}
+
+async function fileAt(token: string, repo: string, path: string, ref?: string): Promise<{ path: string; text: string } | 'missing'> {
+  const at = ref ? `?ref=${encodeURIComponent(ref)}` : '';
+  const read = async (file: string) => {
+    const reply = await github(`repos/${repoPath(repo)}/contents/${file.split('/').map(encodeURIComponent).join('/')}${at}`, token);
+    if (reply.status === 404) return undefined;
+    if (reply.status !== 200) throw new ProviderError(String(reply.status));
+    const body = record(reply.body);
+    const content = text(body.content);
+    return content && text(body.encoding) === 'base64'
+      ? { path: file, text: new TextDecoder().decode(Uint8Array.from(atob(content.replace(/\s/g, '')), (char) => char.charCodeAt(0))) } : undefined;
+  };
+  const direct = path.includes('/') ? await read(path.replace(/^\.?\//, '')) : undefined;
+  if (direct) return direct;
+  const tree = await github(`repos/${repoPath(repo)}/git/trees/${encodeURIComponent(ref ?? 'HEAD')}?recursive=1`, token);
+  if (tree.status === 404) return 'missing';
+  if (tree.status !== 200) throw new ProviderError(String(tree.status));
+  const tail = `/${path.replace(/^\.?\//, '').toLowerCase()}`;
+  const found = list(record(tree.body).tree).flatMap((entry) => {
+    const name = text(entry.path);
+    return name && text(entry.type) === 'blob' && `/${name.toLowerCase()}`.endsWith(tail) ? [name] : [];
+  });
+  if (found.length !== 1) return 'missing';
+  return await read(found[0]) ?? 'missing';
 }
 
 async function linksIssue(connections: Connections, token: string, repo: string, pr: number, item: Pull, issue: string): Promise<CheckResult> {
@@ -264,16 +299,99 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
       const terms = check.args.terms ?? [];
       const { lines, names, complete } = await addedLines(token, repo, pr);
       // A file name is found among the changed files; a code identifier among the added lines.
-      const found = (term: string) => filePath.test(term)
-        ? names.some((name) => name.toLowerCase() === term.toLowerCase() || name.toLowerCase().endsWith(`/${term.toLowerCase()}`))
-        : lines.some((line) => line.includes(term));
-      const missing = terms.filter((term) => !found(term));
-      if (!missing.length) return { state: 'holds', evidence: [evidence('Diff', `Changes ${terms.join(', ')}`, `${url}/files`)] };
+      const fileMatch = (term: string) => names.filter((name) => name.toLowerCase() === term.toLowerCase() || name.toLowerCase().endsWith(`/${term.toLowerCase()}`));
+      const where = (term: string) => filePath.test(term) ? fileMatch(term) : lines.filter((line) => line.text.includes(term)).map(({ file }) => file);
+      const missing = terms.filter((term) => !where(term).length);
+      if (!missing.length) {
+        const onlyTests = terms.every((term) => where(term).every((file) => testFile.test(file)));
+        return onlyTests
+          ? { state: 'holds', weak: true, note: `${terms.join(', ')} appear only in test files of #${pr}.`, evidence: [evidence('Diff', `In tests only: ${terms.join(', ')}`, `${url}/files`)] }
+          : { state: 'holds', evidence: [evidence('Diff', `Changes ${terms.join(', ')}`, `${url}/files`)] };
+      }
       if (!complete) return unavailable('provider_error', `GitHub didn’t return the full diff of #${pr}, so Reno can’t confirm ${missing.join(', ')}.`);
       return { state: 'fails', note: `#${pr} doesn’t change ${missing.join(', ')}.`, evidence: [evidence('Diff', `Missing: ${missing.join(', ')}`, `${url}/files`)] };
     }
+    case 'pr.draft': return item.draft === true
+      ? { state: 'holds', evidence: [state] }
+      : { state: 'fails', note: `#${pr} is ${pullState(item)}, not a draft.`, evidence: [state] };
+    case 'pr.files_count': {
+      const changed = typeof item.changed_files === 'number' ? item.changed_files : undefined;
+      if (changed === undefined) return providerDown('GitHub');
+      const files = evidence('Files', `#${pr} changes ${changed} file${changed === 1 ? '' : 's'}`, `${url}/files`);
+      return changed === check.args.count ? { state: 'holds', evidence: [files] } : { state: 'fails', note: `#${pr} changes ${changed} files, not ${check.args.count}.`, evidence: [files] };
+    }
+    case 'branch.contains': {
+      const head = text(record(item.head).sha);
+      if (!head || !check.args.base) return providerDown('GitHub');
+      return contains(token, repo, check.args.base, head, `#${pr}`);
+    }
     default: return unavailable('unsupported', 'Reno can’t check this yet.');
   }
+}
+
+async function contains(token: string, repo: string, base: string, head: string, label: string): Promise<CheckResult> {
+  const reply = await github(`repos/${repoPath(repo)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, token);
+  if (reply.status === 404) return unavailable('not_linked', `Reno couldn’t find ${base} in ${repo}.`);
+  if (reply.status !== 200) return reply.status === 401 || reply.status === 403 ? unavailable('no_access', `The connected GitHub account can’t compare branches in ${repo}.`) : providerDown('GitHub');
+  const status = text(record(reply.body).status);
+  const url = text(record(reply.body).html_url);
+  const short = /^[a-f0-9]{40}$/i.test(head) ? head.slice(0, 9) : head;
+  if (status === 'ahead' || status === 'identical') return { state: 'holds', evidence: [evidence('Branch', `${label} includes ${base}`, url)] };
+  if (status === 'behind' || status === 'diverged') {
+    const missing = Number(record(reply.body).behind_by) || 0;
+    return { state: 'fails', note: `${label} (${short}) doesn’t include ${base}${missing ? `: ${missing} commit${missing === 1 ? '' : 's'} missing` : ''}.`, evidence: [evidence('Branch', `${label} is missing ${base}`, url)] };
+  }
+  return providerDown('GitHub');
+}
+
+async function fileContains(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
+  const { repo, path, ref, terms = [] } = check.args;
+  if (!repo || !path) return unavailable('not_linked', 'Reno couldn’t tell which file this is about.');
+  const access = await githubToken(connections, repo);
+  if (typeof access !== 'string') return access;
+  const file = await fileAt(access, repo, path, ref);
+  const where = `${ref ?? 'the default branch'}`;
+  // Code is written many ways: a term not found is never proof, so this never fails.
+  if (file === 'missing') return unavailable('not_linked', `Reno couldn’t find ${path} on ${where} in ${repo}.`);
+  const url = `https://github.com/${repo}/blob/${encodeURIComponent(ref ?? 'HEAD')}/${file.path}`;
+  const missing = terms.filter((term) => !file.text.includes(term));
+  if (!missing.length) return { state: 'holds', evidence: [evidence('File', `${file.path} on ${where} has ${terms.join(', ')}`, url)] };
+  return unavailable('unsupported', `${file.path} on ${where} doesn’t mention ${missing.join(', ')} as written. It may be written another way.`);
+}
+
+async function commitTouches(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
+  const { repo, commit, path } = check.args;
+  if (!repo || !commit || !path) return unavailable('not_linked', 'Reno couldn’t tell which commit this is about.');
+  const access = await githubToken(connections, repo);
+  if (typeof access !== 'string') return access;
+  const reply = await github(`repos/${repoPath(repo)}/commits/${encodeURIComponent(commit)}`, access);
+  if (reply.status === 404 || reply.status === 422) return unavailable('not_linked', `Reno couldn’t find commit ${commit} in ${repo}.`);
+  if (reply.status !== 200) return providerDown('GitHub');
+  const body = record(reply.body);
+  const files = list(body.files).flatMap((file) => text(file.filename) ?? []);
+  const url = text(body.html_url);
+  const tail = path.replace(/^\.?\//, '').toLowerCase();
+  const touched = files.find((file) => file.toLowerCase() === tail || file.toLowerCase().endsWith(`/${tail}`));
+  return touched
+    ? { state: 'holds', evidence: [evidence('Commit', `${commit.slice(0, 9)} changes ${touched}`, url)] }
+    : { state: 'fails', note: `${commit.slice(0, 9)} doesn’t change ${path}.`, evidence: [evidence('Commit', `${commit.slice(0, 9)} changes ${files.length} other file${files.length === 1 ? '' : 's'}`, url)] };
+}
+
+async function branchContains(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
+  const { repo, ref, base } = check.args;
+  if (!repo || !ref || !base) return unavailable('not_linked', 'Reno couldn’t tell which branch this is about.');
+  const access = await githubToken(connections, repo);
+  if (typeof access !== 'string') return access;
+  return contains(access, repo, base, ref, ref);
+}
+
+// Reno not seeing a post never proves it didn't happen, so this never fails.
+function renoPosted(check: ClaimCheck, connections: Connections, statementAt: number): CheckResult {
+  const where = (check.args.where ?? '').replace(/^#/, '').toLowerCase();
+  const found = (connections.posts ?? []).find((post) => post.at <= statementAt + 60_000 && (!check.args.app || post.app === check.args.app) &&
+    post.places.some((place) => place.replace(/^#/, '').toLowerCase() === where));
+  if (found) return { state: 'holds', evidence: [evidence('Reno', `${found.title}, ${new Date(found.at).toISOString().slice(11, 16)} UTC`, found.url)] };
+  return unavailable('not_linked', `Reno has no record of the agent posting on ${check.args.where} in this session. It may have used a tool Reno doesn’t see.`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -306,6 +424,28 @@ async function issueDone(check: ClaimCheck, connections: Connections): Promise<C
   return type === 'completed' || type === 'canceled'
     ? { state: 'holds', evidence: [evidence('Issue', label, text(found.url))] }
     : { state: 'fails', note: `${label}.`, evidence: [evidence('Issue', label, text(found.url))] };
+}
+
+// Only a state the team really has can make this False: "ready for QA" can't be judged against "In QA".
+async function issueState(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
+  const issue = check.args.issue ?? '';
+  const named = (check.args.state ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!named || /\b(?:not|no|never|isn t|isnt)\b/.test(named)) return unavailable('unsupported', `Reno can’t judge “${check.args.state}” as a state.`);
+  if (!connections.linear) return unavailable('not_connected', `Linear isn’t connected in this workspace, so Reno can’t check ${issue}.`);
+  const reply = await linear(connections.linear, 'query RenoIssueState($id: String!) { issue(id: $id) { url state { name } team { states { nodes { name } } } } }', { id: issue });
+  if (reply.status === 401 || reply.status === 403) return unavailable('no_access', 'Linear rejected the connected token. Reconnect Linear.');
+  if (reply.status !== 200) return providerDown('Linear');
+  const found = record(record(record(reply.body).data).issue);
+  const current = text(record(found.state).name);
+  if (!current) return unavailable('no_access', `The Linear connection can’t find ${issue}.`);
+  const plain = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const url = text(found.url);
+  const label = evidence('Issue', `${issue} is ${current}`, url);
+  if (plain(current).includes(named) || named.includes(plain(current))) return { state: 'holds', evidence: [label] };
+  const states = list(record(record(found.team).states).nodes).flatMap((node) => text(node.name) ?? []);
+  const known = states.some((name) => plain(name).includes(named) || named.includes(plain(name)));
+  return known ? { state: 'fails', note: `${issue} is ${current}.`, evidence: [label] }
+    : unavailable('unsupported', `${issue} is ${current}. Its team has no state called “${check.args.state}”, so Reno can’t judge it.`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -349,15 +489,32 @@ async function sentryQuiet(check: ClaimCheck, connections: Connections, statemen
   }
 }
 
-/** Runs one check. Network failures become "provider_error" so they are retried, never failures. */
-export async function runCheck(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
+async function runOne(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
   try {
     if (check.name === 'issue.done') return await issueDone(check, connections);
+    if (check.name === 'issue.state') return await issueState(check, connections);
     if (check.name === 'sentry.quiet') return await sentryQuiet(check, connections, statementAt);
-    if (check.name.startsWith('pr.')) return await runPullCheck(check, connections, statementAt);
+    if (check.name === 'reno.posted') return renoPosted(check, connections, statementAt);
+    if (check.name === 'repo.file_contains') return await fileContains(check, connections);
+    if (check.name === 'commit.touches') return await commitTouches(check, connections);
+    if (check.name === 'branch.contains' && !check.args.pr) return await branchContains(check, connections);
+    if (check.name.startsWith('pr.') || check.name === 'branch.contains') return await runPullCheck(check, connections, statementAt);
     return unavailable('unsupported', 'Reno can’t check this yet.');
   } catch {
-    const provider = check.name === 'issue.done' && !/#/.test(check.args.issue ?? '') ? 'Linear' : check.name === 'sentry.quiet' ? 'Sentry' : 'GitHub';
-    return providerDown(provider);
+    const linearIssue = (check.name === 'issue.done' || check.name === 'issue.state') && !/#/.test(check.args.issue ?? '');
+    return providerDown(linearIssue ? 'Linear' : check.name === 'sentry.quiet' ? 'Sentry' : 'GitHub');
   }
+}
+
+/** Runs one check. Network failures become "provider_error" so they are retried, never failures. */
+export async function runCheck(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
+  const result = await runOne(check, connections, statementAt);
+  // Reno guessed the subject, so a failure may be the guess: never False.
+  if (result.state === 'fails' && check.args.linkedBy) {
+    const how = check.args.linkedBy === 'session'
+      ? `Reno linked this to ${check.args.pr ? `#${check.args.pr}` : check.args.repo} because the agent worked on it in this session`
+      : `Reno took ${check.args.repo} from the name in the message`;
+    return { ...result, state: 'unavailable', unavailable: 'not_linked', note: `${how}, so it doesn’t call this false. ${result.note ?? ''}`.trim() };
+  }
+  return result;
 }

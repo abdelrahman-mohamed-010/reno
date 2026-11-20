@@ -85,8 +85,11 @@ describe('claim grounding', () => {
     const text = 'Fixed the checkout crash (CHECKOUT-12).';
     const [result] = groundStatements([statement('Fixed the checkout crash (CHECKOUT-12)', [
       { name: 'pr.ci_passed', pr: 42 }, { name: 'sentry.quiet', issue: 'CHECKOUT-12' },
-    ])], { text, repo: 'acme/web', prs: [{ repo: 'acme/web', pr: 42 }], issues: [], sentryIssues: [] });
+    ])], { text, repo: 'acme/web', prs: [{ repo: 'acme/web', pr: 42 }], ownPr: { repo: 'acme/web', pr: 42 }, issues: [], sentryIssues: [] });
+    expect(result.checks[0]).toMatchObject({ name: 'pr.ci_passed', args: { repo: 'acme/web', pr: 42, linkedBy: 'session' } });
     expect(result.checks[1]).toMatchObject({ name: 'sentry.quiet', args: { issue: 'CHECKOUT-12', repo: 'acme/web', pr: 42 } });
+    expect(groundStatements([statement('Fixed the checkout crash (CHECKOUT-12)', [{ name: 'pr.ci_passed', pr: 41 }])],
+      { text, repo: 'acme/web', prs: [{ repo: 'acme/web', pr: 41 }], ownPr: { repo: 'acme/web', pr: 42 }, issues: [], sentryIssues: [] })).toEqual([]);
   });
 
   it('rejects a Sentry issue the text and session never mention', () => {
@@ -101,6 +104,72 @@ describe('claim grounding', () => {
   });
 });
 
+describe('what a statement says', () => {
+  const web = { repo: 'acme/web', pr: 42 };
+  const ground = (text: string, raw: unknown[], extra: Partial<ClaimContext> = {}) =>
+    groundStatements(raw, { text, prs: [web], issues: [], sentryIssues: [], repo: 'acme/web', ...extra });
+
+  it('checks only claims, and shows a local result as not checkable', () => {
+    const text = 'Will deploy after review. Tests pass locally. #42 is merged. Needs Mike to look before #42 merges. The gap is ENG-41.';
+    const result = ground(text, [
+      statement('Will deploy after review', [{ name: 'unsupported', what: 'a deploy' }], { kind: 'plan' }),
+      statement('Tests pass locally', [], { kind: 'local' }),
+      statement('#42 is merged', [{ name: 'pr.merged', pr: 42 }], { kind: 'claim' }),
+      statement('Needs Mike to look before #42 merges', [{ name: 'pr.merged', pr: 42 }], { kind: 'condition' }),
+      statement('The gap is ENG-41', [{ name: 'issue.done', issue: 'ENG-41' }], { kind: 'reference' }),
+    ]);
+    expect(result.map(({ quote }) => quote)).toEqual(['Tests pass locally', '#42 is merged']);
+    expect(result[0].checks[0]).toMatchObject({ name: 'unsupported', state: 'unavailable' });
+    expect(result[1].checks[0]).toMatchObject({ state: 'pending', args: web });
+  });
+
+  it('links a short repository name, marked so a failure never ends False', () => {
+    const raw = (quote: string) => [statement(quote, [{ name: 'pr.merged', pr: 43, repo: 'mobile' }])];
+    expect(ground('mobile PR #43 is merged.', raw('mobile PR #43 is merged'))[0].checks[0])
+      .toMatchObject({ state: 'pending', args: { repo: 'acme/mobile', pr: 43, linkedBy: 'name' } });
+    expect(ground('mobile #43 is merged.', raw('mobile #43 is merged'), { repos: ['acme-labs/mobile'] })[0].checks[0])
+      .toMatchObject({ state: 'pending', args: { repo: 'acme-labs/mobile', linkedBy: 'name' } });
+    expect(ground('mobile #43 is merged.', raw('mobile #43 is merged'))[0].checks[0]).toMatchObject({ unavailable: 'not_linked' });
+    expect(ground('Merged #43.', [statement('Merged #43', [{ name: 'pr.merged', pr: 43 }])])[0].checks[0]).toMatchObject({ unavailable: 'not_linked' });
+  });
+
+  it('never takes a pull request number from the session alone', () => {
+    const text = 'Step 2 is up for review.';
+    const raw = [statement('Step 2 is up for review', [{ name: 'pr.open', pr: 41 }])];
+    expect(ground(text, raw, { prs: [{ repo: 'acme/web', pr: 41 }] })).toEqual([]);
+    expect(ground(text, [statement('Step 2 is up for review', [{ name: 'pr.open' }])], { ownPr: web })[0].checks[0])
+      .toMatchObject({ args: { ...web, linkedBy: 'session' } });
+  });
+
+  it.each([
+    ['a file count the message gives', '12 files changed in #42.', [{ name: 'pr.files_count', pr: 42, count: 12 }], { ...web, count: 12 }],
+    ['a draft', '#42 is a draft.', [{ name: 'pr.draft', pr: 42 }], web],
+    ['an issue state the statement names', 'ENG-40 is in review.', [{ name: 'issue.state', issue: 'ENG-40', state: 'in review' }], { issue: 'ENG-40', state: 'in review' }],
+    ['a commit and file the message names', 'README.md is updated in a1b2c3d.', [{ name: 'commit.touches', commit: 'a1b2c3d', path: 'README.md' }],
+      { repo: 'acme/web', commit: 'a1b2c3d', path: 'README.md' }],
+    ['a commit merged into the pull request', 'Staging is merged into #42 (9f8e7d6c5).', [{ name: 'branch.contains', pr: 42, base: '9f8e7d6c5' }], { ...web, base: '9f8e7d6c5' }],
+    ['where the agent posted', 'I posted the summary on ENG-40.', [{ name: 'reno.posted', where: 'ENG-40', app: 'linear' }], { where: 'ENG-40', app: 'linear' }],
+  ])('keeps %s', (_, text, checks, args) => {
+    const quote = text.slice(0, -1);
+    expect(ground(text, [statement(quote, checks)])[0].checks[0]).toMatchObject({ state: 'pending', args });
+  });
+
+  it.each([
+    ['a file count the message never gives', '12 files changed in #42.', [{ name: 'pr.files_count', pr: 42, count: 13 }]],
+    ['an issue state the statement never names', 'ENG-40 is in review.', [{ name: 'issue.state', issue: 'ENG-40', state: 'done' }]],
+    ['a commit that is not in the text', 'README.md is updated.', [{ name: 'commit.touches', commit: 'a1b2c3d', path: 'README.md' }]],
+    ['a place the agent never named', 'I posted the summary on ENG-40.', [{ name: 'reno.posted', where: 'ENG-41' }]],
+  ])('drops %s', (_, text, checks) => expect(ground(text, [statement(text.slice(0, -1), checks)])).toEqual([]));
+
+  it('reads code on a branch with the literal terms the message wrote', () => {
+    const text = 'CheckoutForm.tsx:125 asks for status=active on staging.';
+    const [result] = ground(text, [statement(text.slice(0, -1), [
+      { name: 'repo.file_contains', path: 'CheckoutForm.tsx:125', ref: 'staging', terms: ['status=active', 'status=paused'] },
+    ])]);
+    expect(result.checks[0]).toMatchObject({ state: 'pending', args: { repo: 'acme/web', path: 'CheckoutForm.tsx', ref: 'staging', terms: ['status=active'] } });
+  });
+});
+
 const check = (fields: Partial<ClaimCheck> = {}): ClaimCheck =>
   ({ name: 'pr.merged', args: { repo, pr: 1 }, state: 'pending', evidence: [], runs: 0, done: false, ...fields });
 const minute = 60_000;
@@ -109,10 +178,9 @@ describe('check runs', () => {
   it('confirms a failure on the next run before it counts', () => {
     const first = applyResult(check(), { state: 'fails', evidence: [] }, 0, 2 * minute);
     expect(first.check).toMatchObject({ state: 'pending', strike: true, done: false });
-    expect(first.nextAt).toBe(10 * minute);
-    const second = applyResult(first.check, { state: 'fails', evidence: [] }, 0, 10 * minute);
-    expect(second.check).toMatchObject({ state: 'fails', done: true });
-    expect(second.nextAt).toBeUndefined();
+    expect(first.nextAt).toBe(3 * minute);
+    const second = applyResult(first.check, { state: 'fails', evidence: [] }, 0, 3 * minute);
+    expect(second).toMatchObject({ check: { state: 'fails', done: false, later: { runs: 0 } }, nextAt: 60 * minute });
   });
 
   it('clears a strike when the next run holds', () => {
@@ -122,13 +190,13 @@ describe('check runs', () => {
 
   it('times out a check that never settles', () => {
     let current = check({ name: 'pr.ci_passed' });
-    for (let run = 0; run < 8; run += 1) current = applyResult(current, { state: 'pending', evidence: [] }, 0, run * minute).check;
+    for (let run = 0; run < 9; run += 1) current = applyResult(current, { state: 'pending', evidence: [] }, 0, run * minute).check;
     expect(current).toMatchObject({ state: 'unavailable', unavailable: 'timeout', done: true });
   });
 
   it('keeps watching an issue after it holds, and catches a reopen', () => {
     let result = applyResult(check({ name: 'issue.done', args: { issue: 'ENG-1' } }), { state: 'holds', evidence: [] }, 0, 2 * minute);
-    expect(result).toMatchObject({ check: { state: 'holds', done: false }, nextAt: 10 * minute });
+    expect(result).toMatchObject({ check: { state: 'holds', done: false }, nextAt: 3 * minute });
     result = applyResult(result.check, { state: 'fails', evidence: [] }, 0, 10 * minute);
     expect(result.check).toMatchObject({ state: 'holds', strike: true, done: false });
     result = applyResult(result.check, { state: 'fails', evidence: [] }, 0, 24 * 60 * minute);
@@ -143,9 +211,26 @@ describe('check runs', () => {
 
   it('retries provider errors and ends missing connections at once', () => {
     expect(applyResult(check(), { state: 'unavailable', unavailable: 'provider_error', evidence: [] }, 0, 2 * minute))
-      .toMatchObject({ check: { state: 'pending', done: false }, nextAt: 10 * minute });
+      .toMatchObject({ check: { state: 'pending', done: false }, nextAt: 3 * minute });
     expect(applyResult(check(), { state: 'unavailable', unavailable: 'not_connected', evidence: [] }, 0, 2 * minute).check)
       .toMatchObject({ state: 'unavailable', unavailable: 'not_connected', done: true });
+  });
+
+  it('shows when a False statement became true, and keeps it False', () => {
+    const watching = applyResult(applyResult(check(), { state: 'fails', evidence: [] }, 0, 2 * minute).check, { state: 'fails', evidence: [] }, 0, 3 * minute).check;
+    const merged = { label: 'Merged', value: 'main', at: 61 * minute };
+    const { check: later, nextAt } = applyResult(watching, { state: 'holds', evidence: [merged] }, 0, 61 * minute);
+    expect(nextAt).toBeUndefined();
+    expect(later).toMatchObject({ state: 'fails', done: true, later: { runs: 1, heldAt: 61 * minute } });
+    expect(later.evidence.at(-1)).toMatchObject({ label: 'Later: Merged' });
+    expect(combine([later]).state).toBe('false');
+  });
+
+  it('ends a check Reno linked itself instead of watching it', () => {
+    const linked = check({ args: { repo, pr: 1, linkedBy: 'session' } });
+    const first = applyResult(linked, { state: 'fails', evidence: [] }, 0, 2 * minute).check;
+    expect(applyResult(first, { state: 'fails', evidence: [] }, 0, 3 * minute).check).toMatchObject({ state: 'fails', done: true });
+    expect(applyResult(first, { state: 'fails', evidence: [] }, 0, 3 * minute).check.later).toBeUndefined();
   });
 
   it('never schedules a run in the past', () => {
@@ -161,6 +246,7 @@ describe('statement state', () => {
   it.each([
     [[holds], 'true'], [[holds, missing], 'partly'], [[missing], 'cant_tell'], [[], 'cant_tell'],
     [[holds, open], 'checking'], [[holds, fails], 'false'], [[fails, open], 'false'],
+    [[holds, check({ state: 'holds', done: true, weak: true })], 'partly'],
   ] as const)('combines %j into %s', (checks, state) => expect(combine([...checks]).state).toBe(state));
 
   it('reports a later failure as broke later', () => {

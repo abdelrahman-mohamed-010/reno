@@ -690,7 +690,7 @@ describe('templates, end to end', () => {
     await open('failing', 'failure');
     await open('passing', 'success');
     expect((await captured('failing'))?.workflowFlag).toMatchObject({ name: 'Check CI on pull requests agents open' });
-    expect(await captured('passing')).toMatchObject({ title: 'Opened a pull request' });
+    expect(await captured('passing')).toMatchObject({ title: 'Opened pull request #42' });
     expect((await captured('passing'))?.workflowFlag).toBeUndefined();
     expect(fake.slack).toHaveLength(1);
     expect(String(fake.slack[0].text)).toContain('Reno checked: CI failed on aaaaaaa: test.');

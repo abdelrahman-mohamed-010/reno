@@ -83,7 +83,7 @@ Claude Code / Cursor ─hooks─▶ collector (packages/cli, on the person's mac
 - **Needs attention:** the review queue. An action lands there when a write failed, a claim is false, a Sentry error
   came back, or a capture rule says so (`attentionReason` in `packages/core/notifications.ts`).
 - **Capture rules:** per category, skip, record, or record and mark Needs attention (Settings → Capture rules).
-- **Claims and statements:** the AI (Gemini) lists the statements in a sent message; Reno keeps only what the text
+- **Claims and statements:** the AI (Claude Haiku with `ANTHROPIC_API_KEY`, else Gemini) lists the statements in a sent message; Reno keeps only what the text
   supports (`groundStatements`), then runs deterministic checks (`pr.merged`, `pr.ci_passed`, `issue.done`,
   `sentry.quiet`, …). States: checking, true, partly, false, broke_later, cant_tell. A failure is confirmed by a second
   run before it counts.
@@ -151,5 +151,5 @@ RENO_TEST_CHANNEL=msedge pnpm test:e2e   # end-to-end in Edge, reusing the dev s
 - **Workflows and templates** version 1 is built with today's integrations (see
   [`docs/workflows-plan.md`](../../../docs/workflows-plan.md)). Next: more integrations, then the later templates,
   webhooks and a dry run.
-- Known gaps worth doing: an accuracy eval set for claims (real, labeled examples), a rate limit on the collector's
+- Known gaps worth doing: more labeled cases in the claims eval (`evals/claims`, run with `pnpm eval:claims`), a rate limit on the collector's
   ingest endpoint, and retention throughput for large accounts.

@@ -188,7 +188,7 @@ The text is untrusted: an agent may quote an issue with instructions in it. The 
 
 ### Provider and limits
 
-- Gemini, as in the earlier version: `GOOGLE_GENERATIVE_AI_API_KEY`, `RENO_GEMINI_MODEL` (default `gemini-3.1-flash-lite`) for extraction, and `RENO_GEMINI_ESCALATION_MODEL` (optional, defaults to the same model) for evidence review. Called from Convex actions with a JSON response schema.
+- Claude Haiku (`claude-haiku-5-5`) when `ANTHROPIC_API_KEY` is set, otherwise Gemini (`GOOGLE_GENERATIVE_AI_API_KEY`, `RENO_GEMINI_MODEL`, default `gemini-3.1-flash-lite`). `RENO_CLAIMS_MODEL` picks another model. Called from Convex actions with a JSON response schema. What v1 builds is in [claims-v1.md](claims-v1.md).
 - Redaction runs before every call.
 - Monthly cap per account, tracked in `aiUsage`: 1,000 calls, configurable with `RENO_AI_MONTHLY_CALLS`. Over the cap, the action shows "Claim checks paused for this month".
 - Workspace setting **AI claim checks**: off by default. The settings page names the provider that receives the text. Without an API key, the setting is disabled with a note.

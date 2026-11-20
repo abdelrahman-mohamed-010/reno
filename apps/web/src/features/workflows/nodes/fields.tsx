@@ -21,7 +21,9 @@ export const claimStateChoices = (states: ClaimState[]): Choice[] => states.map(
 const checkLabels: Record<CheckName, string> = {
   'pr.exists': 'Pull request exists', 'pr.open': 'Pull request is open', 'pr.merged': 'Pull request merged', 'pr.closed': 'Pull request closed',
   'pr.ci_passed': 'CI passed', 'pr.review_requested': 'Review requested', 'pr.approved_by': 'Approved by someone', 'pr.links_issue': 'Links an issue',
-  'pr.diff_contains': 'Changed the code it named', 'issue.done': 'Issue done', 'sentry.quiet': 'Sentry error stayed away',
+  'pr.diff_contains': 'Changed the code it named', 'pr.draft': 'Pull request is a draft', 'pr.files_count': 'Number of files changed',
+  'repo.file_contains': 'A file says what it named', 'commit.touches': 'A commit changed a file', 'branch.contains': 'A branch includes a commit',
+  'issue.done': 'Issue done', 'issue.state': 'Issue in a state', 'reno.posted': 'The agent posted it', 'sentry.quiet': 'Sentry error stayed away',
 };
 export const checkChoices: Choice[] = checkNames.map((name) => ({ value: name, label: checkLabels[name] }));
 export const labelsOf = (choices: Choice[], values: string[]) => values.map((value) => choices.find((choice) => choice.value === value)?.label ?? value);

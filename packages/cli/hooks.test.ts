@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify } from '../core/index';
-import { normalize } from './hooks';
+import { localPath, normalize, normalizeAll, pushResults } from './hooks';
 
 function captureShell(tool_name: string, command: string, tool_response?: unknown) {
   const result = normalize({
@@ -282,5 +282,74 @@ describe('pull request identity', () => {
       stdout: 'https://github.com/acme/web/pull/1\nhttps://github.com/acme/api/pull/2\n',
     });
     expect(record.refs.pr).toBeUndefined();
+  });
+});
+
+describe('collector: every write in a command, where it ran', () => {
+  const all = (tool_name: string, command: string, tool_response?: unknown, tool_input: Record<string, unknown> = { command }) =>
+    normalizeAll({ hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'test-tool', tool_input, tool_response });
+
+  it('records a push, a new pull request and a comment from one command, each with its own reference', () => {
+    const output = {
+      stdout: 'https://github.com/acme/api/pull/8\nhttps://github.com/acme/api/pull/7#issuecomment-41\n',
+      stderr: 'To https://github.com/acme/api.git\n   1a2b3c4..5d6e7f8  feature/login -> feature/login\n',
+    };
+    const records = all('Bash', 'cd ../api && git push origin feature/login && gh pr create --title "Login" --body-file pr.md && gh pr comment 7 --body "Done"', output);
+    expect(records.map(({ record }) => record.command)).toEqual(['git push', 'gh pr create', 'gh pr comment']);
+    const [push, opened, commented] = records;
+    expect(push.record.id).toMatch(/^[a-f0-9]{64}$/);
+    expect(opened.record.id).toBe(`${push.record.id}:2`);
+    expect(push).toMatchObject({ dir: '../api', record: { refs: { repo: 'acme/api', branch: 'feature/login', commit: '5d6e7f8' } } });
+    expect(classify(push.record)?.title).toBe('Pushed feature/login to api');
+    expect(opened.record.refs).toMatchObject({ repo: 'acme/api', pr: 8 });
+    expect(classify(opened.record)?.title).toBe('Opened pull request #8');
+    expect(classify(commented.record)).toMatchObject({ type: 'comment', title: 'Commented on a pull request' });
+    expect(commented.record.content).toBe('Done');
+  });
+
+  it('follows Set-Location, Push-Location and git -C, and gives up on folders it can’t know', () => {
+    expect(all('PowerShell', String.raw`Set-Location ..\mobile; git push`)[0]).toMatchObject({ dir: String.raw`..\mobile` });
+    expect(all('PowerShell', String.raw`Push-Location -Path "C:\work\api"; git push; Pop-Location; git push`).map(({ dir }) => dir))
+      .toEqual([String.raw`C:\work\api`, undefined]);
+    expect(all('Bash', 'git -C ../web push origin main')[0]).toMatchObject({ dir: '../web', record: { command: 'git push' } });
+    expect(all('Bash', 'cd ../a && cd b && git push')[0].dir).toBe('../a/b');
+    expect(all('Bash', 'cd "$REPO" && git push')[0]).toMatchObject({ dirUnknown: true });
+  });
+
+  it('tells a review request, a review and a CI re-run apart from editing a pull request', () => {
+    const [request] = all('Bash', 'gh pr edit 2170 --repo acme/mobile --add-reviewer sam-rivera,mike');
+    expect(request.record.refs).toMatchObject({ pr: 2170, repo: 'acme/mobile', reviewers: ['sam-rivera', 'mike'] });
+    expect(classify(request.record)).toMatchObject({ type: 'review_request', title: 'Requested a review from sam-rivera, mike on #2170' });
+    const [edited] = all('Bash', 'gh pr edit 2170 --body-file body.md --add-reviewer mike');
+    expect(classify(edited.record)).toMatchObject({ type: 'pr_edit', title: 'Edited pull request #2170' });
+    expect(classify(all('Bash', 'gh pr review 12 --approve')[0].record)).toMatchObject({ type: 'pr_review', title: 'Approved #12' });
+    expect(classify(all('Bash', 'gh pr review 12 --request-changes -b "Two things"')[0].record)?.title).toBe('Requested changes on #12');
+    expect(classify(all('Bash', 'gh run rerun 4432 --failed')[0].record)).toMatchObject({ type: 'ci_rerun', title: 'Re-ran CI' });
+  });
+
+  it('reads where each push went from git’s output', () => {
+    expect(pushResults([
+      'To github.com:acme/web.git', // not a URL git prints: ignored
+      'To https://github.com/acme/web.git',
+      ' * [new branch]      feature -> feature',
+      'To git@github.com:acme/api.git',
+      ' + 1111111...2222222 main -> main (forced update)',
+    ].join('\n'))).toEqual([
+      { repo: 'acme/web', branch: 'feature' },
+      { repo: 'acme/api', branch: 'main', commit: '2222222' },
+    ]);
+  });
+
+  it('keeps the comment a Linear reply answers, so Reno can find its issue', () => {
+    const [reply] = all('mcp__linear__save_comment', '', { id: 'c2', body: 'Answered above' }, { parentId: 'c1', body: 'Answered above' });
+    expect(reply.record.refs.parentId).toBe('c1');
+  });
+});
+
+describe('collector: folders as this machine names them', () => {
+  it('reads Git Bash drive paths on Windows and leaves other paths alone', () => {
+    expect(localPath('/c/work/api', 'win32')).toBe('C:/work/api');
+    expect(localPath('/c/work/api', 'linux')).toBe('/c/work/api');
+    expect(localPath(String.raw`..\mobile`, 'win32')).toBe(String.raw`..\mobile`);
   });
 });
