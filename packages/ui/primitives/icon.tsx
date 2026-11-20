@@ -12,6 +12,14 @@ import linearLogo from '../branding/linear.svg';
 import sentryLogo from '../branding/sentry.svg';
 import slackLogo from '../branding/slack.svg';
 import vercelLogo from '../branding/vercel.svg';
+import mongodbLogo from '../branding/mongodb.svg';
+import mysqlLogo from '../branding/mysql.svg';
+import neonLogo from '../branding/neon.svg';
+import planetscaleLogo from '../branding/planetscale.svg';
+import postgresLogo from '../branding/postgres.svg';
+import prismaLogo from '../branding/prisma.svg';
+import redisLogo from '../branding/redis.svg';
+import supabaseLogo from '../branding/supabase.svg';
 
 export const icons = {
   arrowLeft: ArrowLeft, arrow: ArrowUpRight, book: BookOpen, check: Check, checks: CheckCheck,
@@ -45,13 +53,17 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 
 const providerLogos: Record<string, string | undefined> = {
   claude: claudeLogo, cursor: cursorLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
+  postgres: postgresLogo, supabase: supabaseLogo, neon: neonLogo, mysql: mysqlLogo, planetscale: planetscaleLogo, mongodb: mongodbLogo,
+  redis: redisLogo, prisma: prismaLogo,
 };
+// Single-color marks that would disappear on a dark background.
+const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'planetscale', 'prisma']);
 
 export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   const src = providerLogos[name];
-  if (!src) return <Icon name="terminal" size={size}/>;
+  if (!src) return <Icon name={name === 'database' ? 'database' : 'terminal'} size={size}/>;
   return <img src={src} alt="" width={size} height={size} className={
-    name === 'github' || name === 'linear' || name === 'vercel' || name === 'cursor' ? 'shrink-0 object-contain [html[data-theme=dark]_&]:invert' : 'shrink-0 object-contain'
+    darkMarks.has(name) ? 'shrink-0 object-contain [html[data-theme=dark]_&]:invert' : 'shrink-0 object-contain'
   }/>;
 }
 

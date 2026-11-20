@@ -17,9 +17,11 @@ export * from './claims';
 import { providers, type Provider } from './providers';
 export { providers, providerNames, type Provider } from './providers';
 export * from './workflows/index';
+export * from './database';
+import { databaseNames, databaseType, mcpDatabase } from './database';
 
 export type ActionData = {
-  app: Provider | 'other';
+  app: Provider | 'database' | 'other';
   title: string;
   type: string;
   destination: string;
@@ -87,6 +89,8 @@ const redactions = [
   /\bBearer[ \t]+[\w./+=-]{8,}/gi,
   /(\b[\w.-]*(?:api[_-]?key|secret|pass(?:word|wd)|access[_-]?token|auth[_-]?token|credentials?)[\w.-]*["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)(?!\w)/gi,
   /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g,
+  // SQL sets passwords without = or :, as in ALTER USER app PASSWORD '…' or IDENTIFIED BY '…'.
+  /\b(?:password|identified\s+by)\s+'[^'\r\n]*'/gi,
 ];
 
 export function redact(value: string): string {
@@ -137,6 +141,17 @@ function shellTitle(type: string, title: string, event: Capture) {
   }
 }
 
+const pastTense: Record<string, string> = {
+  Applied: 'apply', Changed: 'change', Cleared: 'clear', Created: 'create', Deleted: 'delete', Deployed: 'deploy', Dropped: 'drop',
+  Emptied: 'empty', Inserted: 'insert', Loaded: 'load', Merged: 'merge', Paused: 'pause', Pushed: 'push', Ran: 'run', Removed: 'remove',
+  Reset: 'reset', Restored: 'restore', Seeded: 'seed', Updated: 'update',
+};
+/** "Deleted rows from orders" as an attempt that failed: "Tried to delete rows from orders". */
+function tried(change: string) {
+  const [verb, ...rest] = change.split(' ');
+  return pastTense[verb] ? `Tried to ${[pastTense[verb], ...rest].join(' ')}` : `Tried: ${change}`;
+}
+
 export function classify(event: Capture, overrides: Settings['overrides'] = []): ActionData | null {
   if (event.kind !== 'tool' || !event.tool) return null;
   const name = event.tool.toLowerCase();
@@ -145,6 +160,13 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   const destination = event.destination ?? event.refs.channel ?? event.refs.issue ??
     (event.refs.pr ? `PR #${event.refs.pr}` : event.refs.project ?? event.repo ?? '');
   const make = (app: ActionData['app'], type: string, title: string) => ({ app, title, type, destination });
+  // The collector names a database write it can place on a shared database; other database tool calls aren't recorded.
+  if (event.refs.change) {
+    const where = event.refs.target ?? (event.refs.database ? databaseNames[event.refs.database] : 'Database');
+    const type = databaseType({ severity: event.refs.destructive ? 'destructive' : 'change', environment: event.refs.environment });
+    return { app: 'database', type, title: event.result === 'error' ? tried(event.refs.change) : event.refs.change, destination: where };
+  }
+  if (name.startsWith('mcp__') && mcpDatabase(name)) return null;
   if (sentryToolOperation(name)) {
     return event.refs.sentryResolution
       ? make('sentry', 'issue_resolve', event.result === 'error' ? 'Tried to resolve a Sentry issue' : 'Resolved a Sentry issue') : null;

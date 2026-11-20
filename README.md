@@ -20,7 +20,7 @@ Claude Code and Cursor now comment on pull requests, post in Slack and close Lin
 - **Needs attention, not noise.** Force pushes, failures and wrong claims go to the top. Everything else stays quiet unless you ask for it.
 - **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send the Slack messages and emails your workflows ask for, and perform supported actions such as Undo or Post correction when you request them (or when a workflow you opted in does, after a cancel window). Stored integration tokens are encrypted.
 
-Works with **Claude Code** and **Cursor's agent** (beta), and checks against **GitHub**, **Linear**, **Slack** and **Sentry**.
+Works with **Claude Code** and **Cursor's agent** (beta), checks against **GitHub**, **Linear**, **Slack** and **Sentry**, and records database changes in **Supabase**, **Neon**, **PlanetScale**, **PostgreSQL**, **MySQL**, **MongoDB** and **Redis**.
 
 ## Get started
 

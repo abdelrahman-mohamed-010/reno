@@ -32,7 +32,7 @@ export function onceKey({ node, subject }: Pick<ContextOf<'logic.once'>, 'node' 
   switch (node.settings.per) {
     case 'workflow': return { key: 'workflow', label: 'this workflow' };
     case 'repository': return repository ? { key: `repository:${repository.toLowerCase()}`, label: repository } : undefined;
-    case 'app': return item ? { key: `app:${item.app}`, label: providerNames[item.app as Provider] ?? 'other tools' } : undefined;
+    case 'app': return item ? { key: `app:${item.app}`, label: item.app === 'database' ? 'databases' : providerNames[item.app as Provider] ?? 'other tools' } : undefined;
     case 'item': return item ? { key: `item:${item.id}`, label: 'this item' } : undefined;
   }
 }

@@ -13,6 +13,7 @@ import type { FormContext } from './types';
 
 export const appChoices: Choice[] = [
   ...providers.map((provider) => ({ value: provider, label: providerNames[provider], logo: provider })),
+  { value: 'database', label: 'Databases', icon: 'database' },
   { value: 'other', label: 'Other tools', icon: 'terminal' },
 ];
 export const categoryChoices: Choice[] = captureGroups.flatMap(({ name, rules }) => rules.map(([value, label]) => ({ value, label, detail: name })));

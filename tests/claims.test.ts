@@ -306,6 +306,41 @@ describe('reading what was sent', () => {
     expect(claim).toMatchObject({ quote: '#43 is ready for review', state: 'true' });
   });
 
+  it('reads the description when only the title was in the command, and checks its claims once', async () => {
+    const fake = fixtures(() => [said('CI is green on all three shards', [{ name: 'pr.ci_passed', pr: 43 }])]);
+    fake.pulls[43] = { state: 'open', merged: false, html_url: `https://github.com/${repo}/pull/43`, head: { sha, ref: 'fix' }, title: 'Fix checkout retries', body: 'CI is green on all three shards.' };
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true } });
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id: 'titled', sessionId: 'session', at: at(), kind: 'tool', tool: 'Bash', command: 'gh pr create --title "Fix checkout retries" --body-file body.md',
+      result: 'ok', repo, content: 'Fix checkout retries', refs: { repo, pr: 43, url: `https://github.com/${repo}/pull/43` },
+    } });
+    expect((await actions(t)).find((row) => row.id.endsWith(':titled'))).toMatchObject({ claimNote: 'Checking claims…' });
+    await runJobs();
+    const item = (await actions(t)).find((row) => row.id.endsWith(':titled'))!;
+    expect(item.content).toBe('Fix checkout retries\n\nCI is green on all three shards.');
+    expect(fake.calls()).toBe(1);
+    const [claim] = await account.query(api.claims.review.forAction, { workspaceId, actionId: item.id });
+    expect(claim).toMatchObject({ quote: 'CI is green on all three shards', state: 'true' });
+  });
+
+  it('still checks the title when GitHub never returns the description', async () => {
+    const fake = fixtures(() => [said('Fixes the checkout retries', [{ name: 'unsupported', what: 'what the change fixes' }])]);
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true } });
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id: 'missing', sessionId: 'session', at: at(), kind: 'tool', tool: 'Bash', command: 'gh pr create --title "Fixes the checkout retries" --body-file body.md',
+      result: 'ok', repo, content: 'Fixes the checkout retries', refs: { repo, pr: 44, url: `https://github.com/${repo}/pull/44` },
+    } });
+    await runJobs();
+    const item = (await actions(t)).find((row) => row.id.endsWith(':missing'))!;
+    expect(item.content).toBe('Fixes the checkout retries');
+    expect(fake.calls()).toBe(1);
+    expect(item.claimNote).not.toBe('Checking claims…');
+  });
+
   it('finds the issue a Linear reply is about from the comment it answers', async () => {
     fixtures(() => []);
     const { t, route, at } = await setup();

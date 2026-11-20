@@ -10,6 +10,12 @@ To link Claude Code or Cursor, choose **Link agents** in Reno, copy the setup co
 
 When Cursor is installed, the same setup command also adds Reno to `~/.cursor/hooks.json` (next to any hooks you already have), so actions by Cursor's own agent are captured and shown as **Cursor**. Reno only runs for shell and MCP calls, never for file reads or edits. Cursor also runs Claude Code's hooks by default; Reno ignores those calls, so nothing is recorded twice. A failed MCP call is recorded only when its tool name names the app, because Cursor doesn't report the server for failures. `logout` removes Reno's Cursor hooks and keeps yours.
 
+## Databases
+
+When an agent changes a database that isn't on your machine, Reno records the statement, with the database's logo. It sees MCP tools for Supabase, Neon, PlanetScale, MongoDB, Redis, Prisma, PostgreSQL and MySQL, and the commands `psql`, `mysql`, `mongosh`, `redis-cli`, `prisma migrate deploy`, `supabase db push`, `neonctl`, `pscale` and Rails migrations with `RAILS_ENV=production`. No database credentials are needed: Reno reads what the agent sent, not the database.
+
+Reads and databases on your own machine (`localhost`, Docker services, SQLite, `prisma migrate dev`) are never recorded. A shell client counts as remote only when the command names a remote host or connection string; `psql "$DATABASE_URL"` doesn't show where it points, so it is skipped. A PostgreSQL, MySQL, MongoDB or Redis MCP server doesn't say where it points either, so Reno keeps only its schema and destructive changes, without an alert. Destructive changes (deleting every row, dropping a table or column, emptying a table, resetting a database, deleting a branch) and changes Reno can tell are on production go to **Needs attention**; change that under **Settings → Capture rules → Databases**. Database changes can't be undone from Reno.
+
 ## Workspaces and folders
 
 Open the workspace menu at the top of the sidebar and choose **New workspace**. To link a folder, open **Settings → Devices → Link folder**. Select a device and paste the full path, for example using **Copy as path** in Windows Explorer. Start or resume Claude Code on that device to confirm the link. Use a parent folder to cover its subfolders. If two linked folders overlap, the most specific folder wins. Activity from unmatched folders is ignored.

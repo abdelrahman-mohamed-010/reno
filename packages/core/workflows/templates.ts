@@ -103,6 +103,14 @@ export const workflowTemplates: WorkflowTemplate[] = [
     ]),
   },
   {
+    id: 'database-destructive', group: 'Alerts', name: 'Alert me when an agent deletes or drops data',
+    description: 'When an agent deletes every row, drops a table or resets a database outside your machine, or changes production, tell you in Slack.',
+    build: () => flow([
+      { type: 'trigger.action', settings: { categories: ['database_destructive', 'database_production'] } },
+      { type: 'act.slack' },
+    ]),
+  },
+  {
     id: 'failed-writes-once', group: 'Alerts', name: 'Ping me about failed writes, once an hour per app',
     description: 'When an agent’s call fails, a Slack message, but only the first time in an hour for each app, so a broken token sends one message, not fifty.',
     build: () => branches([
