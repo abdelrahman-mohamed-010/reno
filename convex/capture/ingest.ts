@@ -67,6 +67,8 @@ export const machineValid = internalQuery({
     return Boolean(machine && !machine.revokedAt);
   },
 });
+const lastSeenEvery = 60_000;
+
 export const ingest = internalMutation({
   args: { tokenHash: v.string(), capture, folderLinkId: v.string(), folderRevision: v.number() },
   handler: async (ctx, { tokenHash, capture: incoming, folderLinkId, folderRevision }) => {
@@ -113,7 +115,8 @@ export const ingest = internalMutation({
         machineId: machine._id, startedAt: record.at, endedAt: record.kind === 'end' ? record.at : undefined,
       });
     }
-    await ctx.db.patch('machines', machine._id, { lastSeenAt: Date.now() });
+    // At most once a minute: every query that reads devices re-runs when this changes, and Devices shows it to the minute.
+    if (Date.now() - (machine.lastSeenAt ?? 0) >= lastSeenEvery) await ctx.db.patch('machines', machine._id, { lastSeenAt: Date.now() });
     const action: Action | undefined = summary && record.tool ? {
       ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
       result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,
