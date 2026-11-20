@@ -25,7 +25,7 @@ const unlocks: Partial<Record<Provider, string[]>> = {
 
 export function ConnectNudge({ item }: { item: Action }) {
   const { snapshot, workspaceId } = useWorkspace();
-  const provider = item.app === 'other' ? undefined : item.app;
+  const provider = item.app === 'other' || item.app === 'database' ? undefined : item.app;
   const list = provider && unlocks[provider];
   if (!provider || !list || snapshot.integrations.some((row) => row.provider === provider && row.connected)) return null;
   const name = providerNames[provider];

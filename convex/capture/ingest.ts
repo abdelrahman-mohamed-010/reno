@@ -10,6 +10,7 @@ import { followUp } from '../inbox/lib/githubComments';
 import { markChecking, queueClaims } from '../claims/lib/queue';
 import { capture } from '../validators';
 import { mergeCapturedMessage } from './lib/messageEdits';
+import { pullRequestTextMissing } from './pullRequests';
 
 export const pairCode = action({
   args: {},
@@ -132,13 +133,15 @@ export const ingest = internalMutation({
       await ctx.db.insert('actions', { ...action, userId, workspaceId });
       const github = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
+      const readPullRequest = Boolean(github) && pullRequestTextMissing(action);
       // A comment on a Linear review is about a GitHub pull request. Its claims wait until Reno knows which one.
       if (github && action.refs.review && !action.refs.pr) {
         await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
         await ctx.scheduler.runAfter(0, internal.inbox.comments.linkLinearReview, { userId, workspaceId, actionId: action.id, attempt: 0 });
-      } else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
-      if (github && action.app === 'github' && action.result === 'ok' && !action.content && action.refs.repo && action.refs.pr &&
-        /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(action.type)) {
+      // A pull request with only its title captured: its claims are read once, with the description from GitHub.
+      } else if (readPullRequest) await markChecking(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+      else await queueClaims(ctx, settings, { userId, workspaceId, actionId: action.id, item: action });
+      if (readPullRequest) {
         await ctx.scheduler.runAfter(5_000, internal.capture.pullRequests.readText, { userId, workspaceId, actionId: action.id, attempt: 0 });
       }
       // A GitHub comment captured without its link or its text is filled in from GitHub, so the text, claims and Undo work.

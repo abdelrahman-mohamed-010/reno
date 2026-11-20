@@ -261,6 +261,37 @@ describe('Cursor’s agent', async () => {
   });
 });
 
+describe('database writes', () => {
+  const mcp = (tool_name: string, tool_input: object, tool_response: unknown = { content: [] }) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'db-call', tool_input, tool_response,
+  })!.record;
+
+  it('records a statement sent to a remote database, without its credentials', () => {
+    const record = captureShell('Bash', 'cd api && psql "postgres://app:s3cret-pass@db.acme.supabase.co:5432/postgres" -c "delete from carts where id = 3"');
+    expect(record).toMatchObject({ command: 'psql', content: 'delete from carts where id = 3',
+      refs: { database: 'supabase', target: 'db.acme.supabase.co/postgres', change: 'Deleted rows from carts' } });
+    expect(JSON.stringify(record)).not.toContain('s3cret-pass');
+    expect(classify(record)).toMatchObject({ app: 'database', type: 'change', title: 'Deleted rows from carts' });
+  });
+
+  it('records nothing about a database on this machine', () => {
+    const record = captureShell('Bash', 'psql -h localhost -c "drop table carts"');
+    expect(record.refs.change).toBeUndefined();
+    expect(classify(record)).toBeNull();
+  });
+
+  it('records writes through a database MCP tool, and nothing for reads', () => {
+    const write = mcp('mcp__supabase__execute_sql', { project_id: 'acme', query: 'truncate table carts' });
+    expect(write).toMatchObject({ content: 'truncate table carts', refs: { database: 'supabase', destructive: true, change: 'Emptied carts', target: 'acme' } });
+    expect(classify(write)).toMatchObject({ app: 'database', type: 'destructive_change' });
+    const password = mcp('mcp__supabase__execute_sql', { project_id: 'acme', query: "alter user app with password 'hunter2-fixture'" });
+    expect(JSON.stringify(password)).not.toContain('hunter2-fixture');
+    const read = mcp('mcp__supabase__execute_sql', { project_id: 'acme', query: 'select * from carts' });
+    expect(read.content).toBeUndefined();
+    expect(classify(read)).toBeNull();
+  });
+});
+
 describe('pull request identity', () => {
   it('keeps repo overrides and direct PR targets even when gh prints no URL', () => {
     expect(captureShell('Bash', 'gh pr edit 57 --repo example/target --title "Updated title"').refs)

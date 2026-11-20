@@ -1,4 +1,5 @@
 import type { Provider } from './index';
+import { databaseShellWrite, databaseType, type DatabaseWrite } from './database';
 
 const shellWritePatterns: [RegExp, Provider, string, string][] = [
   [/^gh\s+pr\s+merge\b/i, 'github', 'pr_merge', 'Merged a pull request'],
@@ -62,7 +63,9 @@ export function githubCommentPatch(source?: string) {
 }
 
 export type ShellWrite = {
-  app: Provider; type: string; title: string; source: string; command: string;
+  app: Provider | 'database'; type: string; title: string; source: string; command: string;
+  /** A database write that reached a shared database. */
+  change?: DatabaseWrite;
   /** Relative to the session's folder, from `cd ../api;` or `git -C ../api`. */
   dir?: string;
   dirUnknown?: boolean;
@@ -107,6 +110,8 @@ export function shellWrites(input: string, tool: string): ShellWrite[] {
 export const shellWrite = (input: string, tool: string): ShellWrite | undefined => shellWrites(input, tool)[0];
 
 function shellWriteIn(source: string): Omit<ShellWrite, 'dir' | 'dirUnknown'> | undefined {
+  const database = databaseShellWrite(source);
+  if (database) return { app: 'database', type: databaseType(database), title: database.title, source, command: database.command, change: database };
   const patch = githubCommentPatch(source);
   if (patch) return {
     app: 'github' as const, type: patch.area === 'pulls' ? 'update_review_comment' : 'update_issue_comment',

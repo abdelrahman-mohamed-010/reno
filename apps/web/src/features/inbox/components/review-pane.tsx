@@ -3,7 +3,7 @@ import {
   ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag,
   MessageBody, MessageSurface,
 } from '@reno/ui';
-import { agentName, displayTitle, flagLabel, flagReasons, type Action, type Session } from '@reno/core';
+import { agentName, displayTitle, flagLabel, flagReasons, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
@@ -29,6 +29,7 @@ function CapturedAction({ item, workspaceId, place, failed, slackLookup }: {
         {slackLookup?.message && <p className="mt-1 text-ink-3" role="status">{slackLookup.message}</p>}
         {slackLookup?.retry && <Button className="mt-2" size="sm" onClick={slackLookup.retry}>Retry lookup</Button>}
       </> },
+      ...(item.refs.environment ? [{ label: 'Environment', value: item.refs.environment === 'production' ? 'Production' : 'Staging' }] : []),
       { label: 'Result', value: failed ? 'Failed' : 'Succeeded' },
       ...(undo ? [{ label: 'Undo', value: undo }] : []),
     ]}/>
@@ -82,7 +83,8 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
       <ClaimsSection item={item} workspaceId={review.workspaceId} claims={review.claims}/>
       {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
-      {review.isComment
+      {item.app === 'database' && item.content ? <ActivitySection title="Statement" detail={item.tool}><pre className="command">{item.content}</pre></ActivitySection>
+        : review.isComment
         ? <CommentCard item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>
         : (item.content || item.agentEdit) && <ActivitySection title={review.contentTitle} detail={item.tool}>
           <MessageSurface service={item.app} destination={review.place} badge={review.contentBadge}>
@@ -97,7 +99,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
     : loading ? <ActivitySkeleton/>
       : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;
 
-  return <ActivityDetail title={viewTitle} current={item && { service: item.app, title: displayTitle(item) }}
+  return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}

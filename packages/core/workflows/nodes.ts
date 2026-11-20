@@ -8,7 +8,7 @@ import { captureGroups, type CaptureRule } from '../capture-rules';
 import { checkNames, type ClaimState } from '../claims';
 import { providers } from '../providers';
 
-export const workflowApps = [...providers, 'other'] as const;
+export const workflowApps = [...providers, 'database', 'other'] as const;
 export const workflowApp = z.enum(workflowApps);
 export type WorkflowApp = z.infer<typeof workflowApp>;
 

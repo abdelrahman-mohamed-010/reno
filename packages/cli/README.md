@@ -23,7 +23,7 @@ $env:CLAUDE_CONFIG_DIR = "$env:USERPROFILE\.claude-cursor"
 node "$env:USERPROFILE\.reno-collector\agent-review.mjs" repair
 ```
 
-The collector sends a session ID, timestamps, tool name, success or failure, and available source identifiers. It can include redacted outbound Slack and Linear text or GitHub comment text when available. It reads local Git metadata to associate a repository, branch, and deployment commit. The server applies workspace capture rules before saving actions.
+The collector sends a session ID, timestamps, tool name, success or failure, and available source identifiers. It can include redacted outbound Slack and Linear text or GitHub comment text when available, and the redacted statement of a change to a database outside the machine (never a read, never a local database, never connection credentials). It reads local Git metadata to associate a repository, branch, and deployment commit. The server applies workspace capture rules before saving actions.
 
 For `gh pr comment` and `gh issue comment`, Reno can capture literal inline text and exact comment links reported by the CLI. The collector keeps local body files private. A connected GitHub account can read the current comment from its exact link on demand.
 

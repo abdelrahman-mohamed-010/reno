@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { databases } from '../packages/core/database';
 
 export const workspaceId = v.optional(v.id('workspaces'));
 export const folderStatus = v.union(v.literal('pending'), v.literal('linked'), v.literal('missing'), v.literal('conflict'));
@@ -18,6 +19,8 @@ const text = v.optional(v.string());
 export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: text, issue: text, channel: text, messageId: text, threadId: text, commentId: text, author: text, project: text, deploymentId: text, url: text, review: text,
   sentryOrganization: text, sentryResolution: v.optional(v.boolean()), created: v.optional(v.boolean()), commentEdited: v.optional(v.boolean()),
   branch: text, parentId: text, reviewers: v.optional(v.array(v.string())),
+  database: v.optional(v.union(...databases.map((name) => v.literal(name)))), target: text,
+  environment: v.optional(v.union(v.literal('production'), v.literal('staging'))), destructive: v.optional(v.boolean()), change: text,
 });
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
@@ -40,7 +43,7 @@ export const legacyClaim = v.object({
 
 export const claimState = v.union(v.literal('checking'), v.literal('true'), v.literal('partly'), v.literal('false'), v.literal('broke_later'), v.literal('cant_tell'));
 export const action = v.object({
-  id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('other')),
+  id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('database'), v.literal('other')),
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,

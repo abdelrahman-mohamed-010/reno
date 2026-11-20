@@ -565,6 +565,20 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByText(transferFolder, { exact: true })).toBeVisible();
     await switchWorkspace('Personal');
     await expect(page.getByText(transferFolder, { exact: true })).toHaveCount(0);
+    // A destructive change to a remote database lands in Needs attention, with its statement; a read isn't recorded.
+    const supabase = { hook_event_name: 'PostToolUse', session_id: 'db-e2e-session', cwd: secondFolder, tool_name: 'mcp__supabase__execute_sql',
+      tool_response: { content: [] } };
+    await cli(['capture'], { ...supabase, tool_use_id: 'db-read', tool_input: { project_id: 'acme-fixture', query: 'select * from carts' } });
+    await cli(['capture'], { ...supabase, tool_use_id: 'db-drop', tool_input: { project_id: 'acme-fixture', query: 'drop table carts' } });
+    await switchWorkspace('Sample Beta');
+    await page.getByRole('link', { name: /^Needs attention/ }).click();
+    const dropped = page.getByRole('button', { name: /Dropped table carts/ });
+    await expect(dropped).toHaveCount(1, { timeout: 15_000 });
+    await expect(dropped.getByText('Destructive', { exact: true })).toBeVisible();
+    await dropped.click();
+    await expect(page.getByRole('heading', { name: 'Statement' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Review detail' }).getByText('drop table carts', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /select \* from carts/ })).toHaveCount(0);
     await expect(cli(['logout'])).resolves.toContain('Reno is unlinked');
     await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
     expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');

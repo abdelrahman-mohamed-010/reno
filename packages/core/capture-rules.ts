@@ -25,6 +25,11 @@ export const captureGroups = [
     ['vercel_other', 'Other Vercel writes'],
   ] },
   { name: 'Sentry', rules: [['sentry_issue_resolve', 'Sentry issue resolved']] },
+  { name: 'Databases', rules: [
+    ['database_change', 'Database changed'],
+    ['database_production', 'Production database changed'],
+    ['database_destructive', 'Data deleted or dropped'],
+  ] },
   { name: 'Other tools', rules: [
     ['other_action', 'Other captured writes'],
   ] },
@@ -42,8 +47,11 @@ export function captureEnabled(settings: Settings, rule: CaptureRule) {
   return captureMode(settings, rule) !== 'skip';
 }
 
+// Changes that can't be undone, or that reach production, are put in front of the person unless they choose otherwise.
+const defaultModes: Partial<Record<CaptureRule, CaptureMode>> = { database_destructive: 'attention', database_production: 'attention' };
+
 export function captureMode(settings: Settings, rule: CaptureRule): CaptureMode {
-  const value = settings.captureRules?.[rule];
+  const value = settings.captureRules?.[rule] ?? defaultModes[rule];
   if (value === false || value === 'skip') return 'skip';
   return value === 'attention' ? 'attention' : 'record';
 }
@@ -62,6 +70,7 @@ export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
     case 'linear': return type === 'issue_create' ? 'linear_issue_create' : type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
     case 'vercel': return type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
     case 'sentry': return 'sentry_issue_resolve';
+    case 'database': return type === 'destructive_change' ? 'database_destructive' : type === 'production_change' ? 'database_production' : 'database_change';
     case 'other': return 'other_action';
   }
 }

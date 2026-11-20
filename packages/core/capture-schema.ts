@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { databases } from './database';
 
 export const contentLimit = 20_000;
 
@@ -13,6 +14,9 @@ export const refsSchema = z.object({
   commentEdited: z.boolean().optional(),
   sentryOrganization: z.string().max(63).optional(), sentryResolution: z.boolean().optional(), created: z.boolean().optional(),
   branch: z.string().max(160).optional(), parentId: z.string().max(80).optional(), reviewers: z.array(z.string().max(100)).max(10).optional(),
+  // A database write: which database, where, and what changed.
+  database: z.enum(databases).optional(), target: z.string().max(200).optional(), environment: z.enum(['production', 'staging']).optional(),
+  destructive: z.boolean().optional(), change: z.string().max(200).optional(),
 });
 export type Refs = z.infer<typeof refsSchema>;
 export const captureSchema = z.object({

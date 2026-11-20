@@ -48,6 +48,15 @@ const basics: DocArticle[] = [
     ],
     action: { label: 'Open Workflows', path: routes.workflows },
   },
+  {
+    slug: 'databases', title: 'Database changes', navTitle: 'Databases', summary: 'See what agents change in databases outside your machine.',
+    sections: [
+      { heading: 'What Reno records', body: 'When an agent changes a database that isn’t on your machine, Reno records the statement. It sees MCP tools for Supabase, Neon, PlanetScale, MongoDB, Redis, Prisma, PostgreSQL and MySQL, and the commands `psql`, `mysql`, `mongosh`, `redis-cli`, `prisma migrate deploy`, `supabase db push`, `neonctl`, `pscale` and Rails migrations in production. Reno never needs your database credentials.' },
+      { heading: 'What Reno skips', body: 'Reads, and databases on your machine: `localhost`, Docker services, SQLite and development commands such as `prisma migrate dev`. A PostgreSQL, MySQL, MongoDB or Redis MCP server doesn’t say where it points, so Reno keeps only its schema and destructive changes, without an alert.' },
+      { heading: 'What needs attention', body: 'Deleting every row, dropping a table or column, emptying a table, resetting a database or deleting a branch puts the action in **Needs attention**. So does any change Reno can tell is on production. Change this in **Settings → Capture rules → Databases**. Database changes can’t be undone from Reno.' },
+    ],
+    action: { label: 'Open Capture rules', path: settingsRoutes.rules },
+  },
 ];
 
 const integrationAction = { label: 'Open Integrations', path: settingsRoutes.integrations };
