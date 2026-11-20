@@ -279,7 +279,7 @@ Every unavailable check carries exactly one reason, shown word for word in the U
 | `provider_error` | "GitHub didn't respond. Reno will retry at 5:45 PM" | Wait |
 | `limit` | "Claim checks are paused for this month" | Raise the limit |
 
-The model still extracts statements about tools Reno doesn't support ("Jira ticket moved to QA", "Notion doc updated") and marks them `unsupported`. They are never dropped silently.
+The model still extracts statements about tools Reno doesn't support ("Jira ticket moved to QA", "Notion doc updated"), what the agent saw itself ("the sign-in page shows an error") and work on its own machine, and marks them `unsupported`. A statement with only `unsupported` checks isn't a result: it gets no badge, isn't counted in the action's claim state, doesn't put the action in Needs attention and starts no workflow. Next to statements Reno did check, it is listed under a muted "Not checked" line and counted in the summary ("1 of 1 verified · 1 not checked"), so a partly checked message never reads as fully verified. A message with nothing checkable shows "No claims". A check that ran and came back `unsupported` (no CI ran, a Linear state Reno can't judge) still counts as Can't tell.
 
 ### Partly verified
 

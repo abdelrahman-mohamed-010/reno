@@ -352,6 +352,35 @@ describe('reading what was sent', () => {
     expect((await actions(t)).find((row) => row.id.endsWith(':reply'))).toMatchObject({ destination: 'ENG-40', refs: { issue: 'ENG-40', parentId: 'comment-1' } });
   });
 
+  it('leaves out statements Reno has no way to check', async () => {
+    fixtures(() => [
+      said('#309 is open', [{ name: 'pr.open', pr: 309 }]),
+      said('The sign-in page says the user can’t be found', [{ name: 'unsupported', what: 'what the agent saw on a web page' }]),
+    ]);
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true } });
+    // Every message with claims goes to Needs attention, so a statement that counted would show there.
+    await account.mutation(api.workspaces.settings.updateClaimRule, { workspaceId, mode: 'attention' });
+    const send = (id: string, content: string) => t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id, sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__slack__post_message', result: 'ok', content, repo, refs: {},
+    } });
+    await send('seen', 'The sign-in page says the user can’t be found. Is the account missing?');
+    await send('mixed', '#309 is open: https://github.com/acme/web/pull/309. The sign-in page says the user can’t be found.');
+    await runJobs();
+
+    const seen = (await actions(t)).find((row) => row.id.endsWith(':seen'))!;
+    expect(seen).toMatchObject({ claimNote: 'Reno read this message and found no claims it can check.' });
+    expect(seen.claimState ?? seen.claimCount ?? seen.claimAttention).toBeUndefined();
+
+    const mixed = (await actions(t)).find((row) => row.id.endsWith(':mixed'))!;
+    expect(mixed).toMatchObject({ claimState: 'true', claimCount: 1, claimAttention: true });
+    const claims = await account.query(api.claims.review.forAction, { workspaceId, actionId: mixed.id });
+    expect(claims.map(({ quote, state }) => [quote, state])).toEqual([
+      ['#309 is open', 'true'], ['The sign-in page says the user can’t be found', 'cant_tell'],
+    ]);
+  });
+
   it('reads a message again when it is still being checked long after every retry', async () => {
     const fake = fixtures(() => [said('#308 is merged', [{ name: 'pr.merged', pr: 308 }])]);
     const { t, account, workspaceId, route, at, runJobs } = await setup();

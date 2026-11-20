@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { claimAlarm, claimMode, claimNotes, claimSource, worstClaimState, type Settings } from '../../../packages/core/index';
+import { checkable, claimAlarm, claimMode, claimNotes, claimSource, worstClaimState, type Settings } from '../../../packages/core/index';
 import { claimsConfigured } from './reader';
 import { workspaceId } from '../../validators';
 
@@ -44,7 +44,7 @@ export async function archiveClaims(ctx: MutationCtx, item: Doc<'actions'>) {
 /** Recalculates the claim summary on the action: the worst state and whether it needs attention. */
 export async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, settings: Settings) {
   const claims = await currentClaims(ctx, item.userId, item.id).take(50);
-  const scoped = claims.filter((claim) => claim.workspaceId === item.workspaceId);
+  const scoped = claims.filter((claim) => claim.workspaceId === item.workspaceId && checkable(claim));
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
   const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;

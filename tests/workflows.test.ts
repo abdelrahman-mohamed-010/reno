@@ -226,7 +226,9 @@ describe('triggers', () => {
     const sessions = await workflow(line([node('t', 'trigger.session_ended'), node('m', 'act.email')]));
     await action('message');
     await t.mutation(internal.claims.reading.save, { userId: user, workspaceId, actionId: 'message', statements: [
-      { quote: 'Deployed to production', meaning: 'Deployed', shareKey: 'deploy', checks: [{ name: 'unsupported', args: { what: 'a deploy' }, state: 'unavailable', unavailable: 'unsupported', evidence: [], runs: 0, done: true }] },
+      { quote: '#42 is merged', meaning: 'Merged', shareKey: 'merged', checks: [{ name: 'pr.merged', args: { repo, pr: 42 }, state: 'unavailable', unavailable: 'not_connected', evidence: [], runs: 0, done: true }] },
+      // Nothing could ever check this one, so it starts no workflow.
+      { quote: 'The sign-in page shows an error', meaning: 'Saw an error', shareKey: 'seen', checks: [{ name: 'unsupported', args: { what: 'what the agent saw' }, state: 'unavailable', unavailable: 'unsupported', evidence: [], runs: 0, done: true }] },
     ] });
     const connection = await connect('sentry', { sentry: { organization: 'acme', region: 'us' } });
     const resolved = await action('resolved', { app: 'sentry', type: 'issue_resolve', title: 'Resolved a Sentry issue', refs: { issue: 'WEB-2' } });
@@ -780,8 +782,8 @@ describe('templates, end to end', () => {
     for (const actionId of ['left', 'looked-at']) {
       await action(actionId);
       await t.run((ctx) => ctx.db.insert('statements', {
-        userId: user, workspaceId, id: `${actionId}#0`, actionId, sessionId: 'session-1', at: Date.now(), quote: 'Deployed to production', meaning: 'Deployed',
-        checks: [{ name: 'unsupported', args: { what: 'a deploy' }, state: 'unavailable', unavailable: 'unsupported', evidence: [], runs: 1, done: true }],
+        userId: user, workspaceId, id: `${actionId}#0`, actionId, sessionId: 'session-1', at: Date.now(), quote: 'The fix is merged', meaning: 'Merged',
+        checks: [{ name: 'pr.merged', args: {}, state: 'unavailable', unavailable: 'not_linked', evidence: [], runs: 1, done: true }],
         state: 'cant_tell', shareKey: `deploy-${actionId}`, history: [], generation: 1, closedAt: Date.now(),
       }));
       await dispatch({ type: 'claim', actionId, claimId: `${actionId}#0`, state: 'cant_tell', topic: `deploy-${actionId}` });
