@@ -1,0 +1,2 @@
+# Convex codegen writes these with LF on every deploy; keep Git from flagging them on Windows checkouts.
+convex/_generated/** text eol=lf
