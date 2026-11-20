@@ -1,0 +1,143 @@
+// Sending a Slack message or an email about the event. The message comes from the event (an alert, a claim with its
+// evidence and correction, a session summary or a digest), never from AI. Each one is sent once per event and topic:
+// when the agent repeats a statement, its repeats share one message.
+import type { ActionCtx } from '../../../_generated/server';
+import { internal } from '../../../_generated/api';
+import type { Doc } from '../../../_generated/dataModel';
+import {
+  claimStateLabels, correction, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
+  type Action, type ClaimCheck, type MessageValues, type Provider, type Settings,
+} from '../../../../packages/core/index';
+import { decrypt } from '../../../model/crypto';
+import { emailChannel, slackChannel } from '../../../notifications/lib/channels';
+import { renderMessage, withHeadline, withLines, type RenderedMessage } from '../../../notifications/lib/deliver';
+import { claimMessage, digestMessage, itemMessage, sessionMessage, type Message } from '../../../notifications/lib/messages';
+import { done, failed, later, skipped, type StepReply } from '../runner';
+import type { ContextOf, RunContext } from './context';
+
+export type DeliveryData = {
+  settings: Settings; name: string; email?: string; emailEnabled: boolean;
+  slack: Pick<Doc<'integrations'>, '_id' | 'encryptedToken' | 'team' | 'error'> | null;
+  /** The session's actions, or the digest period's. */
+  actions: Action[]; partial: boolean;
+  /** What checks earlier in the run found, in the order they ran. */
+  findings: string[];
+};
+
+function period(from: number, to: number) {
+  const days = Math.round((to - from) / 86_400_000);
+  return days <= 1 ? 'the last 24 hours' : `the last ${days} days`;
+}
+
+/** What to send for this event, or why there is nothing to send. */
+function compose(context: RunContext, data: DeliveryData): Message | string {
+  const { run, subject } = context;
+  const item = subject?.item;
+  switch (run.event.type) {
+    case 'claim':
+      if (!item || !subject.claim) return 'The claim is no longer current, so there was nothing to send.';
+      return claimMessage(data.name, subject.claim, item);
+    case 'action':
+      return item ? itemMessage(data.name, item) : 'The item is no longer in Reno, so there was nothing to send.';
+    case 'sentry':
+      if (!item?.sentryOutcome?.events || item.reviewed) return 'The Sentry issue was reviewed or is quiet again, so there was nothing to send.';
+      return itemMessage(data.name, item);
+    case 'session':
+      return sessionMessage(data.name, run.event.sessionId, data.actions) ?? 'Nothing reached shared tools in this session, so there was nothing to send.';
+    case 'schedule':
+      return digestMessage(data.name, data.actions, period(run.event.since, run.event.at), data.partial);
+  }
+}
+
+/** The values for the fields in your headline, from the event. Fields the event doesn't have stay empty. */
+function messageValues({ run, subject }: RunContext, data: DeliveryData): MessageValues {
+  const item = subject?.item;
+  const claim = subject?.claim;
+  return {
+    workflow: run.workflowName, workspace: data.name,
+    app: item && (providerNames[item.app as Provider] ?? 'another app'), title: item && displayTitle(item), where: item?.destination || undefined,
+    repository: item?.refs.repo ?? claim?.checks.find((check) => check.args.repo)?.args.repo,
+    agent: item && (item.agent === 'cursor' ? 'Cursor' : 'Claude Code'),
+    claim: claim?.quote, result: claim && claimStateLabels[claim.state], correction: claim && correction(claim.checks as ClaimCheck[]),
+  };
+}
+
+/** What earlier steps in this run found and changed, so the message says why it was sent. */
+const runLines = (run: RunContext['run'], data: DeliveryData) => [
+  ...data.findings.map((finding) => `Reno checked: ${finding}`),
+  ...(run.changes ?? []).map((change) => `What Reno did: ${change.label}`),
+];
+
+/**
+ * The message a step would send, as text, without sending it: for a test run (workflows/test.ts). The same composing,
+ * format, headline and lines as a real send.
+ */
+export async function previewDelivery(ctx: ActionCtx, context: ContextOf<'act.slack' | 'act.email'>, data: DeliveryData): Promise<{ text: string } | { skipped: string }> {
+  const composed = compose(context, data);
+  if (typeof composed === 'string') return { skipped: composed };
+  const message = context.node.settings.format === 'short' ? { ...composed, parts: composed.short } : composed;
+  const headline = fillMessage(context.node.settings.note.trim(), messageValues(context, data));
+  const rendered = withLines(withHeadline(await renderMessage(ctx, context.scope, message), headline), runLines(context.run, data));
+  return { text: rendered.parts.map(({ text }) => text).join('').slice(0, 4000) };
+}
+
+export async function runDeliveryStep(ctx: ActionCtx, context: ContextOf<'act.slack' | 'act.email'>): Promise<StepReply> {
+  const { run, node, scope } = context;
+  const data: DeliveryData = await ctx.runQuery(internal.workflows.steps.deliveryData, { runId: run._id });
+  if (node.settings.quietHours === 'wait') {
+    const quiet = quietHours(data.settings, Date.now());
+    if (quiet.quiet) return later(quiet.endsAt - Date.now(), 'Waiting until quiet hours end.');
+  }
+  const composed = compose(context, data);
+  if (typeof composed === 'string') return skipped(composed);
+  // Short: one line and the link. Your headline and what earlier steps found still come with it.
+  const message = node.settings.format === 'short' ? { ...composed, parts: composed.short } : composed;
+  const headline = fillMessage(node.settings.note.trim(), messageValues(context, data));
+  const finish = (rendered: RenderedMessage) => withLines(withHeadline(rendered, headline), runLines(run, data));
+  const key = `wf:${run.workflowId}:${node.id}:${eventTopic(run.event)}`;
+
+  if (node.type === 'act.email') {
+    if (!data.emailEnabled) return failed('Email isn’t set up on this Reno server.');
+    if (!data.email) return failed('Your Reno account has no email address to send to.');
+    const reservation = await ctx.runMutation(internal.notifications.delivery.reserveNotification, { userId: scope.userId, key });
+    if (!reservation) return done('Already sent for this event.');
+    try {
+      await emailChannel.send(data.email, finish(await renderMessage(ctx, scope, message)));
+    } catch (error) {
+      const wait = emailChannel.retryAfter(error);
+      if (wait === undefined) return failed(emailChannel.failure);
+      await ctx.runMutation(internal.notifications.delivery.releaseNotification, { reservation });
+      return later(wait, 'The email service asked Reno to slow down. Trying again shortly.');
+    }
+    return done('Emailed you.');
+  }
+
+  const to = node.settings.to;
+  if (!to) return failed('Choose where to send the message.');
+  const slack = data.slack;
+  if (!slack) return failed('Slack isn’t connected in this workspace. Connect Slack to send this.');
+  if (to.team && slack.team && to.team !== slack.team) return failed('Slack was reconnected to another workspace. Choose the destination again.');
+  let token: string;
+  try { token = await decrypt(slack.encryptedToken); }
+  catch { return failed('Reno couldn’t read the Slack token. Reconnect Slack.'); }
+  const reservation = await ctx.runMutation(internal.notifications.delivery.reserveNotification, { userId: scope.userId, key });
+  if (!reservation) return done('Already sent for this event.');
+  const actionId = eventActionId(run.event);
+  const thread = node.settings.inThread && actionId
+    ? await ctx.runQuery(internal.notifications.delivery.threadFor, { userId: scope.userId, actionId, target: to.id }) : null;
+  try {
+    const sent = await slackChannel.send(token, { kind: to.kind, id: to.id }, finish(await renderMessage(ctx, scope, message, token)), thread ?? undefined);
+    await ctx.runMutation(internal.notifications.delivery.saveDelivery, { userId: scope.userId, reservation, target: to.id, channel: sent.channel, ts: sent.ts, actionId });
+  } catch (error) {
+    const wait = slackChannel.retryAfter(error);
+    if (wait !== undefined) {
+      await ctx.runMutation(internal.notifications.delivery.releaseNotification, { reservation });
+      return later(wait, 'Slack asked Reno to slow down. Trying again shortly.');
+    }
+    // Not retried: a send that timed out may have reached Slack. The connection shows the problem in Settings.
+    await ctx.runMutation(internal.integrations.connections.setStatus, { id: slack._id, encryptedToken: slack.encryptedToken, error: slackChannel.failure });
+    return failed(slackChannel.failure);
+  }
+  if (slack.error) await ctx.runMutation(internal.integrations.connections.setStatus, { id: slack._id, encryptedToken: slack.encryptedToken });
+  return done(`Sent to ${to.name}${thread ? ', in the item’s thread' : ''}.`);
+}

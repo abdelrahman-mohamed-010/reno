@@ -33,9 +33,9 @@ test('protects web routes and persists an account across browsers', async ({ pag
   await expect(page).toHaveURL(/\/sign-in$/);
   await expect(page.getByRole('heading', { name: 'Sign in to Reno' })).toBeVisible();
   const account = await register(page);
-  await expect(page).toHaveURL(/\/settings\/notifications$/);
-  await expect(page.getByRole('combobox', { name: 'Activity alerts' })).toHaveText('Off');
-  await selectOption(page, 'Activity alerts', 'All recorded actions');
+  // Notification settings became workflows: the old page leads to Workflow settings, with quiet hours.
+  await expect(page).toHaveURL(/\/workflows\/settings$/);
+  await expect(page.getByRole('heading', { name: 'Workflow settings', exact: true })).toBeVisible();
   const quietHours = page.getByRole('switch', { name: 'Quiet hours' });
   await expect(quietHours).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByLabel('Start', { exact: true })).toHaveCount(0);
@@ -51,7 +51,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
   await selectOption(page, 'GitHub comment', 'Skip');
   await expect(page.getByRole('combobox', { name: 'Branch pushed', exact: true })).toHaveText('Record');
   await selectOption(page, 'Branch force-pushed', 'Record + needs attention');
-  await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('link', { name: 'Workflows', exact: true }).click();
   const accountMenu = page.getByRole('button', { name: 'Account menu' });
   await accountMenu.click();
   await expect(page.getByText(account.email, { exact: true })).toBeVisible();
@@ -59,7 +59,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
   await page.getByRole('menuitem', { name: 'Account settings', exact: true }).click();
   const accountDialog = page.getByRole('dialog', { name: 'Account settings' });
   await expect(accountDialog.getByText(account.email, { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/settings\/notifications$/);
+  await expect(page).toHaveURL(/\/workflows$/);
   await accountDialog.getByRole('button', { name: 'Delete my data' }).click();
   await page.getByRole('alertdialog', { name: 'Delete my data' }).getByRole('button', { name: 'Cancel' }).click();
   await expect(accountDialog).toBeVisible();
@@ -85,8 +85,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
     await expect(returning).toHaveURL(/\/sign-in$/);
     await returning.locator('#auth-password').fill(account.password);
     await returning.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(returning).toHaveURL(/\/settings\/notifications$/);
-    await expect(returning.getByRole('combobox', { name: 'Activity alerts' })).toHaveText('All recorded actions');
+    await expect(returning).toHaveURL(/\/workflows\/settings$/);
     const savedQuietHours = returning.getByRole('switch', { name: 'Quiet hours' });
     await expect(savedQuietHours).toHaveAttribute('aria-checked', 'false');
     await savedQuietHours.click();
@@ -95,7 +94,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
     await openSettingsSection(returning, 'Capture rules');
     await expect(returning.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Skip');
     await expect(returning.getByRole('combobox', { name: 'Branch force-pushed' })).toHaveText('Record + needs attention');
-    await returning.getByRole('link', { name: 'Notifications', exact: true }).click();
+    await returning.getByRole('link', { name: 'Workflows', exact: true }).click();
     await returning.getByRole('button', { name: 'Account menu' }).click();
     await returning.getByRole('menuitem', { name: 'Sign out' }).click();
     await register(returning);
@@ -553,4 +552,156 @@ test('installs with npx across Claude profiles and routes activity to the right 
     const relativeSandbox = relative(resolve(tmpdir()), resolve(sandbox));
     if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+test('builds a workflow from a template, saves it, and sees it run on a captured action', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/workflows');
+  await register(page);
+  await expect(page).toHaveURL(/\/workflows$/);
+
+  // A device and a linked folder, through the collector's own HTTP API.
+  await page.getByRole('link', { name: 'Link agents' }).click();
+  await page.getByRole('button', { name: 'Copy setup command' }).click();
+  await expect(page.locator('.command')).toContainText('--code pair_');
+  const command = await page.locator('.command').textContent() ?? '';
+  const site = /--url (\S+)/.exec(command)?.[1] ?? '';
+  const code = /--code (pair_[a-f0-9]{64})/.exec(command)?.[1] ?? '';
+  const paired = await page.request.post(`${site}/pair`, { data: { code, label: 'Fixture laptop' } });
+  expect(paired.ok()).toBe(true);
+  const headers = { Authorization: `Bearer ${(await paired.json() as { token: string }).token}` };
+  await openSettingsSection(page, 'Devices');
+  await page.getByRole('button', { name: 'Link folder', exact: true }).click();
+  const linkDialog = page.getByRole('dialog', { name: 'Link folder' });
+  await linkDialog.getByLabel('Folder path').fill('/work/acme-web');
+  await linkDialog.getByRole('button', { name: 'Link folder' }).click();
+  await expect(page.getByText('/work/acme-web', { exact: true })).toBeVisible();
+  const routes = await (await page.request.post(`${site}/machine/folders`, { headers, data: { checks: [] } })).json() as { revision: number; folders: { id: string }[] };
+  const folder = routes.folders[0].id;
+  const confirmed = await (await page.request.post(`${site}/machine/folders`, {
+    headers, data: { revision: routes.revision, checks: [{ id: folder, status: 'linked' }] },
+  })).json() as { revision: number };
+
+  // Build it from a template. Slack isn't connected here, so the Slack step goes and the rest stays.
+  await page.getByRole('link', { name: 'Templates', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Templates', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Force push alert/ }).click();
+  await expect(page).toHaveURL(/\/workflows\/[a-z0-9]+$/);
+  const name = page.getByRole('textbox', { name: 'Workflow name' });
+  await expect(name).toHaveValue('Force push alert');
+  const steps = page.locator('.react-flow__node');
+  await expect(steps).toHaveCount(3);
+  await expect(page.getByText('2 to fix')).toBeVisible();
+  await steps.filter({ hasText: 'Send a Slack message' }).click();
+  await expect(page.getByRole('complementary', { name: 'Send a Slack message settings' })).toBeVisible();
+  await expect(page.getByText('Slack messages can’t be taken back')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete step' }).click();
+  await expect(steps).toHaveCount(2);
+  await page.keyboard.press('Control+z');
+  await expect(steps).toHaveCount(3);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(steps).toHaveCount(2);
+  await expect(page.getByText(/to fix/)).toHaveCount(0);
+  // The "+" at the end of the last step adds the next one, already connected; undo takes it away again.
+  const connections = page.locator('.react-flow__edge');
+  await expect(connections).toHaveCount(1);
+  await page.getByRole('button', { name: 'Add a step after Mark item' }).click();
+  const picker = page.getByRole('complementary', { name: 'Add a step' });
+  await expect(picker.getByRole('heading', { name: 'Add the next step' })).toBeVisible();
+  await picker.getByRole('button', { name: /^Wait/ }).click();
+  await expect(steps).toHaveCount(3);
+  await expect(connections).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Add a step after Mark item' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add a step after Wait' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect(steps).toHaveCount(2);
+  await expect(connections).toHaveCount(1);
+  // After marking the item, the run asks first.
+  await page.getByRole('button', { name: 'Add a step after Mark item' }).click();
+  await picker.getByRole('button', { name: /^Ask me first/ }).click();
+  await expect(steps).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Add a step after Ask me first: Approved' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Tidy up lines the steps up left to right, in one undo step.
+  const askFirst = steps.filter({ hasText: 'Ask me first' });
+  const placed = (await askFirst.boundingBox())!;
+  await page.mouse.move(placed.x + placed.width / 2, placed.y + placed.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(placed.x + placed.width / 2 - 120, placed.y + placed.height / 2 + 150, { steps: 10 });
+  await page.mouse.up();
+  const dragged = await askFirst.boundingBox();
+  expect(Math.round(dragged!.y)).not.toBe(Math.round(placed.y));
+  await page.getByRole('button', { name: 'Tidy up (Shift+Alt+T)' }).click();
+  // The steps glide into place, so wait until all three share one row.
+  await expect.poll(async () => new Set(await Promise.all([0, 1, 2].map(async (index) => Math.round((await steps.nth(index).boundingBox())?.y ?? -1)))).size).toBe(1);
+  // Ask Reno opens beside the canvas, with ideas to start from (or what it needs on a server without AI).
+  await page.getByRole('button', { name: 'Ask Reno' }).click();
+  const builderPanel = page.getByRole('complementary', { name: 'Ask Reno' });
+  await expect(builderPanel.getByText(/What should this workflow do\?|Ask Reno needs an AI key/)).toBeVisible();
+  await builderPanel.getByRole('button', { name: 'Close' }).click();
+  await expect(builderPanel).toHaveCount(0);
+  // Dry run, at the bottom of the canvas, opens its panel and closes it again.
+  const dryRun = page.getByRole('button', { name: 'Dry run', exact: true });
+  await dryRun.click();
+  await expect(page.getByRole('complementary', { name: 'Dry run' })).toBeVisible();
+  await dryRun.click();
+  await expect(page.getByRole('complementary', { name: 'Dry run' })).toHaveCount(0);
+  await name.fill('Fixture force push');
+  await expect(page.locator('.wfSaved')).toHaveText('Saved');
+  await page.getByRole('switch', { name: 'Turn the workflow on' }).click();
+  await expect(page.getByRole('switch', { name: 'Turn the workflow off' })).toHaveAttribute('aria-checked', 'true');
+  const editor = page.url();
+
+  // The agent force-pushes. The workflow flags it, naming itself as the reason, then waits for an answer.
+  const capture = { id: 'force-push-1', sessionId: 'fixture-session', kind: 'tool', at: Date.now(), tool: 'Bash', command: 'git push --force origin main', result: 'ok', refs: {} };
+  const sent = await page.request.post(`${site}/ingest`, { headers, data: { folderLinkId: folder, folderRevision: confirmed.revision, capture } });
+  expect(sent.status()).toBe(202);
+  await page.getByRole('link', { name: 'Workflows', exact: true }).click();
+  await expect(page.getByText('A workflow is asking you something')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(/^Go ahead with “Fixture force push”\? · Fixture force push · no answer in /)).toBeVisible();
+  // The Runs page says the same, as a badge.
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Runs', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Force-pushed a branch, Needs your answer' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Workflows', exact: true }).click();
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByText('Approved. The workflow goes ahead.')).toBeVisible();
+  await expect(page.getByText('A workflow is asking you something')).toHaveCount(0);
+  await page.goto(editor);
+  await page.getByRole('navigation', { name: 'Workflow' }).getByRole('link', { name: 'Runs', exact: true }).click();
+  const run = page.getByRole('link', { name: 'Force-pushed a branch, Succeeded' });
+  await expect(run).toBeVisible({ timeout: 45_000 });
+  await run.click();
+  await expect(page.getByText('Put it in Needs attention.')).toBeVisible();
+  await expect(page.getByText('You approved.')).toBeVisible();
+  await page.getByRole('link', { name: 'Open the item in the inbox' }).click();
+  await expect(page.getByText('Workflow: Fixture force push')).toBeVisible();
+
+  // Every run, in one table, filtered by status and workflow.
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Runs', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible();
+  const table = page.getByRole('table', { name: 'Runs' });
+  await expect(table.getByRole('link', { name: 'Force-pushed a branch, Succeeded' })).toBeVisible();
+  await expect(table.getByText('Fixture force push')).toBeVisible();
+  const filters = page.getByRole('group', { name: 'Filter runs' });
+  await filters.getByRole('button', { name: /^Status/ }).click();
+  await page.getByRole('checkbox', { name: 'Failed' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('No runs match')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).first().click();
+  await filters.getByRole('button', { name: /^Workflow/ }).click();
+  await page.getByRole('checkbox', { name: 'Fixture force push' }).click();
+  await page.keyboard.press('Escape');
+  await expect(table.getByRole('link', { name: 'Force-pushed a branch, Succeeded' })).toBeVisible();
+
+  // Pausing every workflow shows on the Workflows page, until you resume them.
+  await page.getByRole('link', { name: 'Workflow settings', exact: true }).click();
+  const pause = page.getByRole('switch', { name: 'Pause all workflows' });
+  await pause.click();
+  await expect(pause).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('link', { name: 'Workflows', exact: true }).click();
+  await expect(page.getByText('Workflows are paused')).toBeVisible();
+  await page.getByRole('link', { name: 'Workflow settings', exact: true }).first().click();
+  await page.getByRole('switch', { name: 'Pause all workflows' }).click();
+  await expect(page.getByRole('switch', { name: 'Pause all workflows' })).toHaveAttribute('aria-checked', 'false');
 });

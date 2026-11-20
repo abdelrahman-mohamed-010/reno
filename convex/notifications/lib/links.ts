@@ -67,7 +67,7 @@ async function linearUrl(ctx: ActionCtx, scope: Scope, item: Action) {
 }
 
 /** Finds a provider link from the action's references. A missing link falls back to the Reno action. */
-export async function notificationSource(ctx: ActionCtx, scope: Scope, item: Action, slackToken: string) {
+export async function notificationSource(ctx: ActionCtx, scope: Scope, item: Action, slackToken?: string) {
   const { refs } = item;
   let url;
   switch (item.app) {
@@ -76,7 +76,7 @@ export async function notificationSource(ctx: ActionCtx, scope: Scope, item: Act
     case 'slack':
       if (item.result === 'ok') {
         const channel = refs.channel ?? item.destination;
-        url = slackMessageUrl(refs.url, channel, refs.messageId, refs.threadId) ?? await readSlackMessageUrl(slackToken, channel, refs.messageId);
+        url = slackMessageUrl(refs.url, channel, refs.messageId, refs.threadId) ?? (slackToken ? await readSlackMessageUrl(slackToken, channel, refs.messageId) : undefined);
       }
       break;
     case 'sentry': url = (sentryIssueLocation(item.sentryOutcome?.url) ?? sentryIssueLocation(refs.url))?.url; break;

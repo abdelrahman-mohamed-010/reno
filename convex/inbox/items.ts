@@ -41,7 +41,8 @@ export const list = query({
         : claims === 'false' ? q.or(q.eq(q.field('claimState'), 'false'), q.eq(q.field('claimState'), 'broke_later'))
           : claims ? q.eq(q.field('claimState'), claims) : true,
       attention ? q.and(q.neq(q.field('reviewed'), true),
-        q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true))) : true,
+        q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true),
+          q.neq(q.field('workflowFlag'), undefined))) : true,
     )).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 100), maximumRowsRead: 512 });
     const sessionIds = new Set(result.page.map(({ sessionId }) => sessionId));
     const rows = await Promise.all([...sessionIds].map((id) => ctx.db.query('sessions')

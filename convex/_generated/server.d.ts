@@ -36,6 +36,7 @@ type Env = {
   readonly GOOGLE_GENERATIVE_AI_API_KEY: string | undefined;
   readonly RENO_AI_MONTHLY_CALLS: string | undefined;
   readonly RENO_AUTH_FROM: string | undefined;
+  readonly RENO_BUILDER_MODEL: string | undefined;
   readonly RENO_ENCRYPTION_KEY: string | undefined;
   readonly RENO_GEMINI_MODEL: string | undefined;
   readonly RENO_GITHUB_APP_CLIENT_ID: string | undefined;

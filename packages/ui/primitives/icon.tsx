@@ -3,6 +3,7 @@ import {
   ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
   Ellipsis, Eye, FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Italic, Laptop, Layers, LayoutGrid, Link2, List, ListFilter, ListOrdered, LogOut, Menu, MessageSquare, Moon, Pencil, Plug, Plus, Strikethrough, UserRound, Bell,
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal, TriangleAlert, X,
+  ArrowUp, CalendarClock, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
 import cursorLogo from '../branding/cursor.svg';
@@ -23,8 +24,20 @@ export const icons = {
   filters: SlidersHorizontal, sun: Sun, terminal: Terminal, x: X,
   more: EllipsisVertical, moreHorizontal: Ellipsis, maximize: Maximize2, minimize: Minimize2,
   edit: Pencil, bold: Bold, italic: Italic, code: Code2, bulletList: List, orderedList: ListOrdered, strike: Strikethrough, preview: Eye,
+  calendar: CalendarClock, flag: Flag, filter: Funnel, wait: Hourglass, mail: Mail, play: Play, redo: Redo2, recheck: RotateCw, fit: Scan,
+  split: Split, session: SquareTerminal, trash: Trash2, undo: Undo2, workflow: Workflow, zap: Zap, zoomIn: ZoomIn, zoomOut: ZoomOut,
+  stop: CircleStop, approval: UserRoundCheck, tidy: WandSparkles, send: Send, templates: LayoutTemplate, history: History, cog: Cog,
+  arrowUp: ArrowUp, compose: SquarePen, reno: RenoGlyph,
 };
 export type IconName = keyof typeof icons;
+
+/** Reno's logo as an icon, for Reno's own assistant: the same Echo mark as `Mark`, in the text color. */
+function RenoGlyph({ size = 16 }: { size?: number; strokeWidth?: number; 'aria-hidden'?: boolean | 'true' | 'false' }) {
+  return <svg width={size} height={size} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path opacity=".4" d="M8 9l8 8 8-8"/>
+    <path d="M8 15l8 8 8-8"/>
+  </svg>;
+}
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const Glyph = icons[name];
   return <Glyph size={size} strokeWidth={1.7} aria-hidden="true" />;

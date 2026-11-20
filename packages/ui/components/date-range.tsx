@@ -1,4 +1,5 @@
 import { DayPicker, type DateRange } from '@daypicker/react';
+import { Button } from '../primitives/button';
 import { Icon } from '../primitives/icon';
 
 export type { DateRange };
@@ -12,12 +13,33 @@ const classNames = {
   today: 'isToday', outside: 'isOutside', disabled: 'isDisabled', hidden: 'isHidden', focused: 'isFocused',
 };
 
-/** A one-month range calendar in Reno's style. Days after `latest` can't be picked. */
+/** A one-month range calendar in Reno's style. Days after `latest` can't be picked. `onSelect` also gets the day clicked. */
 export function DateRangeCalendar({ selected, onSelect, latest = new Date(), label }: {
-  selected?: DateRange; onSelect: (range?: DateRange) => void; latest?: Date; label: string;
+  selected?: DateRange; onSelect: (range?: DateRange, day?: Date) => void; latest?: Date; label: string;
 }) {
   return <DayPicker mode="range" selected={selected} onSelect={onSelect} aria-label={label}
     defaultMonth={selected?.to ?? selected?.from ?? latest} endMonth={latest} disabled={{ after: latest }}
     showOutsideDays fixedWeeks classNames={classNames}
     components={{ Chevron: ({ orientation }) => <Icon name={orientation === 'left' ? 'left' : 'right'} size={14}/> }}/>;
+}
+
+/**
+ * A date filter in one place: quick ranges on the left, a calendar for any range on the right. The calendar also shows
+ * the range a quick choice covers; picking a day from there starts a new range.
+ */
+export function DateRangePicker({ presets, preset, selected, onPreset, onRange, latest }: {
+  presets: readonly { value: string; label: string }[]; preset?: string; selected?: DateRange; latest?: Date;
+  onPreset: (preset?: string) => void; onRange: (range?: DateRange) => void;
+}) {
+  return <div className="uiDatePicker">
+    <div className="uiDatePresets" role="group" aria-label="Quick ranges">
+      <Button variant="ghost" size="sm" aria-pressed={!preset && !selected} onClick={() => onPreset()}>Any time</Button>
+      {presets.map((option) => <Button key={option.value} variant="ghost" size="sm" aria-pressed={preset === option.value}
+        onClick={() => onPreset(option.value)}>{option.label}</Button>)}
+    </div>
+    <div className="uiDatePickerCalendar">
+      <DateRangeCalendar label="Choose dates" selected={selected} latest={latest}
+        onSelect={(range, day) => onRange(preset && day ? { from: day, to: day } : range)}/>
+    </div>
+  </div>;
 }

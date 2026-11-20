@@ -1,8 +1,10 @@
 import { defineApp } from 'convex/server';
 import { v } from 'convex/values';
 import actionRetrier from '@convex-dev/action-retrier/convex.config.js';
+import agent from '@convex-dev/agent/convex.config.js';
 import rateLimiter from '@convex-dev/rate-limiter/convex.config.js';
 import workpool from '@convex-dev/workpool/convex.config.js';
+import workflow from '@convex-dev/workflow/convex.config.js';
 
 // Every environment variable Reno reads, typed and read through `env` from `_generated/server`.
 // All are optional: each feature checks its own and stays off without it. See docs/self-hosting.md.
@@ -15,6 +17,8 @@ const app = defineApp({
     GOOGLE_GENERATIVE_AI_API_KEY: v.optional(v.string()),
     RENO_GEMINI_MODEL: v.optional(v.string()),
     RENO_AI_MONTHLY_CALLS: v.optional(v.string()),
+    // The workflow builder's model. Defaults to RENO_GEMINI_MODEL; uses the same key and monthly budget.
+    RENO_BUILDER_MODEL: v.optional(v.string()),
     // Sign-in with GitHub, and email codes.
     AUTH_GITHUB_ID: v.optional(v.string()),
     AUTH_GITHUB_SECRET: v.optional(v.string()),
@@ -31,4 +35,8 @@ const app = defineApp({
 app.use(actionRetrier);
 app.use(rateLimiter);
 app.use(workpool, { name: 'claimChecks' });
+// Runs workflows: one generic workflow executes each saved definition (workflows/engine.ts).
+app.use(workflow);
+// The workflow builder: its conversations, and replies streamed to the editor (workflows/builder.ts).
+app.use(agent);
 export default app;

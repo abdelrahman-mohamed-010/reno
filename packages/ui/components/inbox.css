@@ -119,8 +119,14 @@
   @apply [scrollbar-width:thin];
   @apply [scrollbar-color:transparent_transparent];
 }
-.detailScroll:hover, .pageScroll:hover, .nav:hover {
+.detailScroll:hover, .pageScroll:hover, .nav:hover, .uiScroll:hover {
   @apply [scrollbar-color:var(--ink-4)_transparent];
+}
+/* Any other scrolling list or panel: a thin scrollbar that shows on hover, like the pages. */
+.uiScroll {
+  @apply overscroll-contain;
+  @apply [scrollbar-width:thin];
+  @apply [scrollbar-color:transparent_transparent];
 }
 .feedList {
   @apply flex;

@@ -87,9 +87,11 @@ Claude Code / Cursor ─hooks─▶ collector (packages/cli, on the person's mac
   supports (`groundStatements`), then runs deterministic checks (`pr.merged`, `pr.ci_passed`, `issue.done`,
   `sentry.quiet`, …). States: checking, true, partly, false, broke_later, cant_tell. A failure is confirmed by a second
   run before it counts.
-- **Workflows (next):** what Reno does when something happens ("when a claim is false, DM me"). There is **no separate
-  Checks feature**: a custom check is a workflow that ends with "mark Needs attention". Capture rules, the built-in
-  rules and the claim engine stay as they are. See the plan before building.
+- **Workflows (version 1 built):** what Reno does when something happens ("when a claim is false, DM me"). A graph of
+  steps checked with one zod schema (`packages/core/workflows`), run by `@convex-dev/workflow` (`convex/workflows/`),
+  edited on a canvas (`apps/web/src/features/workflows`). They replaced the notification settings. There is **no
+  separate Checks feature**: a custom check is a workflow that ends with "Mark item: Needs attention". Capture rules,
+  the built-in rules and the claim engine stay as they are. See [`docs/workflows-plan.md`](../../../docs/workflows-plan.md).
 - **Workspace:** activity, settings and integrations are scoped to one. Devices link local folders to a workspace.
 - **Integrations:** GitHub, Linear, Slack, Sentry and Vercel, each with a client in `convex/integrations/providers/`
   and an entry in `registry.ts`. Connected with personal tokens today; the GitHub App path is built and shown only
@@ -146,7 +148,8 @@ RENO_TEST_CHANNEL=msedge pnpm test:e2e   # end-to-end in Edge, reusing the dev s
 ## Status and what's next
 
 - Live in the owner's local setup. A hosted release needs a Vercel project and a production Convex deployment.
-- Next: **workflows and templates** with today's integrations (see [`docs/workflows-plan.md`](../../../docs/workflows-plan.md)).
-  More integrations come after.
+- **Workflows and templates** version 1 is built with today's integrations (see
+  [`docs/workflows-plan.md`](../../../docs/workflows-plan.md)). Next: more integrations, then the later templates,
+  webhooks and a dry run.
 - Known gaps worth doing: an accuracy eval set for claims (real, labeled examples), a rate limit on the collector's
   ingest endpoint, and retention throughput for large accounts.

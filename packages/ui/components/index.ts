@@ -7,5 +7,7 @@ export * from './date-range';
 export * from './settings';
 export * from './setup';
 export * from './surfaces';
+export * from './table';
 export * from './markdown';
+export * from './workflows';
 export const MarkdownEditor = lazy(() => import('./markdown-editor'));

@@ -7,6 +7,7 @@ import type { Id } from '@/lib/convex';
 import { dateOf, timeOf } from '@/lib/format';
 import { useClaims } from '../hooks/use-claims';
 import { checkIcon, checkStateLabel, claimLabel, claimTone, type ActionClaims } from '../lib/claims';
+import { ClaimsSkeleton } from './skeletons';
 
 type Claim = ActionClaims[number];
 type ClaimsState = ReturnType<typeof useClaims>;
@@ -78,7 +79,7 @@ export function ClaimsSection({ item, workspaceId, claims }: { item: Action; wor
     </div>}
     {state.status === 'checking' && <Chip tone="mute">Checking claims…</Chip>}
     {state.status === 'failed' && <p className="text-ink-3">{state.note}</p>}
-    {state.loading && <p className="text-ink-3">Loading claims…</p>}
+    {state.loading && <ClaimsSkeleton/>}
     {!!state.claims?.length && <div className="overflow-hidden rounded-(--radius-card) border border-line">
       {state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state} defaultOpen={claim.id === firstDisputed}/>)}
     </div>}

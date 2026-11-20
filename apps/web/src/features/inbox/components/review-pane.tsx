@@ -3,7 +3,8 @@ import {
   ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag,
   MessageBody, MessageSurface,
 } from '@reno/ui';
-import { agentName, displayTitle, type Action, type Session } from '@reno/core';
+import { agentName, displayTitle, flagLabel, flagReasons, type Action, type Session } from '@reno/core';
+import { PendingChanges } from '@/features/workflows';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
 import { ActivityActionsMenu } from './action-menu';
@@ -12,6 +13,7 @@ import { ClaimsSection } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
 import { UndoButton, useUndoStatus } from './undo-button';
 import type { Id } from '@/lib/convex';
+import { ActivitySkeleton } from './skeletons';
 
 const authorOf = (item: Action) => ({ name: agentName(item), service: item.agent ?? 'claude' });
 
@@ -31,6 +33,15 @@ function CapturedAction({ item, workspaceId, place, failed, slackLookup }: {
       ...(undo ? [{ label: 'Undo', value: undo }] : []),
     ]}/>
   </ActivitySection>;
+}
+
+/** Why the item is in Needs attention: Reno's own rules, your capture rules, or a workflow. */
+function FlagReasons({ item }: { item: Action }) {
+  const reasons = flagReasons(item);
+  if (!reasons.length) return null;
+  return <div className="mt-(--space-7) flex flex-wrap gap-(--space-3)" aria-label="Why it needs attention">
+    {reasons.map((reason) => <Chip key={flagLabel(reason)} tone="warn" icon="flag">{flagLabel(reason)}</Chip>)}
+  </div>;
 }
 
 type ReviewProps = {
@@ -67,6 +78,8 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
         <UndoButton item={item} workspaceId={review.workspaceId}/>
       </>}>
       {review.failed && <Callout tone="bad" icon="alert" title="Failed" className="mt-(--space-7)">{item.error ?? 'The tool reported an error.'}</Callout>}
+      <FlagReasons item={item}/>
+      <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
       <ClaimsSection item={item} workspaceId={review.workspaceId} claims={review.claims}/>
       {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
       {review.isComment
@@ -81,7 +94,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       <CapturedAction item={item} workspaceId={review.workspaceId} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>
       <ConnectNudge item={item}/>
     </ActivityCard>
-    : loading ? <Empty icon="clock" title="Loading activity">Getting the latest workspace results.</Empty>
+    : loading ? <ActivitySkeleton/>
       : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;
 
   return <ActivityDetail title={viewTitle} current={item && { service: item.app, title: displayTitle(item) }}

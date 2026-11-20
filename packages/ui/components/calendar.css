@@ -109,3 +109,15 @@
   @apply [border-top:1px_solid_var(--line)];
 }
 }
+@layer components {
+/* A date filter: quick ranges on the left, the calendar on the right; stacked on a phone. */
+.uiDatePicker { display: grid; grid-template-columns: 136px auto; }
+.uiDatePresets { display: grid; align-content: start; gap: 2px; padding: var(--space-3); border-right: 1px solid var(--line); }
+.uiDatePresets .uiButton { justify-content: flex-start; font-weight: 400; color: var(--ink-2); }
+.uiDatePresets .uiButton[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); font-weight: 500; }
+.uiDatePickerCalendar { padding: var(--space-4) var(--space-5); }
+@media (max-width: 520px) {
+  .uiDatePicker { grid-template-columns: minmax(0, 1fr); }
+  .uiDatePresets { display: flex; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+}

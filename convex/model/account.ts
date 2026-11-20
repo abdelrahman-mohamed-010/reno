@@ -1,5 +1,7 @@
 // Deleting an account’s data, in batches a mutation can finish.
 import type { MutationCtx } from '../_generated/server';
+import { removeBuild } from '../workflows/builder';
+import { cancelEngine, cleanupEngine } from '../workflows/engine';
 
 // Account deletion works in batches: one mutation can only read so many documents, so a large account is
 // finished by scheduled continuations. Each pass deletes up to deleteBatch rows from every table.
@@ -32,5 +34,21 @@ export async function removeAccountBatch(ctx: MutationCtx, userId: string) {
   });
   await sweep(await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('aiUsage', row._id));
   await sweep(await ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('notifications', row._id));
+  await sweep(await ctx.db.query('workflows').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
+    if (row.schedule) {
+      const job = await ctx.db.system.get('_scheduled_functions', row.schedule.job);
+      if (job?.state.kind === 'pending') await ctx.scheduler.cancel(job._id);
+    }
+    await ctx.db.delete('workflows', row._id);
+  });
+  await sweep(await ctx.db.query('workflowBuilds').withIndex('by_user', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => removeBuild(ctx, row));
+  await sweep(await ctx.db.query('workflowMarks').withIndex('by_user', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('workflowMarks', row._id));
+  await sweep(await ctx.db.query('workflowRuns').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
+    if (row.engineId) {
+      if (row.status === 'running') await cancelEngine(ctx, row.engineId);
+      await cleanupEngine(ctx, row.engineId);
+    }
+    await ctx.db.delete('workflowRuns', row._id);
+  });
   return done;
 }

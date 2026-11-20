@@ -1,7 +1,17 @@
-export const routes = { inbox: '/inbox', all: '/all', onboarding: '/onboarding', docs: '/docs' } as const;
+export const routes = { inbox: '/inbox', all: '/all', onboarding: '/onboarding', docs: '/docs', workflows: '/workflows' } as const;
+
+export const workflowRoutes = {
+  list: routes.workflows,
+  templates: `${routes.workflows}/templates`,
+  allRuns: `${routes.workflows}/runs`,
+  settings: `${routes.workflows}/settings`,
+  editor: (id: string) => `${routes.workflows}/${encodeURIComponent(id)}`,
+  runs: (id: string) => `${routes.workflows}/${encodeURIComponent(id)}/runs`,
+  run: (id: string, runId: string) => `${routes.workflows}/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`,
+};
 
 export const settingsRoutes = {
-  profile: '/settings', devices: '/settings/devices', notifications: '/settings/notifications',
+  profile: '/settings', devices: '/settings/devices',
   rules: '/settings/rules', integrations: '/settings/integrations',
 } as const;
 
@@ -20,5 +30,5 @@ export function workspaceHref(path: string, workspaceId?: string) {
 export function returnPath(state: unknown) {
   if (!state || typeof state !== 'object' || !('returnTo' in state)) return undefined;
   const path = state.returnTo;
-  if (typeof path === 'string' && /^\/(?:inbox|all|sessions|onboarding|settings|integrations|rules|claims|actions|docs)(?:[/?]|$)/.test(path)) return path;
+  if (typeof path === 'string' && /^\/(?:inbox|all|sessions|onboarding|settings|integrations|rules|claims|actions|docs|workflows)(?:[/?]|$)/.test(path)) return path;
 }

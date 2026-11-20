@@ -10,6 +10,7 @@ export function FeedRow({ item, session, active, onClick }: { item: Action; sess
     : item.undone ? <Chip tone="mute">Undone</Chip>
     : claimAlarm(item.claimState) ? claim
       : item.sentryOutcome && item.sentryOutcome.events > 0 ? <Chip tone="warn">New events</Chip>
+      : item.workflowFlag && !item.reviewed ? <Chip tone="warn">Flagged</Chip>
         : claim || <Chip tone="mute">{item.claimNote === claimNotes.none ? 'No claims' : 'Captured'}</Chip>;
   return <ActivityRow id={`feed-${item.id}`} active={active} onClick={onClick} service={item.app} title={displayTitle(item)}
     unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}

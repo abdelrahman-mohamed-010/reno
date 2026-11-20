@@ -6,7 +6,7 @@ import { providerNames } from '../../packages/core/index';
 import { sentryOrganization } from '../../packages/core/sentry';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { decrypt, encrypt } from '../model/crypto';
-import { saveSettings, clearSlackDestination } from '../model/settings';
+import { ensureMigrated } from '../workflows/lib/migration';
 import { readInstallation } from './providers/githubApp';
 import { githubTokenWarning } from './providers/github';
 import { verifyConnection } from './providers/registry';
@@ -20,8 +20,9 @@ export const disconnect = mutation({
     const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique();
     if (connection) {
+      // Old Slack notification settings move into workflows first, keeping which Slack workspace they belong to.
+      if (provider === 'slack') await ensureMigrated(ctx, { userId, workspaceId });
       await ctx.db.delete('integrations', connection._id);
-      if (provider === 'slack') await saveSettings(ctx, { userId, workspaceId }, clearSlackDestination);
     }
   },
 });
@@ -43,12 +44,11 @@ export const save = internalMutation({
     await assertWorkspace(ctx, row.userId, row.workspaceId);
     const previous = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', row.userId).eq('workspaceId', row.workspaceId).eq('provider', row.provider)).unique();
+    // A workflow's Slack destination remembers its Slack workspace; reconnecting to another one is caught there.
+    if (row.provider === 'slack') await ensureMigrated(ctx, row);
     const next = { ...row, lastSyncAt: Date.now() };
     if (previous) await ctx.db.replace('integrations', previous._id, next);
     else await ctx.db.insert('integrations', next);
-    if (row.provider === 'slack' && (!row.team || row.team !== previous?.team)) {
-      await saveSettings(ctx, row, clearSlackDestination);
-    }
   },
 });
 

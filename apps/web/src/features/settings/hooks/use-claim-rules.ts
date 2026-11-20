@@ -9,15 +9,13 @@ export function useClaimRules({ snapshot, workspaceId, toast }: WorkspacePagePro
   const updateSettings = useMutation(api.workspaces.settings.update);
   const updateRule = useMutation(api.workspaces.settings.updateClaimRule);
   const { settings } = snapshot;
-  const save = (value: { claimChecks?: boolean; urgentDuringQuiet?: boolean }, message: string) =>
+  const save = (value: { claimChecks?: boolean }, message: string) =>
     void updateSettings({ value, workspaceId }).then(() => toast(message), (error) => toast(readableError(error)));
   return {
     available: config?.claimChecks ?? false,
     enabled: Boolean(settings.claimChecks),
-    urgent: settings.urgentDuringQuiet !== false,
     mode: claimMode({ ...settings, claimChecks: true }),
     setEnabled: (claimChecks: boolean) => save({ claimChecks }, claimChecks ? 'Claim checks on' : 'Claim checks off'),
-    setUrgent: (urgentDuringQuiet: boolean) => save({ urgentDuringQuiet }, 'Urgent alerts saved'),
     setMode: (mode: string) => {
       if (mode === 'skip' || mode === 'record' || mode === 'attention') {
         void updateRule({ workspaceId, mode }).catch((error) => toast(readableError(error)));

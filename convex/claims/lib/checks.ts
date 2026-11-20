@@ -54,10 +54,10 @@ function evidence(label: string, value: string, url?: string): Evidence {
 // ---------------------------------------------------------------------------------------------
 // GitHub
 
-type Pull = Record<string, unknown> & { html_url?: string; state?: string; merged?: boolean };
+export type Pull = Record<string, unknown> & { html_url?: string; state?: string; merged?: boolean };
 
 /** Loads a pull request, telling "doesn't exist" apart from "can't see it". */
-async function pull(token: string, repo: string, pr: number): Promise<{ pull: Pull } | { result: CheckResult }> {
+export async function pull(token: string, repo: string, pr: number): Promise<{ pull: Pull } | { result: CheckResult }> {
   const reply = await github(`repos/${repoPath(repo)}/pulls/${pr}`, token);
   if (reply.status === 200) return { pull: record(reply.body) as Pull };
   if (reply.status === 401) return { result: unavailable('no_access', 'GitHub rejected the connected token. Reconnect GitHub.') };
@@ -71,8 +71,8 @@ async function pull(token: string, repo: string, pr: number): Promise<{ pull: Pu
   return { result: providerDown('GitHub') };
 }
 
-const pullUrl = (item: Pull, repo: string, pr: number) => text(item.html_url) ?? `https://github.com/${repo}/pull/${pr}`;
-const pullState = (item: Pull) => item.merged ? 'merged' : item.state === 'closed' ? 'closed without merging' : item.draft ? 'open (draft)' : 'open';
+export const pullUrl = (item: Pull, repo: string, pr: number) => text(item.html_url) ?? `https://github.com/${repo}/pull/${pr}`;
+export const pullState = (item: Pull) => item.merged ? 'merged' : item.state === 'closed' ? 'closed without merging' : item.draft ? 'open (draft)' : 'open';
 
 type Person = { login: string; name?: string };
 const words = (value: string) => value.normalize('NFKC').toLowerCase().replace(/^@/, '').split(/[\s._-]+/).filter(Boolean);
@@ -116,7 +116,7 @@ async function reviews(token: string, repo: string, pr: number) {
   return latest;
 }
 
-async function ci(token: string, repo: string, sha: string, statementAt: number): Promise<CheckResult> {
+export async function ci(token: string, repo: string, sha: string, statementAt: number): Promise<CheckResult> {
   const [runs, status] = await Promise.all([
     github(`repos/${repoPath(repo)}/commits/${sha}/check-runs?per_page=100`, token),
     github(`repos/${repoPath(repo)}/commits/${sha}/status`, token),

@@ -3,8 +3,10 @@ import { convexTest } from 'convex-test';
 import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
+import { registerWorkflow } from './support/workflow-test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
+import { defaultSettings } from '../packages/core/index';
 
 const repo = 'acme/web';
 const sha = 'a'.repeat(40);
@@ -87,6 +89,7 @@ async function setup() {
   retrier.register(t);
   limiter.register(t);
   workpool.register(t, 'claimChecks');
+  registerWorkflow(t);
   const { user, machineId } = await t.run(async (ctx) => {
     const user = await ctx.db.insert('users', { name: 'Test user' });
     const machineId = await ctx.db.insert('machines', { userId: user, label: 'Laptop', tokenHash: 'test-hash', createdAt: Date.now() });
@@ -100,7 +103,14 @@ async function setup() {
   const route = { tokenHash: 'test-hash', folderLinkId: folderId, folderRevision: routes!.revision };
   const createdAt = (await t.run((ctx) => ctx.db.get('folderLinks', folderId)))!.createdAt;
   const runJobs = () => t.finishAllScheduledFunctions(vi.runAllTimers);
-  return { t, account, workspaceId, route, at: () => Math.max(createdAt + 1, Date.now()), runJobs };
+  /** Lets `seconds` of real time pass, so work due now (such as a workflow run) finishes before later checks. */
+  const settle = async (seconds = 30) => {
+    for (let second = 0; second < seconds; second += 1) {
+      vi.advanceTimersByTime(1_000);
+      await t.finishInProgressScheduledFunctions();
+    }
+  };
+  return { t, user, account, workspaceId, route, at: () => Math.max(createdAt + 1, Date.now()), runJobs, settle };
 }
 
 afterEach(() => {
@@ -121,11 +131,20 @@ describe('claim checks', () => {
       said('#308 is merged', [{ name: 'pr.merged', pr: 999 }]),
       said('all three are up', [{ name: 'unsupported', what: 'every pull request is open' }, { name: 'pr.open', pr: 309 }]),
     ]);
-    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    const { t, user, account, workspaceId, route, at, runJobs, settle } = await setup();
+    // Notification settings from before workflows: alerts for every action to a DM. They become workflows that send
+    // exactly the same messages, and the old settings are cleared in the same step.
+    await t.run((ctx) => ctx.db.insert('workspace', { userId: user, workspaceId, settings: {
+      ...defaultSettings, workflowsMigrated: undefined, claimChecks: true, activityNotifications: 'all', slackUser: 'U123456789', slackRecipientName: 'Me',
+    } }));
     await account.action(api.integrations.connections.connect, { workspaceId, provider: 'slack', token: 'xoxb-fixture-token' });
-    await account.action(api.integrations.slackDirectory.selectRecipient, { workspaceId, memberId: 'U123456789' });
     await account.action(api.integrations.connections.connect, { workspaceId, provider: 'github', token: 'github-fixture-token' });
-    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { claimChecks: true, activityNotifications: 'all' } });
+    const settings = (await account.query(api.workspaces.manage.snapshot, { workspaceId }))!.settings;
+    expect(settings).toMatchObject({ workflowsMigrated: true, slackUser: '', summaries: false, claimChecks: true });
+    expect(settings.activityNotifications).toBeUndefined();
+    expect((await account.query(api.workflows.manage.list, { workspaceId })).map(({ name, enabled }) => [name, enabled])).toEqual([
+      ['Slack alert when a Sentry error comes back', true], ['Slack alert when a claim isn’t true', true], ['Slack alert for every action', true],
+    ]);
 
     await t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
       id: 'post', sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__slack__post_message', result: 'ok',
@@ -136,8 +155,7 @@ describe('claim checks', () => {
     expect(queued?.claimNote).toBe('Checking claims…');
     // Jobs due now (the activity notification, reading the claims) finish before the clock jumps to later checks,
     // as in real time, where a failed claim is only confirmed minutes later.
-    vi.advanceTimersByTime(1);
-    await t.finishInProgressScheduledFunctions();
+    await settle();
     await runJobs();
     expect(fake.calls()).toBe(1);
 
@@ -156,7 +174,7 @@ describe('claim checks', () => {
     expect(claims[0].correction).toBe('Correction: #308 isn’t merged yet. I’ll update you when it is.');
     expect(claims[3].checks[0]).toMatchObject({ state: 'unavailable', unavailable: 'unsupported' });
 
-    // One activity notification, then one claim alert as a reply in its thread.
+    // One activity alert, then one claim alert as a reply in its thread: the same as before workflows, never twice.
     expect(fake.slack).toHaveLength(2);
     expect(fake.slack[0].thread_ts).toBeUndefined();
     expect(fake.slack[1]).toMatchObject({ channel: 'D123456789', thread_ts: '1700000000.000001' });

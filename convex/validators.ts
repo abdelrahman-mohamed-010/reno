@@ -48,6 +48,8 @@ export const action = v.object({
   commentEdit: v.optional(v.object({ at: v.number(), body: v.string() })),
   agentEdit: v.optional(v.object({ revision: text, at: v.number(), tool: v.string(), sessionId: v.string(), original: text })),
   agent: v.optional(v.literal('cursor')),
+  // Set when a workflow marked the item as needing attention. Shown on the card as the reason.
+  workflowFlag: v.optional(v.object({ workflowId: v.string(), name: v.string(), at: v.number() })),
 });
 export const claimCheck = v.object({
   name: v.string(),
@@ -68,7 +70,11 @@ export const claimFields = {
   history: v.array(v.object({ at: v.number(), state: claimState })),
   generation: v.number(), job: v.optional(v.id('_scheduled_functions')), closedAt: v.optional(v.number()),
   correction: v.optional(v.object({ at: v.number(), url: text })),
+  // A workflow asked Reno to check again. The result goes back to that workflow and starts no other workflow.
+  recheckedBy: v.optional(v.literal('workflow')),
 };
+/** A Slack DM or channel a workflow sends to (`slackTarget` in packages/core/workflows/nodes.ts checks the details). */
+export const slackDestination = v.object({ kind: v.union(v.literal('dm'), v.literal('channel')), id: v.string(), name: v.string(), team: v.optional(v.string()) });
 export const settings = v.object({
   summaries: v.boolean(), quietStart: v.string(),
   quietEnd: v.string(), quietHoursEnabled: v.optional(v.boolean()), timeZone: text, slackUser: v.string(), slackRecipientName: text,
@@ -76,9 +82,56 @@ export const settings = v.object({
   slackChannel: v.optional(slackChannel), activityNotifications: v.optional(activityNotifications),
   claimChecks: v.optional(v.boolean()), urgentDuringQuiet: v.optional(v.boolean()),
   claimRule: v.optional(captureMode),
+  // True once the notification settings in this document became workflows. The migration clears them.
+  workflowsMigrated: v.optional(v.boolean()),
+  // Workflow settings: pause every workflow, turn off steps that undo or post corrections, and where Slack steps send
+  // unless they say otherwise.
+  workflowsPaused: v.optional(v.boolean()),
+  workflowChangesOff: v.optional(v.boolean()),
+  workflowSlack: v.optional(slackDestination),
   // Retained for settings saved by a short-lived build with one rule per audience. claimMode reads `others` as a fallback.
   claimRules: v.optional(v.object({ others: v.optional(captureMode), you: v.optional(captureMode) })),
   // Retained for settings documents written before capture rules replaced Slack rules.
   alerts: v.optional(v.boolean()), notificationRules: v.optional(v.record(v.string(), v.boolean())),
   overrides: v.array(v.object({ pattern: v.string(), mode: v.union(v.literal('show'), v.literal('hide')) })),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Workflows. The definition's shape is checked here; every node's settings are checked with zod in
+// packages/core/workflows, which the editor and the runner share.
+
+export const workflowDefinition = v.object({
+  version: v.literal(1),
+  nodes: v.array(v.object({
+    id: v.string(), type: v.string(), position: v.object({ x: v.number(), y: v.number() }), name: v.optional(v.string()), settings: v.any(),
+  })),
+  edges: v.array(v.object({ id: v.string(), source: v.string(), sourceHandle: v.string(), target: v.string() })),
+});
+export const workflowEvent = v.union(
+  v.object({ type: v.literal('action'), actionId: v.string() }),
+  v.object({ type: v.literal('claim'), actionId: v.string(), claimId: v.string(), state: claimState, topic: v.string() }),
+  v.object({ type: v.literal('sentry'), actionId: v.string() }),
+  v.object({ type: v.literal('session'), sessionId: v.string() }),
+  v.object({ type: v.literal('schedule'), at: v.number(), since: v.number() }),
+);
+export const runStatus = v.union(v.literal('running'), v.literal('succeeded'), v.literal('failed'), v.literal('canceled'), v.literal('skipped'));
+const changeKind = v.union(v.literal('undo'), v.literal('correction'));
+/**
+ * Something a run is waiting on you for: a change during its cancel window (you can cancel it), or an "Ask me first"
+ * question (you can approve or decline). `until` is when the window ends or the question expires.
+ */
+export const pendingChange = v.object({
+  nodeId: v.string(), kind: v.union(changeKind, v.literal('approval')), label: v.string(), until: v.number(),
+  /** The item it's about, so its card can show it. Absent for runs without one, such as a digest. */
+  actionId: v.optional(v.string()),
+  state: v.union(v.literal('waiting'), v.literal('running')),
+});
+/** A change a workflow made, kept in its run history with a way to reverse it where the provider allows. */
+export const changeMade = v.object({
+  nodeId: v.string(), kind: changeKind, label: v.string(), at: v.number(), actionId: v.string(), url: v.optional(v.string()),
+  restore: v.optional(v.union(
+    v.object({ kind: v.literal('reopen_pr'), repo: v.string(), pr: v.number(), done: v.optional(v.number()) }),
+    v.object({ kind: v.literal('linear_trash'), issue: v.string() }),
+    v.object({ kind: v.literal('copy'), text: v.string() }),
+  )),
 });

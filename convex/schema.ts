@@ -1,7 +1,10 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
-import { action, capture, claimFields, folderStatus, githubInstallation, legacyClaim, provider, sentryConnection, settings, workspaceId } from './validators';
+import {
+  action, capture, changeMade, claimFields, folderStatus, githubInstallation, legacyClaim, pendingChange, provider, runStatus, sentryConnection,
+  settings, workflowDefinition, workflowEvent, workspaceId,
+} from './validators';
 
 export default defineSchema({
   ...authTables,
@@ -65,4 +68,56 @@ export default defineSchema({
     .index('by_provider_id', ['provider', 'id']).index('by_at', ['at']),
   notifications: defineTable({ userId: v.string(), key: v.string(), at: v.number(), target: v.optional(v.string()), channel: v.optional(v.string()), ts: v.optional(v.string()) })
     .index('by_user_key', ['userId', 'key']).index('by_at', ['at']),
+  // What Reno does when something happens. See docs/workflows-plan.md.
+  workflows: defineTable({
+    userId: v.string(), workspaceId, name: v.string(), enabled: v.boolean(),
+    // The trigger node's type ('' without one), so an event finds its workflows through an index.
+    trigger: v.string(),
+    definition: workflowDefinition,
+    // Increases on every save, so two editors can't overwrite each other unknowingly.
+    revision: v.number(),
+    template: v.optional(v.string()),
+    createdAt: v.number(), updatedAt: v.number(),
+    // Schedule triggers: the next run and the job that starts it.
+    schedule: v.optional(v.object({ at: v.number(), job: v.id('_scheduled_functions') })),
+    lastRun: v.optional(v.object({ at: v.number(), status: runStatus })),
+  }).index('by_user_workspace', ['userId', 'workspaceId', 'createdAt'])
+    .index('by_user_workspace_trigger', ['userId', 'workspaceId', 'enabled', 'trigger']),
+  // One run of a workflow for one event. It keeps the definition it started with: editing the workflow while a run
+  // waits must not change that run. Step history lives in the workflow component (engineId).
+  // The AI workflow builder (workflows/builder.ts): one conversation per workflow, the draft it's building, and the
+  // editor's workflow when the conversation's current draft began (`base`), to catch edits made meanwhile.
+  workflowBuilds: defineTable({
+    userId: v.string(), workspaceId, workflowId: v.id('workflows'), threadId: v.string(),
+    status: v.union(v.literal('idle'), v.literal('building'), v.literal('ready'), v.literal('failed')),
+    draft: v.optional(workflowDefinition), base: v.optional(workflowDefinition), name: v.optional(v.string()),
+    error: v.optional(v.string()),
+    // Each message starts a generation. Edits from an older one (stopped, or replaced) are refused.
+    generation: v.number(), updatedAt: v.number(),
+    // A workflow keeps several chats: the open one has no `closedAt`; the others are in its history, titled by their first message.
+    title: v.optional(v.string()), closedAt: v.optional(v.number()),
+  }).index('by_workflow_closed', ['workflowId', 'closedAt']).index('by_workflow_updated', ['workflowId', 'updatedAt'])
+    .index('by_thread', ['threadId']).index('by_user', ['userId']),
+  // "Only once per…": when a step last let a run go ahead, per what counts as the same (a repository, an app, an item).
+  workflowMarks: defineTable({ userId: v.string(), workspaceId, workflowId: v.id('workflows'), nodeId: v.string(), key: v.string(), at: v.number() })
+    .index('by_workflow_node_key', ['workflowId', 'nodeId', 'key']).index('by_at', ['at'])
+    .index('by_user', ['userId']),
+  workflowRuns: defineTable({
+    userId: v.string(), workspaceId, workflowId: v.id('workflows'), workflowName: v.string(),
+    event: workflowEvent, eventKey: v.string(),
+    subject: v.object({ title: v.string(), actionId: v.optional(v.string()), sessionId: v.optional(v.string()) }),
+    definition: workflowDefinition, engineId: v.optional(v.string()),
+    status: runStatus, at: v.number(), finishedAt: v.optional(v.number()), note: v.optional(v.string()),
+    // What the run is waiting on you for: changes in their cancel window and questions. Branches run side by side,
+    // so there can be several.
+    waiting: v.optional(v.array(pendingChange)),
+    // While anything is waiting: the item it's about ('' when there is none), so cards and the Workflows page find it.
+    pendingAction: v.optional(v.string()),
+    changes: v.optional(v.array(changeMade)),
+  }).index('by_workflow_event', ['workflowId', 'eventKey'])
+    .index('by_workflow_at', ['workflowId', 'at'])
+    .index('by_workflow_status', ['workflowId', 'status'])
+    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at'])
+    .index('by_user_workspace_pending', ['userId', 'workspaceId', 'pendingAction'])
+    .index('by_at', ['at']),
 });

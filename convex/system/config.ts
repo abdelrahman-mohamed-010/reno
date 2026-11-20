@@ -6,5 +6,5 @@ import { aiConfigured } from '../claims/lib/reader';
 
 export const config = query({
   args: {},
-  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), claimChecks: aiConfigured(), githubApp: githubAppConfigured(), siteUrl: env.CONVEX_SITE_URL ?? '' }),
+  handler: () => ({ github: githubAuthConfigured(), emailCodes: emailAuthConfigured(), email: emailAuthConfigured(), claimChecks: aiConfigured(), githubApp: githubAppConfigured(), siteUrl: env.CONVEX_SITE_URL ?? '' }),
 });

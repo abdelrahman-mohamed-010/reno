@@ -3,8 +3,10 @@ import { Button } from '../primitives/button';
 import { Icon, type IconName } from '../primitives/icon';
 import { Popover, PopoverClose, PopoverContent, PopoverPortal, PopoverTrigger } from '../primitives/overlays';
 
-export function FilterPopover({ label, count, first, icon, triggerIcon, onClear, children }: {
+export function FilterPopover({ label, count, first, icon, triggerIcon, wide, onClear, children }: {
   label: string; count: number; first?: string; icon?: ReactNode; triggerIcon?: IconName; onClear: () => void; children: ReactNode;
+  /** For content wider than a list, such as a calendar. */
+  wide?: boolean;
 }) {
   return <Popover>
     <PopoverTrigger asChild>
@@ -19,7 +21,7 @@ export function FilterPopover({ label, count, first, icon, triggerIcon, onClear,
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent aria-label={`${label} filter`} align="start" sideOffset={5} collisionPadding={8}
-        className="z-50 w-68 max-w-(--radix-popover-content-available-width) rounded-(--radius-frame) border border-line bg-panel text-ink shadow-(--shadow)">
+        className={`z-50 ${wide ? 'w-auto' : 'w-68'} max-w-(--radix-popover-content-available-width) rounded-(--radius-frame) border border-line bg-panel text-ink shadow-(--shadow)`}>
         {children}
         <div className="flex justify-between border-t border-line p-1">
           <Button variant="ghost" size="sm" disabled={!count} onClick={onClear}>Clear</Button>

@@ -1,14 +1,14 @@
-// Slack people, channels and names: the notification recipient pickers, and readable names for IDs in captured messages.
+// Slack people, channels and names: the pickers for where a workflow sends Slack messages, and readable names for IDs
+// in captured messages.
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery, action, internalAction, type ActionCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
-import { slackId, slackMentions, slackUserId, type SlackChannelPage, type SlackDirectoryPage, type SlackMember } from '../../packages/core/index';
+import { slackId, slackMentions, slackUserId, type SlackChannelPage, type SlackDirectoryPage } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { decrypt } from '../model/crypto';
-import { saveSettings } from '../model/settings';
-import { availableChannel, channelError, channelId, directoryMember, memberId, readSlackDestination, readSlackMember, slackChannelResponse, slackChannelsResponse, slackDirectoryResponse, slackRead, slackUserResponse, type SlackNameLookup } from './providers/slack';
-import { slackChannel, workspaceId } from '../validators';
+import { availableChannel, channelError, directoryMember, readSlackDestination, readSlackMember, slackChannelsResponse, slackDirectoryResponse, slackRead, slackUserResponse, type SlackNameLookup } from './providers/slack';
+import { workspaceId } from '../validators';
 
 export const nameTarget = internalQuery({
   args: { userId: v.string(), workspaceId, actionId: v.string() },
@@ -39,16 +39,6 @@ export const saveNames = internalMutation({
       : name && item.title === 'Tried to send a Slack message' ? `Tried to post ${target}` : item.title;
     await ctx.db.patch('actions', item._id, { slackNames: { channel: name, people: [...knownPeople.values()] }, title, destination: name ?? item.destination });
     return true;
-  },
-});
-
-export const saveRecipient = internalMutation({
-  args: { connectionId: v.id('integrations'), encryptedToken: v.string(), memberId: v.string(), name: v.optional(v.string()),
-    channel: v.optional(slackChannel) },
-  handler: async (ctx, { connectionId, encryptedToken, memberId, name, channel }) => {
-    const connection = await ctx.db.get('integrations', connectionId);
-    if (connection?.provider !== 'slack' || connection.encryptedToken !== encryptedToken) throw new ConvexError('The Slack connection changed. Reopen the recipient picker.');
-    await saveSettings(ctx, connection, (current) => ({ ...current, slackUser: memberId, slackRecipientName: name, slackChannel: channel }));
   },
 });
 
@@ -84,27 +74,7 @@ export const members = action({
         ? 'Allow users:read on the Slack token, then reconnect Slack.' : 'Reno couldn’t load Slack members. Try again or check the connection.');
     }
     const members = result.data.members.flatMap((row) => directoryMember(row) ?? []);
-    return { members, me, nextCursor: result.data.response_metadata?.next_cursor ?? '' };
-  },
-});
-
-export const selectRecipient = action({
-  args: { workspaceId, memberId: v.string() },
-  handler: async (ctx, { workspaceId, memberId: id }): Promise<void> => {
-    const userId = await requireUser(ctx);
-    const { connection } = await ctx.runQuery(internal.integrations.slackDirectory.access, { userId, workspaceId });
-    let recipient: SlackMember | undefined;
-    if (id) {
-      if (!memberId.test(id) || id.length > 30) throw new ConvexError('Choose an active Slack member.');
-      const token = await decrypt(connection.encryptedToken);
-      const raw = await slackRead('users.info', token, { user: id }).catch(() => null);
-      const result = slackUserResponse.safeParse(raw);
-      if (result.success && result.data.ok && result.data.user?.id === id) recipient = directoryMember(result.data.user);
-      if (!recipient) throw new ConvexError('Reno couldn’t confirm this Slack member. Check the connection or choose another recipient.');
-    }
-    await ctx.runMutation(internal.integrations.slackDirectory.saveRecipient, {
-      connectionId: connection._id, encryptedToken: connection.encryptedToken, memberId: id, name: recipient?.name,
-    });
+    return { members, me, nextCursor: result.data.response_metadata?.next_cursor ?? '', team: connection.team };
   },
 });
 
@@ -124,24 +94,7 @@ export const channels = action({
       throw new ConvexError(channelError(result.success ? result.data.error : undefined));
     }
     return { channels: result.data.channels.flatMap((row) => availableChannel(row) ?? []),
-      nextCursor: result.data.response_metadata?.next_cursor ?? '' };
-  },
-});
-
-export const selectChannel = action({
-  args: { workspaceId, channelId: v.string() },
-  handler: async (ctx, { workspaceId, channelId: id }): Promise<void> => {
-    const userId = await requireUser(ctx);
-    const { connection } = await ctx.runQuery(internal.integrations.slackDirectory.access, { userId, workspaceId });
-    if (!channelId.test(id)) throw new ConvexError('Choose an available Slack channel.');
-    const token = await decrypt(connection.encryptedToken);
-    const raw = await slackRead('conversations.info', token, { channel: id }).catch(() => null);
-    const result = slackChannelResponse.safeParse(raw);
-    const channel = result.success && result.data.ok && result.data.channel?.id === id ? availableChannel(result.data.channel) : undefined;
-    if (!channel) throw new ConvexError(channelError(result.success ? result.data.error : undefined));
-    await ctx.runMutation(internal.integrations.slackDirectory.saveRecipient, {
-      connectionId: connection._id, encryptedToken: connection.encryptedToken, memberId: '', channel,
-    });
+      nextCursor: result.data.response_metadata?.next_cursor ?? '', team: connection.team };
   },
 });
 
