@@ -416,6 +416,16 @@ describe('Convex collector and workspace capture', () => {
     expect(await t.mutation(internal.capture.ingest.ingest, { ...route, capture })).toBe('accepted');
     expect(await t.mutation(internal.capture.ingest.ingest, { ...route, capture })).toBe('accepted');
     expect(await t.mutation(internal.capture.ingest.ingest, { ...route, capture: { ...capture, id: 'read', tool: 'Read' } })).toBe('accepted');
+    // Last seen is written once a minute, not on every event, so queries that read devices don't re-run each time.
+    const seen = async () => (await t.run((ctx) => ctx.db.get('machines', machineId)))!.lastSeenAt;
+    const first = await seen();
+    expect(first).toBeDefined();
+    const event = (id: string) => ({ id, sessionId: 'session', kind: 'start' as const, at: capture.at + 1, refs: {} });
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: event('soon') });
+    expect(await seen()).toBe(first);
+    await t.run((ctx) => ctx.db.patch('machines', machineId, { lastSeenAt: first! - 60_000 }));
+    await t.mutation(internal.capture.ingest.ingest, { ...route, capture: event('later') });
+    expect(await seen()).toBeGreaterThan(first! - 60_000);
     const own = await t.withIdentity({ subject: user }).query(api.workspaces.manage.snapshot, {});
     expect(own?.actions).toHaveLength(1);
     expect(own?.actions[0].type).toBe('push');
