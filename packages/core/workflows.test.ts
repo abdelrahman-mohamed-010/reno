@@ -293,6 +293,9 @@ describe('why an item was flagged', () => {
     const reasons = flagReasons({ ...item, claimState: 'false', reviewRequested: true, workflowFlag: { workflowId: 'w', name: 'Deploy check', at: 1 } });
     expect(reasons.map(flagLabel)).toEqual(['Flagged by: false claim', 'Capture rule: Branch force-pushed', 'Workflow: Deploy check']);
     expect(flagReasons({ ...item, reviewed: true, result: 'error' })).toEqual([]);
+    // A false claim also sets claimAttention; that isn't the claim rule.
+    expect(flagReasons({ ...item, claimState: 'broke_later', claimAttention: true }).map(flagLabel)).toEqual(['Flagged by: claim stopped holding']);
+    expect(flagReasons({ ...item, claimState: 'true', claimAttention: true }).map(flagLabel)).toEqual(['Claim rule: review every claim']);
   });
 });
 
