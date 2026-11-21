@@ -1,4 +1,4 @@
-// Workflows: the list, one workflow for the editor, creating (blank or from a template), saving, turning on and off,
+// Workflows: the list, one workflow for the editor, creating (blank or from a template), saving, renaming, turning on and off,
 // duplicating and deleting. A definition is checked with the shared zod schema on every save.
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, mutation, query, type MutationCtx } from '../_generated/server';
@@ -133,6 +133,20 @@ export const save = mutation({
     await ctx.db.patch('workflows', id, { name: name.data, definition, trigger: triggerType(definition), revision: next, updatedAt: Date.now() });
     await syncSchedule(ctx, { ...workflow, definition, enabled: workflow.enabled });
     return { ok: true, revision: next };
+  },
+});
+
+/** Renames a workflow from the list. A new revision makes an open editor load the new name. */
+export const rename = mutation({
+  args: { workspaceId, id: v.id('workflows'), name: v.string() },
+  handler: async (ctx, { workspaceId, id, name: rawName }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    const workflow = await load(ctx, { userId, workspaceId }, id);
+    const name = workflowName.safeParse(rawName);
+    if (!name.success) throw new ConvexError(name.error.issues[0]?.message ?? 'Name the workflow.');
+    if (name.data === workflow.name) return;
+    await ctx.db.patch('workflows', id, { name: name.data, revision: workflow.revision + 1, updatedAt: Date.now() });
   },
 });
 

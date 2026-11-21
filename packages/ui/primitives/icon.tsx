@@ -3,7 +3,7 @@ import {
   ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
   Ellipsis, Eye, FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Italic, Laptop, Layers, LayoutGrid, Link2, List, ListFilter, ListOrdered, LogOut, Menu, MessageSquare, Moon, Pencil, Plug, Plus, Strikethrough, UserRound, Bell,
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Sun, Terminal, TriangleAlert, X,
-  ArrowUp, CalendarClock, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
+  ArrowUp, CalendarClock, ListChecks, Minus, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
 import cursorLogo from '../branding/cursor.svg';
@@ -36,7 +36,7 @@ export const icons = {
   calendar: CalendarClock, flag: Flag, filter: Funnel, wait: Hourglass, mail: Mail, play: Play, redo: Redo2, recheck: RotateCw, fit: Scan,
   split: Split, session: SquareTerminal, trash: Trash2, undo: Undo2, workflow: Workflow, zap: Zap, zoomIn: ZoomIn, zoomOut: ZoomOut,
   stop: CircleStop, note: StickyNote, approval: UserRoundCheck, tidy: WandSparkles, send: Send, templates: LayoutTemplate, history: History, cog: Cog,
-  arrowUp: ArrowUp, compose: SquarePen, reno: RenoGlyph,
+  arrowUp: ArrowUp, compose: SquarePen, select: ListChecks, minus: Minus, reno: RenoGlyph,
 };
 export type IconName = keyof typeof icons;
 

@@ -1,5 +1,5 @@
 import { forwardRef, useId, type ComponentPropsWithoutRef } from 'react';
-import { Select as SelectPrimitive, Switch as SwitchPrimitive } from 'radix-ui';
+import { Checkbox as CheckboxPrimitive, Select as SelectPrimitive, Switch as SwitchPrimitive } from 'radix-ui';
 import { Kbd } from './feedback';
 import { Field, Label, useFieldControl } from './fields';
 import { Icon, Logo } from './icon';
@@ -26,6 +26,16 @@ export const SearchInput = forwardRef<HTMLInputElement, ComponentPropsWithoutRef
 );
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return <SwitchPrimitive.Root className="uiSwitch" checked={checked} onCheckedChange={onChange} aria-label={label} disabled={disabled}><SwitchPrimitive.Thumb /></SwitchPrimitive.Root>;
+}
+
+/** A checkbox on its own, named by `label`. `indeterminate` shows a dash, for “some of these”. */
+export function Checkbox({ checked, onChange, label, id, disabled }: {
+  checked: boolean | 'indeterminate'; onChange: (checked: boolean) => void; label: string; id?: string; disabled?: boolean;
+}) {
+  return <CheckboxPrimitive.Root id={id} className="uiCheckbox" checked={checked} disabled={disabled} aria-label={label}
+    onCheckedChange={(value) => onChange(value === true)}>
+    <CheckboxPrimitive.Indicator><Icon name={checked === 'indeterminate' ? 'minus' : 'check'} size={12}/></CheckboxPrimitive.Indicator>
+  </CheckboxPrimitive.Root>;
 }
 
 export function Select({ label, value, onChange, options, compact }: {

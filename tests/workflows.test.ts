@@ -676,6 +676,10 @@ describe('workflows API', () => {
     await expect(account.mutation(api.workflows.manage.save, { workspaceId, id, revision: 1, name: 'Second tab', definition: saved.definition, force: true })).resolves.toEqual({ ok: true, revision: 3 });
     const copy = await account.mutation(api.workflows.manage.duplicate, { workspaceId, id });
     expect((await account.query(api.workflows.manage.get, { workspaceId, id: copy }))?.name).toBe('Second tab (copy)');
+    await account.mutation(api.workflows.manage.rename, { workspaceId, id, name: '  Renamed from the list ' });
+    expect(await account.query(api.workflows.manage.get, { workspaceId, id })).toMatchObject({ name: 'Renamed from the list', revision: 4 });
+    await expect(account.mutation(api.workflows.manage.rename, { workspaceId, id, name: ' ' })).rejects.toThrow();
+    await expect(t.withIdentity({ subject: other }).mutation(api.workflows.manage.rename, { workspaceId, id, name: 'Theirs' })).rejects.toThrow();
     await account.mutation(api.workflows.manage.remove, { workspaceId, id });
     expect(await account.query(api.workflows.manage.get, { workspaceId, id })).toBeNull();
   });

@@ -314,6 +314,20 @@ textarea.uiInput {
   @apply [transform:translateX(13px)];
   @apply [border-color:transparent];
 }
+/* A plain checkbox: a small box that fills with the brand color when checked. */
+.uiCheckbox {
+  @apply grid place-items-center flex-none;
+  @apply size-4;
+  @apply [border:1px_solid_var(--ink-4)];
+  @apply bg-panel text-brand-ink;
+  @apply rounded-(--radius-input);
+  @apply cursor-pointer;
+}
+.uiCheckbox:hover:not(:disabled) { @apply [border-color:var(--ink-3)]; }
+.uiCheckbox[data-state="checked"], .uiCheckbox[data-state="indeterminate"] {
+  @apply bg-brand;
+  @apply [border-color:var(--brand)];
+}
 .uiOverlay {
   @apply fixed;
   @apply inset-0;

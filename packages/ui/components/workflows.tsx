@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
-import { Button, Hint } from '../primitives/button';
+import { useId, type ReactNode } from 'react';
+import { Button, Hint, IconButton } from '../primitives/button';
 import { Icon, Logo, type IconName } from '../primitives/icon';
+import { Checkbox } from '../primitives/inputs';
 import { CheckboxOption, Popover, PopoverClose, PopoverContent, PopoverPortal, PopoverTrigger } from '../primitives/overlays';
 
 /** A step's look: a provider logo, or an icon tinted by what kind of step it is. */
@@ -77,7 +78,31 @@ export function RunStatusIcon({ state, label }: { state: RunState; label: string
   return <span className="wfRunIcon" data-state={state} role="img" aria-label={label}><Icon name={runIcons[state]} size={15}/></span>;
 }
 
-/** A row in a list of workflows or runs: a main part that opens it, and controls beside it. */
-export function WorkflowRow({ children, controls }: { children: ReactNode; controls?: ReactNode }) {
-  return <div className="wfRow">{children}{controls && <div className="wfRowControls">{controls}</div>}</div>;
+export type RowSelection = { checked: boolean; onChange: (checked: boolean) => void; label: string };
+
+/**
+ * A row in a list of workflows or runs: a main part that opens it, and controls beside it.
+ * With `selection`, the row picks it instead: a checkbox in front, and a click anywhere on the row toggles it.
+ */
+export function WorkflowRow({ children, controls, selection }: { children: ReactNode; controls?: ReactNode; selection?: RowSelection }) {
+  const id = useId();
+  const end = controls && <div className="wfRowControls">{controls}</div>;
+  if (!selection) return <div className="wfRow">{children}{end}</div>;
+  return <label className="wfRow" htmlFor={id} data-selectable="" data-selected={selection.checked || undefined}>
+    <Checkbox id={id} checked={selection.checked} onChange={selection.onChange} label={selection.label}/>
+    {children}{end}
+  </label>;
+}
+
+/** The bar shown while picking rows: how many are picked, a box for all of them, and what to do with them. */
+export function SelectionBar({ count, total, onAll, onClose, children }: {
+  count: number; total: number; onAll: (all: boolean) => void; onClose: () => void; children: ReactNode;
+}) {
+  return <div className="wfSelectionBar" role="toolbar" aria-label="Selected workflows">
+    <Checkbox checked={count === 0 ? false : count === total ? true : 'indeterminate'} label={count === total ? 'Select none' : 'Select all'}
+      onChange={() => onAll(count !== total)}/>
+    <span className="wfSelectionCount" aria-live="polite">{count ? `${count} selected` : 'Select workflows'}</span>
+    <span className="wfSelectionActions">{children}</span>
+    <IconButton icon="x" label="Stop selecting" onClick={onClose}/>
+  </div>;
 }
