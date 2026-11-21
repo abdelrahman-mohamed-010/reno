@@ -1,7 +1,9 @@
 // The workflow canvas's pieces, drawn with Reno's tokens. Only React Flow's structural styles are loaded; every color,
 // border and size comes from workflows.css.
 import '@xyflow/react/dist/base.css';
-import { BaseEdge, Handle, Position, getBezierPath, type EdgeProps } from '@xyflow/react';
+import { useState, type KeyboardEvent } from 'react';
+import { BaseEdge, Handle, NodeResizer, Position, getBezierPath, type EdgeProps } from '@xyflow/react';
+import { RichText } from './markdown';
 import { Hint } from '../primitives/button';
 import { Icon } from '../primitives/icon';
 import { WorkflowGlyph, type StepGlyph, type StepTone } from './workflows';
@@ -87,4 +89,34 @@ export function CanvasEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosit
     <BaseEdge id={id} path={path} className={selected ? 'wfEdge selected' : 'wfEdge'} interactionWidth={20}/>
     <path className="wfEdgeArrow" d={head} aria-hidden="true"/>
   </>;
+}
+
+/**
+ * A sticky note on the canvas: Markdown that explains the workflow, never part of what runs. Click it to write; click
+ * away and it shows formatted. Drag it by its body and resize it from its edges while it's selected.
+ */
+export function StickyNote({ text, selected, readOnly, onChange, onResizeStart, onResizeEnd, onDelete }: {
+  text: string; selected: boolean; readOnly: boolean; onChange: (text: string) => void;
+  onResizeStart: () => void; onResizeEnd: () => void; onDelete: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const writing = editing && !readOnly;
+  return <div className="wfNote" data-selected={selected || undefined} data-editing={writing || undefined}>
+    {!readOnly && <NodeResizer isVisible={selected && !writing} minWidth={160} minHeight={80} maxWidth={1200} maxHeight={1200}
+      lineClassName="wfNoteEdge" handleClassName="wfNoteHandle" onResizeStart={onResizeStart} onResizeEnd={onResizeEnd}/>}
+    {writing
+      ? <textarea className="wfNoteText nodrag nowheel" aria-label="Note" value={text} autoFocus maxLength={4000}
+        placeholder="Write a note. Markdown works: **bold**, lists, links." onChange={(event) => onChange(event.currentTarget.value)}
+        onBlur={() => setEditing(false)} onKeyDown={(event) => { if (event.key === 'Escape') event.currentTarget.blur(); }}/>
+      : <div className="wfNoteBody nowheel" {...(!readOnly && {
+        tabIndex: 0, role: 'button', 'aria-label': text.trim() ? 'Edit note' : 'Write a note',
+        onClick: () => setEditing(true),
+        onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); setEditing(true); } },
+      })}>
+        {text.trim() ? <RichText>{text}</RichText> : !readOnly && <p className="wfNoteHint">Write a note. Markdown works.</p>}
+      </div>}
+    {selected && !readOnly && !writing && <Hint label="Delete note">
+      <button type="button" className="wfNoteDelete nodrag" aria-label="Delete note" onClick={onDelete}><Icon name="trash" size={13}/></button>
+    </Hint>}
+  </div>;
 }

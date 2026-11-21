@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { workflowEdge, workflowNode } from '@reno/core';
 import { isOverlayTarget, isTextEntry } from '@/lib/shortcuts';
-import { isClipboardPayload, type ClipboardPayload, type EditorStore } from '../store/editor-store';
+import { isClipboardPayload, isNoteId, type ClipboardPayload, type EditorStore } from '../store/editor-store';
 
 const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const;
 const inEditor = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.wfEditor'));
@@ -54,7 +54,8 @@ export function useEditorKeyboard({ store, readOnly, onEscape, onInspect, onSave
       }
       if (event.key === 'Enter' && event.target instanceof Element) {
         const id = event.target.closest('.react-flow__node')?.getAttribute('data-id');
-        if (id) { event.preventDefault(); actions.select({ nodes: [id] }); onInspect(id); }
+        // A note opens for writing on its own; Enter on a step opens it in the inspector.
+        if (id && !isNoteId(id)) { event.preventDefault(); actions.select({ nodes: [id] }); onInspect(id); }
         return;
       }
       const direction = nudge[event.key as keyof typeof nudge];

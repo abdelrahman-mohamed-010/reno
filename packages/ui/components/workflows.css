@@ -425,3 +425,29 @@
 /* The canvas while the workflow loads. */
 .wfCanvasSkeleton { background: var(--panel-2); }
 }
+
+/* ---------------------------------------------------------------- sticky notes */
+.wfNote {
+  position: relative; display: flex; flex-direction: column; width: 100%; height: 100%;
+  border: 1px solid var(--note-line); border-radius: var(--radius-card); background: var(--note-bg); color: var(--ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+}
+.wfNote[data-selected] { border-color: var(--note-edge); }
+.wfNote[data-editing] { border-color: var(--note-edge); box-shadow: 0 0 0 2px color-mix(in srgb, var(--note-edge) 30%, transparent); }
+.wfNoteBody { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5) var(--space-6); font-size: var(--text-md); cursor: default; }
+.wfNoteBody:focus-visible { outline-offset: -2px; }
+.wfNoteBody .markdown { color: inherit; }
+.wfNoteBody .markdown :not(pre) > code { background: color-mix(in srgb, var(--note-edge) 18%, transparent); }
+.wfNoteHint { color: var(--note-muted); }
+.wfNoteText {
+  flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: none; background: transparent; color: inherit;
+  padding: var(--space-5) var(--space-6); font: var(--text-md)/1.55 var(--font); cursor: text;
+}
+.wfNoteText::placeholder { color: var(--note-muted); }
+.wfNoteDelete {
+  position: absolute; top: var(--space-2); right: var(--space-2); display: grid; place-items: center; width: 24px; height: 24px;
+  border-radius: var(--radius-input); color: var(--note-muted); background: transparent;
+}
+.wfNoteDelete:hover { color: var(--bad); background: color-mix(in srgb, var(--note-edge) 18%, transparent); }
+.react-flow__resize-control.wfNoteHandle { width: 9px; height: 9px; border: 1px solid var(--note-edge); border-radius: 2px; background: var(--panel); }
+.react-flow__resize-control.wfNoteEdge { border-color: transparent; }

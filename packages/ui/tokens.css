@@ -58,6 +58,11 @@
   --ok-line: #bfe3ce;
   --warn: #925506;
   --warn-bg: #fff3dd;
+  /* Sticky notes on the workflow canvas. */
+  --note-bg: #fff6c9;
+  --note-line: #f1dc8b;
+  --note-edge: #d6b13d;
+  --note-muted: #8a7a3d;
   --warn-line: #f4d69c;
   --warn-mark: #efa22a;
   --bad: #bd3036;
@@ -121,6 +126,10 @@
   --ok-line: #22492f;
   --warn: #f2b54a;
   --warn-bg: #33270f;
+  --note-bg: #352f1b;
+  --note-line: #574b22;
+  --note-edge: #b08f2e;
+  --note-muted: #a8996a;
   --warn-line: #5a4318;
   --warn-mark: #f2b54a;
   --bad: #f78387;

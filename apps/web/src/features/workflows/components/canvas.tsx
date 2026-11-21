@@ -1,14 +1,19 @@
 import { Background, BackgroundVariant, ReactFlow, type EdgeTypes, type NodeProps, type NodeTypes } from '@xyflow/react';
-import { CanvasEdge, NodeCard } from '@reno/ui/canvas';
+import { CanvasEdge, NodeCard, StickyNote } from '@reno/ui/canvas';
 import { Button, Empty, Icon, IconButton } from '@reno/ui';
 import { AddStepContext, useCanvas, type AddFrom } from '../hooks/use-canvas';
 import { useNodeView } from '../hooks/use-node-view';
+import { useNoteView } from '../hooks/use-note-view';
 
 function StepNode({ id }: NodeProps) {
   const view = useNodeView(id);
   return view && <NodeCard {...view}/>;
 }
-const nodeTypes: NodeTypes = { step: StepNode };
+function NoteNode({ id }: NodeProps) {
+  const view = useNoteView(id);
+  return view && <StickyNote {...view}/>;
+}
+const nodeTypes: NodeTypes = { step: StepNode, note: NoteNode };
 const edgeTypes: EdgeTypes = { step: CanvasEdge };
 const multiSelect = ['Meta', 'Control'];
 
@@ -18,7 +23,7 @@ export function WorkflowCanvas({ onInspect, onPick, onProblem, empty, readOnly, 
   dryRun?: { open: boolean; onClick: () => void };
 }) {
   const canvas = useCanvas({ onInspect, onPick, onProblem });
-  return <div className="wfCanvas">
+  return <div className="wfCanvas" ref={canvas.container}>
     <AddStepContext value={readOnly ? null : onPick}>
     <ReactFlow aria-label="Workflow steps" nodes={canvas.nodes} edges={canvas.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onNodesChange={canvas.onNodesChange} onEdgesChange={canvas.onEdgesChange} onConnect={canvas.onConnect} onConnectEnd={canvas.onConnectEnd}
@@ -33,6 +38,7 @@ export function WorkflowCanvas({ onInspect, onPick, onProblem, empty, readOnly, 
     </AddStepContext>
     {!readOnly && <div className="wfCanvasTools" data-place="top-right">
       <IconButton boxed icon="plus" label="Add a step" onClick={() => onPick(null)}/>
+      <IconButton boxed icon="note" label="Add a note" onClick={canvas.addNote}/>
     </div>}
     <div className="wfCanvasTools" data-place="bottom-left">
       <IconButton boxed icon="fit" label="Fit to screen" onClick={canvas.fit}/>

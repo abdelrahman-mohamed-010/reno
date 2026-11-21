@@ -634,8 +634,10 @@ test('builds a workflow from a template, saves it, and sees it run on a captured
   await expect(page).toHaveURL(/\/workflows\/[a-z0-9]+$/);
   const name = page.getByRole('textbox', { name: 'Workflow name' });
   await expect(name).toHaveValue('Force push alert');
-  const steps = page.locator('.react-flow__node');
+  // Steps only: the template's note is on the canvas too.
+  const steps = page.locator('.react-flow__node-step');
   await expect(steps).toHaveCount(3);
+  await expect(page.locator('.react-flow__node-note')).toHaveCount(1);
   await expect(page.getByText('2 to fix')).toBeVisible();
   await steps.filter({ hasText: 'Send a Slack message' }).click();
   await expect(page.getByRole('complementary', { name: 'Send a Slack message settings' })).toBeVisible();
@@ -750,4 +752,26 @@ test('builds a workflow from a template, saves it, and sees it run on a captured
   await expect(page.getByRole('group', { name: 'Settings pages' }).getByRole('link', { name: 'Automation' })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('switch', { name: 'Pause all workflows' }).click();
   await expect(page.getByRole('switch', { name: 'Pause all workflows' })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('sticky notes: each template explains itself, and you write notes in Markdown that save with the workflow', async ({ page }) => {
+  await page.goto('/');
+  await register(page);
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await page.goto('/workflows/templates');
+  await page.locator('.wfTemplates > *', { hasText: 'Guard production database changes' }).click();
+  await expect(page.getByRole('button', { name: 'Dry run' })).toBeVisible();
+  await expect(page.locator('.wfNote').first()).toContainText('Fill in the steps marked with a number, then turn it on.');
+  await page.getByRole('button', { name: 'Add a note' }).click();
+  await page.getByRole('button', { name: 'Write a note' }).click();
+  const note = page.getByRole('textbox', { name: 'Note' });
+  await expect(note).toBeFocused();
+  await note.fill('**Deploy freeze** on Fridays\n\n- Check CI first');
+  // Clicking away shows it formatted.
+  await page.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });
+  await expect(page.locator('.wfNote strong', { hasText: 'Deploy freeze' })).toBeVisible();
+  await expect(page.locator('.wfNote li', { hasText: 'Check CI first' })).toBeVisible();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.wfNote strong', { hasText: 'Deploy freeze' })).toBeVisible();
 });

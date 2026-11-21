@@ -53,7 +53,7 @@ function branches(steps: Placed[]): WorkflowDefinition {
   return { version: 1, nodes, edges };
 }
 
-export const workflowTemplates: WorkflowTemplate[] = [
+const templates: WorkflowTemplate[] = [
   // Alerts
   {
     id: 'claim-false-dm', group: 'Alerts', name: 'Ping me when a claim is false',
@@ -321,5 +321,30 @@ export const workflowTemplates: WorkflowTemplate[] = [
     ]),
   },
 ];
+
+/**
+ * Every template explains itself on the canvas: a sticky note above its steps with what it does and what to do before
+ * turning it on. Its size fits the text, so it reads without scrolling.
+ */
+function withNote(template: WorkflowTemplate): WorkflowTemplate {
+  return {
+    ...template,
+    build: (options) => {
+      const definition = template.build(options);
+      const left = Math.min(...definition.nodes.map(({ position }) => position.x));
+      const top = Math.min(...definition.nodes.map(({ position }) => position.y));
+      const right = Math.max(...definition.nodes.map(({ position }) => position.x));
+      const width = Math.min(560, Math.max(380, right - left + 120));
+      const text = `**${template.name}**\n\n${template.description}\n\nFill in the steps marked with a number, then turn it on.`;
+      // About 6.3 pixels a character at the note's text size and 19 a line, a small gap between paragraphs, and padding.
+      const paragraphs = text.split('\n\n');
+      const lines = paragraphs.reduce((sum, paragraph) => sum + Math.max(1, Math.ceil(paragraph.length * 6.3 / (width - 48))), 0);
+      const height = Math.min(1200, 44 + lines * 19 + (paragraphs.length - 1) * 8);
+      return { ...definition, notes: [{ id: 'note-1', position: { x: left, y: top - height - 60 }, size: { width, height }, text }] };
+    },
+  };
+}
+
+export const workflowTemplates = templates.map(withNote);
 
 export const findTemplate = (id: string) => workflowTemplates.find((template) => template.id === id);
