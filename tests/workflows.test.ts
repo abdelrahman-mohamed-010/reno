@@ -823,6 +823,30 @@ describe('templates, end to end', () => {
     expect(texts.join('\n')).toContain('Closed pull request #42');
   });
 
+  it('gives a heads-up when an agent posts in a chosen Slack channel or acts in a chosen repository', async () => {
+    const { connect, fromTemplate, action, dispatch, runAll, fake, item } = await setup();
+    await connect('slack');
+    const customers = { id: 'C0CUSTOMER1', name: '#acme-customers', team: 'T0FIXTURE' };
+    await fromTemplate('sensitive-places', (step) => step.type === 'logic.filter'
+      ? { condition: { match: 'any', rules: [{ field: 'slack_channel', op: 'is', values: [customers] }, { field: 'repository', op: 'is', values: ['acme/billing'] }] } }
+      : blanks(step));
+    await action('customer-post', { ...slackMessage, destination: '#acme-customers', refs: { channel: 'C0CUSTOMER1', messageId: '1790000000.000200' } });
+    await action('team-post', slackMessage);
+    await action('billing-comment', { refs: { repo: 'acme/billing', pr: 7, url: 'https://github.com/acme/billing/pull/7#issuecomment-7' }, destination: 'PR #7' });
+    await action('web-comment');
+    for (const id of ['customer-post', 'team-post', 'billing-comment', 'web-comment']) await dispatch({ type: 'action', actionId: id });
+    await runAll();
+    const flagged = async (id: string) => (await item(id))?.workflowFlag?.name;
+    expect(await flagged('customer-post')).toBe('Heads-up when an agent posts somewhere sensitive');
+    expect(await flagged('billing-comment')).toBe('Heads-up when an agent posts somewhere sensitive');
+    expect(await flagged('team-post')).toBeUndefined();
+    expect(await flagged('web-comment')).toBeUndefined();
+    const sent = texts(fake.slack, 'D0FIXTURE1');
+    expect(sent).toHaveLength(2);
+    expect(sent.join('\n')).toContain('Sent a Slack message · #acme-customers');
+    expect(sent.join('\n')).toContain('Commented on a pull request · PR #7');
+  });
+
   it('flags a comment on a pull request closed without merging, not one on a merged pull request', async () => {
     const { connect, fromTemplate, action, dispatch, runAll, fake, item } = await setup();
     await connect('github');

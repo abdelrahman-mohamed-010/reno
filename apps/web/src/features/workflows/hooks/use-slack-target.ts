@@ -16,17 +16,20 @@ export function useSlackTargetField(context: FormContext) {
   return { connected: context.connected.has('slack'), isOpen, setOpen, close: () => setOpen(false) };
 }
 
-/** Lists the Slack members and channels the connection can reach, and picks one. Nothing is saved until the step is. */
-export function useSlackTargetPicker({ workspaceId, value, onPick }: {
-  workspaceId?: Id<'workspaces'>; value: SlackTarget | null; onPick: (target: SlackTarget) => void;
+/**
+ * Lists the Slack members and channels the connection can reach, and picks one. Nothing is saved until the step is.
+ * With `only`, it lists just that kind, and `chosen` marks several picks, for a rule that checks Slack channels or people.
+ */
+export function useSlackTargetPicker({ workspaceId, value, onPick, only, chosen }: {
+  workspaceId?: Id<'workspaces'>; value: SlackTarget | null; onPick: (target: SlackTarget) => void; only?: Kind; chosen?: string[];
 }) {
   const getMembers = useAction(api.integrations.slackDirectory.members);
   const getChannels = useAction(api.integrations.slackDirectory.channels);
-  const [kind, setKind] = useState<Kind>(value?.kind ?? 'dm');
+  const [kind, setKind] = useState<Kind>(only ?? value?.kind ?? 'dm');
   const [filter, setFilter] = useState('');
   const filterInput = useRef<HTMLInputElement>(null);
-  // The destination already chosen, marked in the list.
-  const selected = value && value.kind === kind ? value.id : undefined;
+  // What's already chosen, marked in the list.
+  const selected = new Set(chosen ?? (value && value.kind === kind ? [value.id] : []));
   // Typing to search is the first thing to do when the picker opens.
   useEffect(() => { filterInput.current?.focus(); }, []);
   const directory = useInfiniteQuery({
@@ -56,7 +59,7 @@ export function useSlackTargetPicker({ workspaceId, value, onPick }: {
     visible: options.filter(({ name, detail }) => `${name} ${detail ?? ''}`.toLocaleLowerCase().includes(search)),
     error: directory.error ? readableError(directory.error) : undefined,
     changeKind(next: string) {
-      if ((next !== 'dm' && next !== 'channel') || next === kind) return;
+      if ((next !== 'dm' && next !== 'channel') || next === kind || only) return;
       setKind(next);
       setFilter('');
       filterInput.current?.focus();

@@ -12,7 +12,7 @@ export const nodeGuide: Record<NodeType, string> = {
   'trigger.sentry_returned': 'Starts when a Sentry issue an agent resolved gets new events.',
   'trigger.session_ended': 'Starts when an agent session ends. Carries the session, not a single action.',
   'trigger.schedule': 'Starts at a time: daily, on weekdays, or weekly on a day (0 is Sunday), at HH:MM in a time zone. Carries no action: messages after it are a digest.',
-  'logic.if': 'Goes to output "true" when its rules match, "false" when they don’t. Rules check app, category, result, agent, repository, claim_state, failed_check, needs_attention, reviewed or quiet_hours; match all or any.',
+  'logic.if': 'Goes to output "true" when its rules match, "false" when they don’t. Rules check app, category, result, agent, repository, organization (the part before the slash), branch (a push’s branch; * stands for any text), slack_channel, slack_dm (a Slack message went to a DM), slack_mention (people @mentioned in Slack), text (whole words or phrases in what the agent wrote), claim_state, failed_check, needs_attention, reviewed or quiet_hours; match all or any. Leave slack_channel and slack_mention values empty: the person picks them.',
   'logic.filter': 'Continues on "main" only when its rules match; otherwise that branch ends. Same rules as If.',
   'logic.wait': 'Waits a number of minutes, hours or days (at most 7 days) before the steps after it. Other branches carry on.',
   'logic.once': 'Only once per… : the first run for the same repository, app, item or the whole workflow (per) within a window takes "first"; repeats take "repeat". Use it to stop noisy alerts.',

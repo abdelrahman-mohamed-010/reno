@@ -84,9 +84,13 @@ item's card, on the Workflows page or in the run; the question doesn't send itse
 before it. Reno waits on an engine event (your answer, or "expired" sent at the deadline), so it continues the moment
 you answer.
 Conditions are plain rules, all or any (like n8n's If): app, kind of action, tool call result, agent, repository,
-claim result, the check that failed, needs attention, reviewed, quiet hours. The repository is the item's, or the one
-its claim is about (a Slack message saying "acme/web#42 is merged" is about acme/web). A rule about something the event
-doesn't carry never matches, in either direction.
+GitHub organization, the branch a push went to (`release/*` patterns), Slack channel, direct message, people @mentioned
+in Slack, words in what the agent wrote, claim result, the check that failed, needs attention, reviewed, quiet hours.
+The repository is the item's, or the one its claim is about (a Slack message saying "acme/web#42 is merged" is about
+acme/web); the organization comes from the same repositories. Slack channels and people are picked from Slack and
+matched by ID, so renaming a channel doesn't break a rule; a capture without the channel's ID falls back to its name.
+Words match whole words or phrases, ignoring capitals: "refund" matches "Refund!" but not "refunded". A rule about
+something the event doesn't carry never matches, in either direction.
 
 ### Evidence
 
@@ -213,7 +217,7 @@ Workflow settings).
 
 ## Templates
 
-Fourteen, in five groups on the Templates page (three popular ones also show on an empty Workflows page: Ping me when a
+Fifteen, in five groups on the Templates page (three popular ones also show on an empty Workflows page: Ping me when a
 claim is false, Check CI on pull requests agents open, and Daily digest). A template earns its place by doing a job the
 inbox doesn't already do, and only one template does each job: the inbox's own Remove button already asks before
 deleting, and quiet hours are a setting. Each starts off with safe settings; the blanks (which repositories, opting in, where a message goes when there's no default Slack
@@ -226,6 +230,7 @@ end to end, branch by branch, in `tests/workflows.test.ts`.
 | Alerts | Ping me when a claim is false | Claim isn't true, or stopped holding → Slack (evidence and suggested correction) |
 | | Alert when an agent merges or closes a pull request | Pull request merged or closed → Slack |
 | | Force push alert | Force push → Needs attention → Slack |
+| | Heads-up when an agent posts somewhere sensitive | Slack or GitHub action → Filter: Slack channel is … or repository is … → Needs attention → Slack |
 | | Guard production database changes | Data deleted or production database changed → Needs attention → Slack at once → If data deleted: email / Wait 30 minutes → Filter: not reviewed → reminder in the thread |
 | | Ping me about failed writes, once an hour per app | A write failed → Only once per app per hour → First time: Slack right away |
 | | Ping me when a returning error is busy | Sentry error came back → Count events in the last hour → More than 10: Slack right away |

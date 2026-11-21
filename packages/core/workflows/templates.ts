@@ -40,6 +40,18 @@ const templates: WorkflowTemplate[] = [
     ]),
   },
   {
+    id: 'sensitive-places', group: 'Alerts', name: 'Heads-up when an agent posts somewhere sensitive',
+    description: 'When an agent posts in a Slack channel you choose, such as a customer or shared channel, or acts in a repository you choose, such as another team’s: put it in Needs attention and tell you in Slack. Remove the rule you don’t need.',
+    build: () => flow([
+      { type: 'trigger.action', settings: { apps: ['slack', 'github'] } },
+      { type: 'logic.filter', settings: { condition: { match: 'any', rules: [
+        { field: 'slack_channel', op: 'is', values: [] }, { field: 'repository', op: 'is', values: [] },
+      ] } } },
+      { type: 'act.mark', settings: { as: 'attention' } },
+      { type: 'act.slack', settings: { inThread: false } },
+    ]),
+  },
+  {
     id: 'guard-database-changes', group: 'Alerts', name: 'Guard production database changes',
     description: 'When an agent deletes data or changes a production database: put it in Needs attention and alert a channel at once, even during quiet hours. Deleted or dropped data also emails you. Still not reviewed after 30 minutes: a reminder in the alert’s thread.',
     build: () => branches([

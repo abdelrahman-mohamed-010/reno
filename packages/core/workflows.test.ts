@@ -107,6 +107,15 @@ describe('readiness', () => {
     ]);
   });
 
+  it('asks for Slack channels again after Slack moves to another workspace', () => {
+    const filter = (team: string) => graph([node('t', 'trigger.action'), node('f', 'logic.filter', { condition: { match: 'all',
+      rules: [{ field: 'slack_channel', op: 'is', values: [{ id: 'C0CUSTOMER1', name: '#acme-customers', team }] }] } })], [edge('t', 'f')]);
+    expect(checkWorkflow(filter('T0FIXTURE'), everything)).toEqual([]);
+    expect(checkWorkflow(filter('T0ELSEWHERE'), everything)).toEqual([
+      { nodeId: 'f', field: 'condition', message: 'Slack was reconnected to another workspace. Choose the channels and people again.' },
+    ]);
+  });
+
   it('lets Undo and corrections run only on confirmed false claims, after opting in', () => {
     const unsure = graph([node('t', 'trigger.claim_unsure'), node('u', 'act.undo', { optIn: true })], [edge('t', 'u')]);
     expect(checkWorkflow(unsure, everything)).toEqual([{ nodeId: 'u', message: 'This step only runs on claims Reno confirmed are false. Start the workflow with “Claim isn’t true”.' }]);
@@ -146,6 +155,10 @@ describe('readiness', () => {
     expect(checkWorkflow(long, everything)).toEqual([{ nodeId: 'w', field: 'amount', message: 'Wait at most 7 days. Reno keeps activity for 7 days.' }]);
   });
 
+  /** What a person picks or types for each kind of rule. */
+  const picked: Partial<Record<ConditionRule['field'], unknown[]>> = {
+    repository: ['acme/web'], slack_channel: [{ id: 'C0CUSTOMER1', name: '#acme-customers', team: 'T0FIXTURE' }],
+  };
   /** A template with its blanks filled in the way a person would. */
   const fill = (definition: WorkflowDefinition): WorkflowDefinition => ({ ...definition, nodes: definition.nodes.map((step) => {
     switch (step.type) {
@@ -153,7 +166,7 @@ describe('readiness', () => {
       case 'act.undo': return { ...step, settings: { ...step.settings, optIn: true } };
       case 'act.correction': return { ...step, settings: { ...step.settings, optIn: true } };
       case 'logic.if': case 'logic.filter': return { ...step, settings: { condition: { ...step.settings.condition,
-        rules: step.settings.condition.rules.map((rule) => 'values' in rule && !rule.values.length ? { ...rule, values: ['acme/web'] } as ConditionRule : rule) } } };
+        rules: step.settings.condition.rules.map((rule) => 'values' in rule && !rule.values.length ? { ...rule, values: picked[rule.field] } as ConditionRule : rule) } } };
       default: return step;
     }
   }) });
@@ -229,6 +242,79 @@ describe('conditions and triggers', () => {
     expect(evaluateCondition({ match: 'all', rules: [{ field: 'reviewed', op: 'is' }] }, reviewed)).toBe(true);
     expect(evaluateCondition({ match: 'all', rules: [{ field: 'reviewed', op: 'is_not' }] }, reviewed)).toBe(false);
     expect(evaluateCondition({ match: 'all', rules: [{ field: 'reviewed', op: 'is_not' }] }, { quietHours: false })).toBe(false);
+  });
+
+  describe('where the agent acted and what it wrote', () => {
+    const matches = (rule: ConditionRule, item: Partial<Action>) =>
+      evaluateCondition({ match: 'all', rules: [rule] }, workflowFacts({ item: { result: 'ok', type: 'message', title: 'x', destination: '', refs: {}, ...item } as Action, quiet: false }));
+    const slack = (refs: Action['refs'], fields: Partial<Action> = {}): Partial<Action> => ({ app: 'slack', type: 'message', refs, ...fields });
+    const customers = { id: 'C0CUSTOMER1', name: '#acme-customers', team: 'T0FIXTURE' };
+    const channel = (op: 'is' | 'is_not'): ConditionRule => ({ field: 'slack_channel', op, values: [customers] });
+
+    it('matches a Slack channel by its ID, so a rename doesn’t matter', () => {
+      expect(matches(channel('is'), slack({ channel: 'C0CUSTOMER1' }, { slackNames: { channel: '#renamed', people: [] } }))).toBe(true);
+      expect(matches(channel('is'), slack({ channel: 'C0ENGINEER1' }, { destination: '#acme-customers' }))).toBe(false);
+      expect(matches(channel('is_not'), slack({ channel: 'C0ENGINEER1' }))).toBe(true);
+    });
+    it('falls back to the channel name only when the capture has no ID', () => {
+      expect(matches(channel('is'), slack({ channel: 'acme-customers' }, { result: 'error' }))).toBe(true);
+      expect(matches(channel('is'), slack({}, { destination: '#Acme-Customers' }))).toBe(true);
+      expect(matches(channel('is_not'), slack({}, { destination: '#eng' }))).toBe(true);
+    });
+    it('says nothing about a channel it can’t place, and a DM is in no channel', () => {
+      expect(matches(channel('is'), slack({}))).toBe(false);
+      expect(matches(channel('is_not'), slack({}))).toBe(false);
+      expect(matches(channel('is_not'), { app: 'github', refs: { repo: 'acme/web' } })).toBe(false);
+      expect(matches(channel('is_not'), slack({ channel: 'U0SAMPLE01' }))).toBe(true);
+    });
+    it('knows a direct message only from what the capture shows', () => {
+      const dm = (op: 'is' | 'is_not'): ConditionRule => ({ field: 'slack_dm', op });
+      expect(matches(dm('is'), slack({ channel: 'D0SAMPLE01' }))).toBe(true);
+      expect(matches(dm('is'), slack({ channel: 'U0SAMPLE01' }))).toBe(true);
+      expect(matches(dm('is'), slack({ channel: 'G0PRIVATE1' }, { slackNames: { channel: 'DM with Sample Person', people: [] } }))).toBe(true);
+      expect(matches(dm('is'), slack({ channel: 'G0PRIVATE1' }, { slackNames: { channel: '#mpdm-sample--other-1', people: [] } }))).toBe(true);
+      expect(matches(dm('is_not'), slack({ channel: 'C0ENGINEER1' }))).toBe(true);
+      expect(matches(dm('is_not'), slack({ channel: 'G0PRIVATE1' }, { slackNames: { channel: '#secret', people: [] } }))).toBe(true);
+      // A legacy private channel and a group DM share the G prefix: without a name, Reno can't tell.
+      expect(matches(dm('is'), slack({ channel: 'G0PRIVATE1' }))).toBe(false);
+      expect(matches(dm('is_not'), slack({ channel: 'G0PRIVATE1' }))).toBe(false);
+      expect(matches(dm('is_not'), { app: 'github', refs: {} })).toBe(false);
+    });
+    it('matches people the agent @mentioned in Slack', () => {
+      const mention = (op: 'is' | 'is_not'): ConditionRule => ({ field: 'slack_mention', op, values: [{ id: 'U0SAMPLE01', name: 'Sample Person' }] });
+      expect(matches(mention('is'), slack({ channel: 'C0ENGINEER1' }, { content: 'Heads up <@U0SAMPLE01>, #42 is merged.' }))).toBe(true);
+      expect(matches(mention('is'), slack({ channel: 'C0ENGINEER1' }, { content: 'Heads up <@U0OTHER001>.' }))).toBe(false);
+      expect(matches(mention('is_not'), slack({ channel: 'C0ENGINEER1' }, { content: 'No mentions here.' }))).toBe(true);
+      // Without the text, or outside Slack, Reno can't tell who was mentioned.
+      expect(matches(mention('is_not'), slack({ channel: 'C0ENGINEER1' }))).toBe(false);
+      expect(matches(mention('is_not'), { app: 'github', refs: {}, content: '@sample looks good' })).toBe(false);
+    });
+    it('matches whole words or phrases in what the agent wrote, ignoring capitals', () => {
+      const text = (op: 'is' | 'is_not', values: string[]): ConditionRule => ({ field: 'text', op, values });
+      const comment = (content?: string): Partial<Action> => ({ app: 'github', refs: { repo: 'acme/web' }, content });
+      expect(matches(text('is', ['refund']), comment('We will issue a Refund!'))).toBe(true);
+      expect(matches(text('is', ['refund']), comment('Already refunded.'))).toBe(false);
+      expect(matches(text('is', ['no longer']), comment('This is no\nlonger needed.'))).toBe(true);
+      expect(matches(text('is', ['c++']), comment('Rewritten in C++ today.'))).toBe(true);
+      expect(matches(text('is', ['drop table']), { app: 'database', refs: {}, content: 'DROP TABLE users;' })).toBe(true);
+      expect(matches(text('is_not', ['refund']), comment('All good.'))).toBe(true);
+      expect(matches(text('is_not', ['refund']), comment())).toBe(false);
+    });
+    it('matches the branch a push went to, with * for any text', () => {
+      const branch = (op: 'is' | 'is_not', values: string[]): ConditionRule => ({ field: 'branch', op, values });
+      const push = (name?: string): Partial<Action> => ({ app: 'github', type: 'push', refs: { repo: 'acme/web', branch: name } });
+      expect(matches(branch('is', ['main', 'release/*']), push('release/2.4'))).toBe(true);
+      expect(matches(branch('is', ['main', 'release/*']), push('Main'))).toBe(true);
+      expect(matches(branch('is', ['release/*']), push('pre-release/2.4'))).toBe(false);
+      expect(matches(branch('is', ['feature.x']), push('featureyx'))).toBe(false);
+      expect(matches(branch('is_not', ['main']), push())).toBe(false);
+    });
+    it('takes the GitHub organization from the repository', () => {
+      const organization = (op: 'is' | 'is_not'): ConditionRule => ({ field: 'organization', op, values: ['Acme'] });
+      expect(matches(organization('is'), { app: 'github', refs: { repo: 'acme/web' } })).toBe(true);
+      expect(matches(organization('is_not'), { app: 'github', refs: { repo: 'other-org/sdk' } })).toBe(true);
+      expect(matches(organization('is_not'), { app: 'slack', refs: { channel: 'C0ENGINEER1' } })).toBe(false);
+    });
   });
   it.each([
     ['trigger.claim_false', {}, 'false', true], ['trigger.claim_false', {}, 'broke_later', true],
@@ -411,6 +497,20 @@ describe('drafts the AI builder edits', () => {
     const optedIn = { ...base, nodes: [...base.nodes, node('n2', 'act.undo', { optIn: true })], edges: [edge('n1', 'n2')] };
     const changed = applyDraftOp(optedIn, { op: 'update_step', step: 'n2', settings: { cancelMinutes: 20 } });
     expect(changed.ok && changed.definition.nodes[1].settings).toMatchObject({ optIn: true, cancelMinutes: 20 });
+  });
+
+  it('keeps Slack channels and people in rules to the ones the person picked', () => {
+    const base = apply(empty, { op: 'set_trigger', type: 'trigger.action' });
+    const rules = (values: object[]) => ({ condition: { match: 'all', rules: [{ field: 'slack_channel', op: 'is', values }, { field: 'text', op: 'is', values: ['refund'] }] } });
+    const invented = { id: 'C0INVENTED', name: '#made-up' };
+    const added = applyDraftOp(base, { op: 'add_step', type: 'logic.filter', after: { step: 'n1' }, settings: rules([invented]) });
+    expect(added.ok && added.definition.nodes[1].settings).toEqual(rules([]));
+    expect(added.ok && added.message).toContain('Slack channels and people in rules are the person’s choice');
+    // A channel the person picked survives the model's other changes.
+    const customers = { id: 'C0CUSTOMER1', name: '#acme-customers', team: 'T0FIXTURE' };
+    const chosen = { ...base, nodes: [...base.nodes, node('n2', 'logic.filter', rules([customers]))], edges: [edge('n1', 'n2')] };
+    const changed = applyDraftOp(chosen, { op: 'update_step', step: 'n2', settings: rules([customers, invented]) });
+    expect(changed.ok && changed.definition.nodes[1].settings).toEqual(rules([customers]));
   });
 
   it('describes every step for the model, with settings it can read', () => {

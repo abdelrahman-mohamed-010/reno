@@ -4,10 +4,10 @@ import { ChoiceField, ConditionEditor, describeCondition, NumberField } from './
 import type { FormProps, Registry } from './types';
 
 function IfForm({ settings, onChange, context }: FormProps<'logic.if'>) {
-  return <ConditionEditor condition={settings.condition} error={context.issues.condition} onChange={(condition) => onChange({ ...settings, condition })}/>;
+  return <ConditionEditor condition={settings.condition} error={context.issues.condition} context={context} onChange={(condition) => onChange({ ...settings, condition })}/>;
 }
 function FilterForm({ settings, onChange, context }: FormProps<'logic.filter'>) {
-  return <ConditionEditor condition={settings.condition} error={context.issues.condition} onChange={(condition) => onChange({ ...settings, condition })}/>;
+  return <ConditionEditor condition={settings.condition} error={context.issues.condition} context={context} onChange={(condition) => onChange({ ...settings, condition })}/>;
 }
 
 function WaitForm({ settings, onChange, context }: FormProps<'logic.wait'>) {
