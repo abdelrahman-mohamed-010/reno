@@ -3,14 +3,15 @@
 // re-renders only when what it uses changes.
 import { createStore } from 'zustand/vanilla';
 import {
-  canConnect, defaultNodeSettings, graphLimits, isTrigger, nodeSpecs, tidyLayout, triggerNode,
-  type Connection, type NodeSettings, type NodeType, type WorkflowDefinition, type WorkflowEdge, type WorkflowIssue, type WorkflowNode,
+  canConnect, defaultNodeSettings, graphLimits, isTrigger, nodeSpecs, noteSize, tidyLayout, triggerNode,
+  type Connection, type NodeSettings, type NodeType, type WorkflowDefinition, type WorkflowEdge, type WorkflowIssue, type WorkflowNode, type WorkflowNote,
 } from '@reno/core';
 
 /** How a step went in the run shown on the canvas. */
 export type StepRunState = 'done' | 'failed' | 'skipped' | 'waiting' | 'running' | 'canceled';
 
-export type Graph = { nodes: WorkflowNode[]; edges: WorkflowEdge[] };
+/** The steps and their connections, and the sticky notes beside them (which never run). */
+export type Graph = { nodes: WorkflowNode[]; edges: WorkflowEdge[]; notes: WorkflowNote[] };
 export type Selection = { nodes: string[]; edges: string[] };
 export type Viewport = { x: number; y: number; zoom: number };
 export type ClipboardPayload = { kind: 'reno-workflow-steps'; nodes: WorkflowNode[]; edges: WorkflowEdge[] };
@@ -64,8 +65,13 @@ export type EditorActions = {
   nudge(dx: number, dy: number): void;
   /** "Tidy up": lays every step out left to right, in one undo step. Returns whether anything moved. */
   tidy(): boolean;
-  /** Replaces every step with another graph, such as the AI builder's draft, in one undo step. */
+  /** Replaces every step with another graph, such as the AI builder's draft, in one undo step. Notes stay. */
   replaceGraph(definition: WorkflowDefinition): void;
+  /** A new, empty sticky note, selected. Undefined at the note limit. */
+  addNote(position: { x: number; y: number }): string | undefined;
+  updateNote(id: string, text: string): void;
+  /** While resizing: like a drag, the whole resize is one undo step (beginDrag, endDrag). */
+  resizeNote(id: string, size: { width: number; height: number }, position?: { x: number; y: number }): void;
   setMeasured(sizes: { id: string; width: number; height: number }[]): void;
   setViewport(viewport: Viewport): void;
   undo(): void;
@@ -78,7 +84,7 @@ export type EditorActions = {
 
 export type EditorStore = ReturnType<typeof createEditorStore>;
 
-const emptyGraph: Graph = { nodes: [], edges: [] };
+const emptyGraph: Graph = { nodes: [], edges: [], notes: [] };
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
 
 /** The next free `n<number>` ID. */
@@ -93,6 +99,14 @@ function nextNodeId(nodes: { id: string }[], taken = new Set<string>()) {
   return `n${next}`;
 }
 export const edgeId = ({ source, sourceHandle, target }: Connection) => `${source}:${sourceHandle}:${target}`;
+
+/** The next free `note-<number>` ID. Notes have their own IDs, so a step and a note never share one. */
+function nextNoteId(notes: { id: string }[]) {
+  const highest = Math.max(0, ...notes.map(({ id }) => Number(/^note-(\d+)$/.exec(id)?.[1] ?? 0)));
+  return `note-${highest + 1}`;
+}
+
+export const isNoteId = (id: string) => id.startsWith('note-');
 
 /** A spot to the right of `from` that no other step covers. */
 /** How far apart the steps after one step's different outputs go, top to bottom in the order of its outputs. */
@@ -126,13 +140,13 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
       });
     }
     const keepSelection = (graph: Graph, selection: Selection): Selection => ({
-      nodes: selection.nodes.filter((id) => graph.nodes.some((node) => node.id === id)),
+      nodes: selection.nodes.filter((id) => graph.nodes.some((node) => node.id === id) || graph.notes.some((note) => note.id === id)),
       edges: selection.edges.filter((id) => graph.edges.some((edge) => edge.id === id)),
     });
 
     const actions: EditorActions = {
       load(definition, name, revision) {
-        const graph = { nodes: definition.nodes, edges: definition.edges };
+        const graph = { nodes: definition.nodes, edges: definition.edges, notes: definition.notes ?? [] };
         set({ graph, name, past: [], future: [], dragStart: null, lastEdit: null, selection: { nodes: [], edges: [] }, saved: { graph, name, revision } });
       },
       setName(name) { set({ name }); },
@@ -187,7 +201,7 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
         if (!nodeIds.length && !edgeIds.length) return;
         const nodes = graph.nodes.filter((node) => !nodeIds.includes(node.id));
         const edges = graph.edges.filter((edge) => !edgeIds.includes(edge.id) && !nodeIds.includes(edge.source) && !nodeIds.includes(edge.target));
-        const next = { nodes, edges };
+        const next = { nodes, edges, notes: graph.notes.filter((note) => !nodeIds.includes(note.id)) };
         commit(next, undefined, keepSelection(next, selection));
       },
       removeSelected() {
@@ -207,7 +221,7 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
       },
       selectAll() {
         const { graph } = get();
-        set({ selection: { nodes: graph.nodes.map(({ id }) => id), edges: graph.edges.map(({ id }) => id) } });
+        set({ selection: { nodes: [...graph.nodes, ...graph.notes].map(({ id }) => id), edges: graph.edges.map(({ id }) => id) } });
       },
       clearSelection() {
         if (get().selection.nodes.length || get().selection.edges.length) set({ selection: { nodes: [], edges: [] } });
@@ -221,7 +235,11 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
           const position = moved.get(node.id);
           return position && (position.x !== node.position.x || position.y !== node.position.y) ? { ...node, position } : node;
         });
-        if (nodes.some((node, index) => node !== graph.nodes[index])) set({ graph: { ...graph, nodes } });
+        const notes = graph.notes.map((note) => {
+          const position = moved.get(note.id);
+          return position && (position.x !== note.position.x || position.y !== note.position.y) ? { ...note, position } : note;
+        });
+        if (nodes.some((node, index) => node !== graph.nodes[index]) || notes.some((note, index) => note !== graph.notes[index])) set({ graph: { ...graph, nodes, notes } });
       },
       endDrag() {
         const { dragStart, graph, past } = get();
@@ -232,9 +250,9 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
       nudge(dx, dy) {
         const { graph, selection } = get();
         if (!selection.nodes.length) return;
-        const nodes = graph.nodes.map((node) => selection.nodes.includes(node.id)
-          ? { ...node, position: { x: node.position.x + dx, y: node.position.y + dy } } : node);
-        commit({ ...graph, nodes }, `nudge:${selection.nodes.join(',')}`);
+        const move = <T extends { id: string; position: { x: number; y: number } }>(item: T): T => selection.nodes.includes(item.id)
+          ? { ...item, position: { x: item.position.x + dx, y: item.position.y + dy } } : item;
+        commit({ ...graph, nodes: graph.nodes.map(move), notes: graph.notes.map(move) }, `nudge:${selection.nodes.join(',')}`);
       },
 
       tidy() {
@@ -252,7 +270,25 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
       },
 
       replaceGraph(definition) {
-        commit({ nodes: definition.nodes, edges: definition.edges }, undefined, { nodes: [], edges: [] });
+        commit({ nodes: definition.nodes, edges: definition.edges, notes: get().graph.notes }, undefined, { nodes: [], edges: [] });
+      },
+
+      addNote(position) {
+        const { graph } = get();
+        if (graph.notes.length >= graphLimits.notes) return undefined;
+        const id = nextNoteId(graph.notes);
+        commit({ ...graph, notes: [...graph.notes, { id, position, size: { ...noteSize }, text: '' }] }, undefined, { nodes: [id], edges: [] });
+        return id;
+      },
+      updateNote(id, text) {
+        const { graph } = get();
+        commit({ ...graph, notes: graph.notes.map((note) => note.id === id ? { ...note, text: text.slice(0, 4000) } : note) }, `note:${id}`);
+      },
+      resizeNote(id, size, position) {
+        const { graph } = get();
+        const width = Math.round(Math.min(1200, Math.max(160, size.width)));
+        const height = Math.round(Math.min(1200, Math.max(80, size.height)));
+        set({ graph: { ...graph, notes: graph.notes.map((note) => note.id === id ? { ...note, size: { width, height }, ...(position && { position }) } : note) } });
       },
 
       setMeasured(sizes) {
@@ -334,7 +370,8 @@ export function createEditorStore({ now = () => Date.now() }: { now?: () => numb
 
 /** Whether the editor has changes the server doesn't have. Undoing back to the saved graph counts as no change. */
 export const isDirty = (state: EditorState) => state.graph !== state.saved.graph || state.name !== state.saved.name;
-export const toDefinition = (graph: Graph): WorkflowDefinition => ({ version: 1, nodes: graph.nodes, edges: graph.edges });
+export const toDefinition = (graph: Graph): WorkflowDefinition =>
+  ({ version: 1, nodes: graph.nodes, edges: graph.edges, ...(graph.notes.length > 0 && { notes: graph.notes }) });
 export const isClipboardPayload = (value: unknown): value is ClipboardPayload =>
   Boolean(value && typeof value === 'object' && (value as ClipboardPayload).kind === 'reno-workflow-steps'
     && Array.isArray((value as ClipboardPayload).nodes) && Array.isArray((value as ClipboardPayload).edges));

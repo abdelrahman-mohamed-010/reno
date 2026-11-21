@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEditorStore, isDirty, toDefinition } from '../apps/web/src/features/workflows/store/editor-store';
-import { defaultNodeSettings, workflowDefinition, type WorkflowDefinition } from '../packages/core/index';
+import { defaultNodeSettings, sameDefinition, workflowDefinition, type WorkflowDefinition } from '../packages/core/index';
 
 function editor() {
   let time = 1_000_000;
@@ -13,6 +13,52 @@ function editor() {
   actions.load(definition, 'Fixture', 3);
   return { store, actions, tick, state: () => store.getState() };
 }
+
+describe('sticky notes', () => {
+  it('adds, writes, resizes, moves and deletes a note, each as one undo step, and saves it with the workflow', () => {
+    const { actions, state, tick } = editor();
+    const id = actions.addNote({ x: 40, y: -200 })!;
+    expect(id).toBe('note-1');
+    expect(state().graph.notes).toEqual([{ id, position: { x: 40, y: -200 }, size: { width: 280, height: 170 }, text: '' }]);
+    expect(state().selection.nodes).toEqual([id]);
+    // Typing is one undo step until a pause.
+    actions.updateNote(id, 'Ships');
+    tick(200);
+    actions.updateNote(id, 'Ships **on Fridays**');
+    expect(state().past).toHaveLength(2);
+    // A resize is one undo step however many sizes it passes through, and stays within limits.
+    actions.beginDrag();
+    actions.resizeNote(id, { width: 400, height: 260 });
+    actions.resizeNote(id, { width: 2000, height: 20 });
+    actions.endDrag();
+    expect(state().graph.notes[0].size).toEqual({ width: 1200, height: 80 });
+    expect(state().past).toHaveLength(3);
+    actions.nudge(10, 0);
+    expect(state().graph.notes[0].position).toEqual({ x: 50, y: -200 });
+    // Notes go with the workflow when it's saved, and don't count as a change Ask Reno would trip over.
+    expect(toDefinition(state().graph).notes).toEqual([expect.objectContaining({ id, text: 'Ships **on Fridays**' })]);
+    expect(workflowDefinition.safeParse(toDefinition(state().graph)).success).toBe(true);
+    expect(sameDefinition(toDefinition(state().graph), { ...toDefinition(state().graph), notes: undefined })).toBe(true);
+    // Applying a draft replaces the steps, never your notes.
+    actions.replaceGraph({ version: 1, nodes: [], edges: [] });
+    expect(state().graph.notes).toHaveLength(1);
+    actions.select({ nodes: [id] });
+    actions.removeSelected();
+    expect(state().graph.notes).toEqual([]);
+    actions.undo();
+    expect(state().graph.notes).toHaveLength(1);
+  });
+
+  it('loads a saved workflow’s notes and stops at the note limit', () => {
+    const { actions, state } = editor();
+    actions.load({ version: 1, nodes: [], edges: [], notes: [{ id: 'note-7', position: { x: 0, y: 0 }, size: { width: 300, height: 120 }, text: 'Read me' }] }, 'Noted', 4);
+    expect(state().graph.notes).toHaveLength(1);
+    expect(actions.addNote({ x: 0, y: 200 })).toBe('note-8');
+    for (let index = 0; index < 28; index++) actions.addNote({ x: 0, y: 400 + index * 10 });
+    expect(state().graph.notes).toHaveLength(30);
+    expect(actions.addNote({ x: 0, y: 0 })).toBeUndefined();
+  });
+});
 
 describe('workflow editor store', () => {
   it('adds steps after the selected one, connected, and undoes and redoes every change', () => {

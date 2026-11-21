@@ -1304,3 +1304,16 @@ describe('the AI builder', () => {
     }
   });
 });
+
+describe('sticky notes', () => {
+  it('keeps a workflow’s notes when it’s saved, and they change nothing about how it runs', async () => {
+    const { workflow, action, dispatch, runAll, runs, account, workspaceId } = await setup();
+    const note = { id: 'note-1', position: { x: 80, y: -120 }, size: { width: 320, height: 140 }, text: '**Why:** flag every comment for review.' };
+    const id = await workflow({ ...line([node('t', 'trigger.action'), node('m', 'act.mark')]), notes: [note] });
+    expect((await account.query(api.workflows.manage.get, { workspaceId, id }))?.definition.notes).toEqual([note]);
+    await action('noted');
+    await dispatch({ type: 'action', actionId: 'noted' });
+    await runAll();
+    expect((await runs(id)).map(({ status }) => status)).toEqual(['succeeded']);
+  });
+});

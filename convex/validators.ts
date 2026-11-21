@@ -121,6 +121,9 @@ export const workflowDefinition = v.object({
     id: v.string(), type: v.string(), position: v.object({ x: v.number(), y: v.number() }), name: v.optional(v.string()), settings: v.any(),
   })),
   edges: v.array(v.object({ id: v.string(), source: v.string(), sourceHandle: v.string(), target: v.string() })),
+  notes: v.optional(v.array(v.object({
+    id: v.string(), position: v.object({ x: v.number(), y: v.number() }), size: v.object({ width: v.number(), height: v.number() }), text: v.string(),
+  }))),
 });
 export const workflowEvent = v.union(
   v.object({ type: v.literal('action'), actionId: v.string() }),

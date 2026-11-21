@@ -24,10 +24,20 @@ export const workflowEdge = z.object({
 });
 export type WorkflowEdge = z.output<typeof workflowEdge>;
 
+/** A sticky note on the canvas: Markdown that explains the workflow. Never part of what runs. */
+export const workflowNote = z.object({
+  id: nodeId, position,
+  size: z.object({ width: z.number().finite().min(160).max(1200), height: z.number().finite().min(80).max(1200) }),
+  text: z.string().max(4000),
+});
+export type WorkflowNote = z.output<typeof workflowNote>;
+export const noteSize = { width: 280, height: 170 } as const;
+
 export const workflowDefinition = z.object({
   version: z.literal(1),
   nodes: z.array(workflowNode).max(graphLimits.nodes),
   edges: z.array(workflowEdge).max(graphLimits.edges),
+  notes: z.array(workflowNote).max(graphLimits.notes).optional(),
 }).superRefine((graph, ctx) => {
   for (const problem of graphProblems(graph)) ctx.addIssue({ code: 'custom', message: problem.message, path: [problem.edgeId ? 'edges' : 'nodes'] });
 });
@@ -41,6 +51,7 @@ export function parseDefinition(input: unknown): { ok: true; definition: Workflo
   const result = workflowDefinition.safeParse(input);
   if (result.success) return { ok: true, definition: result.data };
   const issue = result.error.issues[0];
+  if (issue?.code === 'too_big' && issue.path[0] === 'notes' && issue.path.length === 1) return { ok: false, message: `A workflow can have up to ${graphLimits.notes} notes.` };
   if (issue?.code === 'too_big' && (issue.path[0] === 'nodes' || issue.path[0] === 'edges') && issue.path.length === 1) {
     return { ok: false, message: `A workflow can have up to ${graphLimits.nodes} steps and ${graphLimits.edges} connections.` };
   }

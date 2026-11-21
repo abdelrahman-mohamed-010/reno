@@ -1,7 +1,8 @@
 import { createContext, use, useCallback, useMemo, useRef } from 'react';
 import { useReactFlow, type Edge, type EdgeChange, type FinalConnectionState, type Node, type NodeChange, type Viewport } from '@xyflow/react';
-import { canConnect, type ReadinessContext } from '@reno/core';
+import { canConnect, noteSize, type ReadinessContext } from '@reno/core';
 import type { Id } from '@/lib/convex';
+import { isNoteId } from '../store/editor-store';
 import { useEditor, useEditorActions, useEditorStore } from './use-editor';
 
 /** What steps need to know about the workspace while drawing. */
@@ -29,13 +30,14 @@ export function useCanvas({ onInspect, onPick, onProblem }: {
   const actions = useEditorActions();
   const { readOnly } = useEditorEnvironment();
   const { screenToFlowPosition, zoomIn, zoomOut, fitView } = useReactFlow();
-  const { nodes, edges, selection, measured } = useEditor((state) => ({
-    nodes: state.graph.nodes, edges: state.graph.edges, selection: state.selection, measured: state.measured,
+  const { nodes, edges, notes, selection, measured } = useEditor((state) => ({
+    nodes: state.graph.nodes, edges: state.graph.edges, notes: state.graph.notes, selection: state.selection, measured: state.measured,
   }));
+  const container = useRef<HTMLDivElement>(null);
 
   // Node objects stay the same while nothing about them changes, so React Flow redraws only the steps that did.
   const nodeCache = useRef(new Map<string, Node>());
-  const flowNodes = useMemo(() => nodes.map((node) => {
+  const stepNodes = useMemo(() => nodes.map((node) => {
     const selected = selection.nodes.includes(node.id);
     const size = measured[node.id];
     const previous = nodeCache.current.get(node.id);
@@ -44,6 +46,20 @@ export function useCanvas({ onInspect, onPick, onProblem }: {
     nodeCache.current.set(node.id, next);
     return next;
   }), [nodes, selection.nodes, measured]);
+  // Notes sit behind the steps, at the size they were given.
+  const noteNodes = useMemo(() => notes.map((note) => {
+    const selected = selection.nodes.includes(note.id);
+    const previous = nodeCache.current.get(note.id);
+    if (previous && previous.position === note.position && previous.selected === selected
+      && previous.width === note.size.width && previous.height === note.size.height) return previous;
+    const next: Node = {
+      id: note.id, type: 'note', position: note.position, data: noData, selected, width: note.size.width, height: note.size.height,
+      deletable: false, zIndex: -1,
+    };
+    nodeCache.current.set(note.id, next);
+    return next;
+  }), [notes, selection.nodes]);
+  const flowNodes = useMemo(() => [...noteNodes, ...stepNodes], [noteNodes, stepNodes]);
   const flowEdges = useMemo(() => edges.map((edge): Edge => ({
     id: edge.id, source: edge.source, sourceHandle: edge.sourceHandle, target: edge.target, targetHandle: 'in', type: 'step',
     selected: selection.edges.includes(edge.id), deletable: false,
@@ -56,7 +72,10 @@ export function useCanvas({ onInspect, onPick, onProblem }: {
     let selecting = false;
     for (const change of changes) {
       if (change.type === 'position' && change.position && !readOnly) positions.push({ id: change.id, ...change.position });
-      if (change.type === 'dimensions' && change.dimensions) sizes.push({ id: change.id, ...change.dimensions });
+      // A note being resized takes its new size; anything else is a measurement.
+      if (change.type === 'dimensions' && change.dimensions && isNoteId(change.id) && change.resizing !== undefined) {
+        if (!readOnly) actions.resizeNote(change.id, change.dimensions);
+      } else if (change.type === 'dimensions' && change.dimensions) sizes.push({ id: change.id, ...change.dimensions });
       if (change.type === 'select') {
         selecting = true;
         if (change.selected) selected.add(change.id); else selected.delete(change.id);
@@ -97,7 +116,25 @@ export function useCanvas({ onInspect, onPick, onProblem }: {
     },
     onNodeDragStart: () => actions.beginDrag(),
     onNodeDragStop: () => actions.endDrag(),
-    onNodeClick: (_: unknown, node: Node) => onInspect(node.id),
+    onNodeClick: (_: unknown, node: Node) => onInspect(isNoteId(node.id) ? null : node.id),
+    container,
+    /** A new note in the middle of what's on screen, ready to write in. */
+    addNote: () => {
+      const box = container.current?.getBoundingClientRect();
+      const middle = box ? screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }) : { x: 80, y: 80 };
+      const snap = (value: number) => Math.round(value / 10) * 10;
+      const { graph } = store.getState();
+      // A step with its label takes about 180 by 140; a note takes its own size. The first free spot near the middle wins.
+      const boxes = [...graph.nodes.map(({ position }) => ({ ...position, width: 180, height: 140 })),
+        ...graph.notes.map(({ position, size }) => ({ ...position, ...size }))];
+      const free = (x: number, y: number) => boxes.every((box) =>
+        x + noteSize.width <= box.x || box.x + box.width <= x || y + noteSize.height <= box.y || box.y + box.height <= y);
+      const start = { x: middle.x - noteSize.width / 2, y: middle.y - noteSize.height / 2 };
+      const offsets = [0, ...Array.from({ length: 12 }, (_, index) => (index % 2 ? 1 : -1) * Math.ceil((index + 1) / 2) * 60)];
+      const y = offsets.map((offset) => start.y + offset).find((candidate) => free(start.x, candidate)) ?? start.y;
+      const id = actions.addNote({ x: snap(start.x), y: snap(y) });
+      if (!id) onProblem('A workflow can have up to 30 notes.');
+    },
     onPaneClick: () => onInspect(null),
     onMoveEnd: (_: unknown, viewport: Viewport) => actions.setViewport(viewport),
     zoomIn: () => void zoomIn({ duration: 150 }),

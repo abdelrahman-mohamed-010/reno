@@ -8,7 +8,7 @@ export type Graph<N extends GraphNode = GraphNode, E extends GraphEdge = GraphEd
 export type Connection = { source: string; sourceHandle: string; target: string };
 export type GraphProblem = { message: string; nodeId?: string; edgeId?: string };
 
-export const graphLimits = { nodes: 40, edges: 80 } as const;
+export const graphLimits = { nodes: 40, edges: 80, notes: 30 } as const;
 
 export const triggerNode = <N extends GraphNode>(graph: Graph<N>) => graph.nodes.find((node) => isTrigger(node.type));
 export const outputPorts = (type: NodeType) => nodeSpecs[type].outputs;
@@ -176,5 +176,9 @@ const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(
   : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]))
   : value;
 
-/** Whether two workflows are the same: steps, settings, positions and connections, in the same order. */
-export const sameDefinition = (a: unknown, b: unknown) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
+/**
+ * Whether two workflows are the same: steps, settings, positions and connections, in the same order. Sticky notes don't
+ * count: they never change what runs, and Ask Reno doesn't touch them.
+ */
+export const sameDefinition = (a: unknown, b: unknown) => JSON.stringify(canonical(steps(a))) === JSON.stringify(canonical(steps(b)));
+const steps = (value: unknown) => value && typeof value === 'object' ? { ...value, notes: undefined } : value ?? null;

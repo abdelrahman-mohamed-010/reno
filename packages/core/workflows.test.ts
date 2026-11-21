@@ -169,6 +169,11 @@ describe('readiness', () => {
         expect(Math.abs(a.position.x - b.position.x) >= 200 || Math.abs(a.position.y - b.position.y) >= 160, `${template.id}: ${a.id} overlaps ${b.id}`).toBe(true);
       }
     }
+    // Each template explains itself in a sticky note above its steps, without covering any of them.
+    const [note] = definition.notes ?? [];
+    expect(note.text).toContain(template.name);
+    expect(note.text).toContain(template.description);
+    expect(note.position.y + note.size.height).toBeLessThanOrEqual(Math.min(...definition.nodes.map(({ position }) => position.y)) - 40);
     // Before filling in, the only problems are what the person must choose: destinations, values, opting in.
     expect(checkWorkflow(definition, everything).every(({ field }) => field === 'to' || field === 'optIn' || field === 'condition'), template.id).toBe(true);
     expect(checkWorkflow(fill(definition), everything), template.id).toEqual([]);
