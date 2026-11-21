@@ -25,7 +25,7 @@ export const nodeGuide: Record<NodeType, string> = {
   'act.slack': 'Sends a Slack message: Reno writes it from the event (an alert, the claim with evidence, a summary or digest). "note" is an optional headline in the person’s words with fields like {repository}, {title}, {claim}, {result}, {link}. format "detailed" or "short". quietHours "wait" or "send". Never set "to": the person chooses where it goes.',
   'act.email': 'Sends an email to the person, written like the Slack message. Same note, format and quietHours settings.',
   'act.mark': 'Marks the item: as "attention" puts it in Needs attention with this workflow as the reason; "reviewed" marks it reviewed (never hides a problem Reno found).',
-  'act.undo': 'Undoes the agent’s action after a cancel window: deletes its comment, closes its pull request (pullRequests) or trashes its Linear issue (issues). Only after trigger.claim_false. Never set optIn; put Ask me first before it instead.',
+  'act.undo': 'Undoes the agent’s action after a cancel window: deletes its comment, closes its pull request (pullRequests), trashes its Linear issue (issues) or deletes its Slack message (slackMessages, which needs the person’s Slack account added in Integrations). Only after trigger.claim_false. Never set optIn; put Ask me first before it instead.',
   'act.correction': 'Posts Reno’s correction where the agent made the false claim, after a cancel window. Only after trigger.claim_false. Never set optIn; put Ask me first before it instead.',
   'act.recheck': 'Checks a claim again (the checks that couldn’t run before). Outputs "changed", "same", "unknown". Needs a claim trigger.',
 };

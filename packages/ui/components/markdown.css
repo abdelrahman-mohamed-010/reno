@@ -156,3 +156,19 @@ textarea.commentEditorSource {
   @apply [border-color:var(--brand)];
   @apply [box-shadow:0_0_0_2px_var(--brand-soft)];
 }
+.commentEditorHint {
+  @apply justify-start;
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
+}
+.commentEditorHint code {
+  @apply [font:500_0.92em/1.4_var(--mono)];
+  @apply bg-mute-bg;
+  @apply text-ink-2;
+  @apply rounded-(--radius-input);
+  @apply [padding:0_var(--space-2)];
+}
+/* Slack text is prose with a few markers, so it keeps the message's own font. */
+textarea.commentEditorPlain {
+  @apply [font:var(--text-xl)/1.55_var(--font)];
+}

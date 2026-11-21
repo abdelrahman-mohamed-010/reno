@@ -21,6 +21,8 @@ export function useClaims(item: Action, claims: ActionClaims | undefined, worksp
   const [copied, setCopied] = useState<string>();
   const posting = useMutation({ mutationFn: (id: string) => post({ workspaceId, id }) });
   const connected = (provider: string) => snapshot.integrations.some((row) => row.provider === provider && row.connected);
+  const slackAccount = snapshot.integrations.find((row) => row.provider === 'slack')?.slackAccount;
+  const slackCorrectionsAsYou = Boolean(slackAccount && !slackAccount.error && slackAccount.correctionsAsYou);
   const eligible = Boolean(snapshot.settings.claimChecks && claimSource(item));
   // While results load, offer nothing rather than a button that might disappear.
   const offer = eligible && !(item.claimCount && claims === undefined)
@@ -43,7 +45,8 @@ export function useClaims(item: Action, claims: ActionClaims | undefined, worksp
     note: status === 'failed' ? item.claimNote : undefined,
     connectHref: workspaceHref(settingsRoutes.integrations, workspaceId),
     canPost: postable.has(item.app) && connected(item.app),
-    postTarget: item.app === 'slack' ? 'Reply in the Slack thread' : item.app === 'github' ? 'Comment on GitHub' : 'Comment on Linear',
+    postTarget: item.app === 'slack' ? slackCorrectionsAsYou ? 'Reply as you in the Slack thread' : 'Reply in the Slack thread'
+      : item.app === 'github' ? 'Comment on GitHub' : 'Comment on Linear',
     posting: posting.isPending ? posting.variables : undefined,
     failedFor: posting.isError ? posting.variables : undefined,
     postError: posting.error && readableError(posting.error, 'Reno couldn’t post the correction.'),

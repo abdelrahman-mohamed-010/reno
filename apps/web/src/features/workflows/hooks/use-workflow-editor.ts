@@ -20,6 +20,7 @@ export function useReadiness(): ReadinessContext {
     return {
       connected, email: connected.has('email') || (config?.email ?? false),
       slackTeam: snapshot.integrations.find(({ provider }) => provider === 'slack')?.team,
+      slackAccount: snapshot.integrations.some(({ provider, slackAccount }) => provider === 'slack' && slackAccount && !slackAccount.error),
     };
   }, [snapshot.integrations, config?.email]);
 }

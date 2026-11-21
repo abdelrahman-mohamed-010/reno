@@ -1,6 +1,7 @@
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { Textarea } from '../primitives';
 
 // Agent-written text is untrusted: raw HTML is never rendered (react-markdown escapes it), only safe link
 // protocols are kept (react-markdown's default), and remote images are never loaded, so a comment can't track readers.
@@ -24,3 +25,15 @@ const plugins = [remarkGfm, remarkBreaks];
 export function RichText({ children }: { children: string }) {
   return <div className="markdown"><Markdown remarkPlugins={plugins} components={components}>{children}</Markdown></div>;
 }
+
+/** Editing a Slack message in Slack's own formatting, which isn't Markdown: *bold*, _italic_, ~strike~. */
+export function SlackTextEditor({ value, onChange, disabled = false }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  return <div className="commentEditor">
+    <p className="commentEditorBar commentEditorHint">
+      Slack formatting: <code>*bold*</code> <code>_italic_</code> <code>~strike~</code> <code>{'`code`'}</code> <code>&gt; quote</code>
+    </p>
+    <Textarea aria-label="Edit message" aria-multiline="true" value={value} disabled={disabled}
+      onChange={(event) => onChange(event.currentTarget.value)} className="commentEditorSource commentEditorPlain commentEditorField"/>
+  </div>;
+}
+

@@ -16,7 +16,10 @@ export const undoContext = internalQuery({
     const plan = undoPlan(item);
     const connection = plan?.ok ? await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', plan.provider)).unique() : null;
-    return { item, connection: connection && { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } };
+    return { item, connection: connection && {
+      encryptedToken: connection.encryptedToken, githubApp: connection.githubApp,
+      slackAccount: connection.slackAccount && { encryptedToken: connection.slackAccount.encryptedToken },
+    } };
   },
 });
 

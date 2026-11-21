@@ -133,7 +133,7 @@ export const beginChange = internalMutation({
   },
 });
 
-const undoKind = v.union(v.literal('github_comment'), v.literal('github_review_comment'), v.literal('github_pr'), v.literal('linear_comment'), v.literal('linear_issue'));
+const undoKind = v.union(v.literal('github_comment'), v.literal('github_review_comment'), v.literal('github_pr'), v.literal('linear_comment'), v.literal('linear_issue'), v.literal('slack_message'));
 export const finishChange = internalMutation({
   args: {
     ...step,

@@ -25,6 +25,7 @@ type Request = { method: string; path: string; body?: Record<string, unknown> };
 /** Fake GitHub, Slack and Resend that record what Reno sent. */
 function providers() {
   const slack: Record<string, unknown>[] = [];
+  const slackDeletes: { token: string; body: Record<string, unknown> }[] = [];
   const emails: Record<string, unknown>[] = [];
   const github: Request[] = [];
   const state = { slackLimited: 0, ts: 0, ci: 'success' as 'success' | 'failure' | 'in_progress', pull: { state: 'open', merged: false }, sentryEvents: 3 };
@@ -36,6 +37,10 @@ function providers() {
       : (raw.startsWith('{') ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw))) as Record<string, unknown>;
     if (url.hostname === 'slack.com') {
       if (url.pathname === '/api/conversations.open') return Response.json({ ok: true, channel: { id: 'D0FIXTURE1' } });
+      if (url.pathname === '/api/chat.delete') {
+        slackDeletes.push({ token: String(new Headers(init?.headers).get('Authorization')).replace('Bearer ', ''), body: body! });
+        return Response.json({ ok: true });
+      }
       if (url.pathname === '/api/chat.postMessage') {
         if (state.slackLimited > 0) { state.slackLimited -= 1; return new Response(null, { status: 429, headers: { 'Retry-After': '3' } }); }
         slack.push(body!);
@@ -84,7 +89,7 @@ function providers() {
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`);
   });
   vi.stubGlobal('fetch', fetch);
-  return { slack, emails, github, state, fetch };
+  return { slack, slackDeletes, emails, github, state, fetch };
 }
 
 const node = (id: string, type: NodeType, settings: object = {}, x = 0, y = 0) =>
@@ -508,6 +513,38 @@ describe('safety rules', () => {
     const detail = await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id });
     expect(detail?.run.changes).toMatchObject([{ kind: 'undo', restore: { kind: 'copy', text: '#42 is merged and live.' } }]);
     expect(await account.query(api.workflows.runs.pending, { workspaceId })).toEqual([]);
+  });
+
+  it('deletes a wrong Slack message with your own Slack account, after the cancel window', async () => {
+    const { workflow, connect, action, falseClaim, settle, runAll, fake, item, runs, t, account, workspaceId } = await setup();
+    const slackConnection = await connect('slack');
+    const flow = undoFlow({ comments: false, slackMessages: true });
+    // Only your own Slack account can delete what the agent sent as you, so the workflow can't be turned on without it.
+    const id = await workflow(flow, { enabled: false });
+    await expect(account.mutation(api.workflows.manage.setEnabled, { workspaceId, id, enabled: true })).rejects.toThrow('add your Slack account');
+    const addAccount = () => t.run(async (ctx) => ctx.db.patch('integrations', slackConnection, { slackAccount: {
+      encryptedToken: await encrypt('xoxp-fixture-user'), id: 'U0FIXTURE1', scopes: ['chat:write'], correctionsAsYou: true,
+    } }));
+    await addAccount();
+    await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id, enabled: true });
+    const sent = (messageId: string) => ({ app: 'slack', type: 'message', title: 'Sent a message in #eng', destination: '#eng',
+      tool: 'mcp__claude_ai_Slack__slack_send_message', refs: { repo, channel: 'C0ACMEENG1', messageId } });
+    await action('with', sent('1795000000.000200'));
+    await falseClaim('with');
+    await settle(60);
+    expect(fake.slackDeletes).toEqual([]);
+    await runAll();
+    expect(fake.slackDeletes).toEqual([{ token: 'xoxp-fixture-user', body: { channel: 'C0ACMEENG1', ts: '1795000000.000200' } }]);
+    expect((await item('with'))?.undone).toBeDefined();
+    expect(String(fake.slack.at(-1)?.text)).toContain('What Reno did: Message deleted');
+
+    // Removed later: the step fails before the cancel window and deletes nothing.
+    await t.run((ctx) => ctx.db.patch('integrations', slackConnection, { slackAccount: undefined }));
+    await action('without', sent('1795000000.000300'));
+    await falseClaim('without', { share: 'share-without' });
+    await runAll();
+    expect((await runs(id)).find(({ actionId }) => actionId === 'without')).toMatchObject({ status: 'failed' });
+    expect(fake.slackDeletes).toHaveLength(1);
   });
 
   it('cancels within the window, so nothing is deleted', async () => {
@@ -950,6 +987,81 @@ describe('templates, end to end', () => {
     await settle(60);
     expect(fake.emails).toMatchObject([{ subject: 'Acme · Digest for the last 7 days' }]);
     expect(String(fake.emails[0].text)).toContain('Agents took 1 action in shared tools');
+  });
+
+  it('triages a false pull request claim: asks before deleting on failing CI, corrects a closed one', async () => {
+    const { connect, fromTemplate, action, falseClaim, settle, runAll, fake, account, workspaceId } = await setup();
+    await connect('github');
+    await connect('slack');
+    // Only Slack and the correction's opt-in are filled in; deleting is approved each time instead.
+    await fromTemplate('triage-false-pr-claim', (step) => step.type === 'act.slack' ? { to: dm } : step.type === 'act.correction' ? { optIn: true } : undefined);
+
+    fake.state.ci = 'failure';
+    await action('failing');
+    await falseClaim('failing');
+    await settle(30);
+    const [asking] = await account.query(api.workflows.runs.pending, { workspaceId, actionId: 'failing' });
+    expect(asking.waiting).toMatchObject([{ kind: 'approval', label: 'CI is failing and the agent’s claim is false. Delete its comment?' }]);
+    await account.mutation(api.workflows.runs.answer, { workspaceId, runId: asking.id, nodeId: asking.waiting[0].nodeId, approve: true });
+    await runAll();
+    expect(fake.github.filter(({ method }) => method === 'DELETE').map(({ path }) => path)).toEqual([`/repos/${repo}/issues/comments/1001`]);
+    expect(String(fake.slack.at(-1)?.text)).toMatch(/^Update on a false claim: #42 is merged\n/);
+    expect(String(fake.slack.at(-1)?.text)).toContain('What Reno did: Comment deleted');
+
+    // Closed: no question, the correction is posted on the pull request after its cancel window.
+    fake.state.pull = { state: 'closed', merged: false };
+    await action('closed');
+    await falseClaim('closed', { share: 'share-closed' });
+    await runAll();
+    expect(fake.github.filter(({ method, path }) => method === 'POST' && path === `/repos/${repo}/issues/42/comments`)).toHaveLength(1);
+    expect(String(fake.slack.at(-1)?.text)).toContain('What Reno did: Posted the correction');
+  });
+
+  it('guards production database changes: alert at once, email for dropped data, remind if nobody looks', async () => {
+    const { connect, fromTemplate, action, dispatch, settle, runAll, fake, account, workspaceId, item } = await setup();
+    await connect('slack');
+    await fromTemplate('guard-database-changes', blanks);
+    const change = (id: string, type: 'destructive_change' | 'production_change', title: string) => action(id, {
+      app: 'database', type, title, destination: 'acme-prod', tool: 'mcp__supabase__execute_sql', content: 'drop table legacy_orders;',
+      refs: { database: 'supabase', target: 'acme-prod', environment: 'production', destructive: type === 'destructive_change' || undefined, change: title },
+    });
+    await change('dropped', 'destructive_change', 'Dropped table legacy_orders');
+    await dispatch({ type: 'action', actionId: 'dropped' });
+    await settle(30);
+    expect(texts(fake.slack, 'D0FIXTURE1')).toEqual([expect.stringMatching(/^Claude Code changed a production database: Dropped table legacy_orders\n/)]);
+    expect(fake.emails).toMatchObject([{ subject: 'Acme · Needs attention', text: expect.stringMatching(/^Data was deleted or dropped: Dropped table legacy_orders\n/) }]);
+    expect((await item('dropped'))?.workflowFlag).toMatchObject({ name: 'Guard production database changes' });
+    await runAll();
+    expect(fake.slack.at(-1)).toMatchObject({ thread_ts: '1790000000.000001' });
+    expect(String(fake.slack.at(-1)?.text)).toMatch(/^Still not reviewed after 30 minutes\./);
+
+    // A production change that you review in time: an alert, no email, no reminder.
+    await change('migrated', 'production_change', 'Updated rows in orders');
+    await dispatch({ type: 'action', actionId: 'migrated' });
+    await settle(30);
+    await account.mutation(api.inbox.items.review, { workspaceId, ids: ['migrated'], reviewed: true });
+    await runAll();
+    expect(texts(fake.slack, 'D0FIXTURE1').filter((text) => text.includes('Updated rows in orders'))).toHaveLength(1);
+    expect(fake.emails).toHaveLength(1);
+  });
+
+  it('watches a returning error for an hour, and alerts only when it stays busy, once per issue', async () => {
+    const { connect, fromTemplate, action, dispatch, runAll, fake } = await setup();
+    await connect('slack');
+    await connect('sentry', { sentry: { organization: 'acme', region: 'us' } });
+    await fromTemplate('watch-returning-error', blanks);
+    const returned = async (id: string, events: number) => {
+      fake.state.sentryEvents = events;
+      await action(id, { app: 'sentry', type: 'issue_resolve', title: 'Resolved a Sentry issue', destination: 'WEB-2', refs: { issue: 'WEB-2' },
+        sentryOutcome: { checkedAt: Date.now(), events: 1, capped: false, url: 'https://acme.sentry.io/issues/2/', issueStatus: 'unresolved' } });
+      await dispatch({ type: 'sentry', actionId: id });
+      await runAll();
+    };
+    await returned('stray', 3);
+    expect(fake.slack).toHaveLength(0);
+    await returned('busy', 12);
+    expect(fake.slack).toHaveLength(1);
+    expect(String(fake.slack[0].text)).toMatch(/^Busy again after the agent resolved it: Resolved a Sentry issue\n/);
   });
 });
 

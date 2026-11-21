@@ -9,6 +9,7 @@ const groupHints: Record<TemplateGroup, string> = {
   'Follow-ups': 'Come back to something later.',
   'Auto-fix': 'Undo or correct after a cancel window, when you opt in or approve each time.',
   Digests: 'Summaries on a schedule or when a session ends.',
+  Advanced: 'Complete playbooks that combine checks, approvals and follow-ups. Read each step before you turn one on.',
 };
 
 /** Every template, by group. Each one starts off; you fill in the blanks, then turn it on. */

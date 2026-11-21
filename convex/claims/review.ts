@@ -69,7 +69,10 @@ export const correctionContext = internalQuery({
     const provider = correctionProvider(item);
     const connection = provider ? await ctx.db.query('integrations')
       .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique() : null;
-    return { claim, item, connection: connection && { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } };
+    return { claim, item, connection: connection && {
+      encryptedToken: connection.encryptedToken, githubApp: connection.githubApp,
+      slackAccount: connection.slackAccount && { encryptedToken: connection.slackAccount.encryptedToken, correctionsAsYou: connection.slackAccount.correctionsAsYou },
+    } };
   },
 });
 

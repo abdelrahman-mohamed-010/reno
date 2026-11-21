@@ -6,6 +6,7 @@ import type { ClaimState } from './claims';
 import { commentOperation, linearReviewComment, linearReviewSubmission, linearReviewTitle } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
+import type { SlackAccount } from './slack';
 export type { Capture, Refs } from './capture-schema';
 export { shellWrite, shellWrites, type ShellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
@@ -18,6 +19,7 @@ import { providers, type IntegrationProvider, type Provider } from './providers'
 export { integrationNames, integrationProviders, providers, providerNames, type IntegrationProvider, type Provider } from './providers';
 export * from './workflows/index';
 export * from './database';
+export * from './slack';
 import { databaseNames, databaseType, mcpDatabase } from './database';
 
 export type ActionData = {
@@ -53,6 +55,8 @@ export type Integration = {
   team?: string;
   /** Email: the address workflow emails come from. */
   sender?: string;
+  /** Slack: the person's own account, when they added a user token so Reno can act as them. */
+  slackAccount?: SlackAccount;
 };
 export type SlackMember = { id: string; name: string; handle?: string };
 export type SlackDirectoryPage = { members: SlackMember[]; nextCursor: string; me?: SlackMember; team?: string };

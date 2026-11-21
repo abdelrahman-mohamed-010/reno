@@ -258,6 +258,8 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const patch = githubCommentPatch(remote?.source);
   const issue = object(response.issue);
   const message = object(response.message);
+  // Claude's Slack connector replies with the sent message's link and a message_context holding its channel and timestamp.
+  const sent = object(response.message_context);
   const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
     (shellTarget?.direct?.parent === 'pull' ? shellTarget.direct.number : undefined) ??
     remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit|review|ready)\s+#?(\d+)/i)?.[1] ??
@@ -275,8 +277,8 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(patch?.repo ?? shellTarget?.repo ?? pushed?.repo, 160),
     issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
       remote?.source.match(/^gh\s+issue\s+(?:comment|close)\s+#?(\d+)/i)?.[1], 80),
-    channel: text(response.channel ?? response.channel_id ?? input.channel ?? input.channel_id ?? input.channelId, 100),
-    messageId: text(response.ts ?? message.ts ?? response.message_ts, 40),
+    channel: text(response.channel ?? response.channel_id ?? sent.channel_id ?? input.channel ?? input.channel_id ?? input.channelId, 100),
+    messageId: text(response.ts ?? message.ts ?? response.message_ts ?? sent.message_ts, 40),
     threadId: text(message.thread_ts ?? input.thread_ts ?? input.threadTs, 40),
     project: text(input.project ?? input.projectId ?? response.project, 100),
     // Linear's save_issue creates an issue when it is called without one.
@@ -287,7 +289,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     reviewers: reviewers.length ? reviewers : undefined,
     ...(change && { database: change.database, target: text(change.target, 200), environment: change.environment,
       destructive: change.severity === 'destructive' || undefined, change: text(change.title, 200) }),
-    url: safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url) ??
+    url: safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url ?? response.message_link) ??
       // With several writes, a printed link may belong to another one.
       (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0])),
   });

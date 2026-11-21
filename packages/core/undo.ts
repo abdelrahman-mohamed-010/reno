@@ -1,10 +1,11 @@
 // Undo: reverse something the agent did, with the workspace's own connection. One click, always confirmed.
 import type { Action } from './index';
 import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewComment } from './comments';
+import { slackMessageTarget } from './slack';
 
-export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'linear_comment' | 'linear_issue';
+export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'linear_comment' | 'linear_issue' | 'slack_message';
 export type UndoPlan =
-  | { ok: true; kind: UndoKind; provider: 'github' | 'linear'; label: string; confirm: string; done: string }
+  | { ok: true; kind: UndoKind; provider: 'github' | 'linear' | 'slack'; label: string; confirm: string; done: string }
   | { ok: false; reason: string };
 
 const issueKey = /^[A-Z][A-Z0-9]*-\d+$/i;
@@ -50,8 +51,14 @@ export function undoPlan(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' |
       confirm: `Move ${item.refs.issue.toUpperCase()} to Linear’s trash? You can restore it from the trash in Linear.`,
     };
   }
+  // The agent sent it as you, so deleting it needs your own Slack account (a user token), not Reno's bot.
   if (item.app === 'slack' && item.type === 'message') {
-    return { ok: false, reason: 'Slack only lets the account that sent a message delete it, and the agent sent it as you. Delete it in Slack.' };
+    if (!slackMessageTarget(item.refs)) return { ok: false, reason: 'Reno didn’t capture which Slack message this is, so it can’t be sure what to delete. Delete it in Slack.' };
+    const where = item.destination && !/^[CDG][A-Z0-9]+$/.test(item.destination) ? ` in ${item.destination}` : '';
+    return {
+      ok: true, provider: 'slack', kind: 'slack_message', label: 'Delete message', done: 'Message deleted',
+      confirm: `Delete the agent’s message${where}? Slack doesn’t keep deleted messages, and people may already have read it.`,
+    };
   }
   if (item.app === 'github' && /^(?:push|force_push|pr_merge|branch_delete)$/.test(item.type)) {
     return { ok: false, reason: 'Pushes, merges and branch deletes can’t be safely undone with one click. Revert them in Git or on GitHub.' };

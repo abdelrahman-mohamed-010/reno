@@ -20,6 +20,7 @@ const unlocks: Partial<Record<Provider, string[]>> = {
   slack: [
     'See channel and people names instead of IDs like C0ACMEENG01',
     'Get an alert in Slack the moment a claim the agent made isn’t true',
+    'Delete or fix the agent’s messages from here, once you also add your own Slack account',
   ],
 };
 

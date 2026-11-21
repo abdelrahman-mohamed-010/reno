@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Suspense, useState } from 'react';
 import {
   ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, DateRangeCalendar, Empty, Field, Form,
-  FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MarkdownEditor, MessageBody, MessageSkeleton, MessageSurface, Modal, Select,
+  FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MarkdownEditor, MessageBody, MessageSkeleton, MessageSurface, Modal, Select, SlackTextEditor,
   SettingRow, SettingsGroup, Skeleton, Switch,
 } from './index';
 
@@ -130,3 +130,18 @@ function CommentEditing() {
   </div>;
 }
 export const CommentEditor: Story = { render: () => <CommentEditing/> };
+
+function SlackEditing() {
+  const [draft, setDraft] = useState('@Sam Rivera *#42 is merged* and CI is green. Release notes: <https://acme.dev/notes|here>.');
+  return <div className="grid max-w-xl gap-4">
+    <MessageSurface service="slack" destination="#eng" badge="Editing">
+      <Form className="gap-0" onSubmit={(event) => event.preventDefault()}>
+        <SlackTextEditor value={draft} onChange={setDraft}/>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
+          <Button size="sm">Cancel</Button><Button size="sm" type="submit" variant="primary">Save changes</Button>
+        </div>
+      </Form>
+    </MessageSurface>
+  </div>;
+}
+export const SlackMessageEditor: Story = { render: () => <SlackEditing/> };

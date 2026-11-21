@@ -43,6 +43,7 @@ import type * as integrations_providers_registry from "../integrations/providers
 import type * as integrations_providers_resend from "../integrations/providers/resend.js";
 import type * as integrations_providers_sentry from "../integrations/providers/sentry.js";
 import type * as integrations_providers_slack from "../integrations/providers/slack.js";
+import type * as integrations_providers_slackAccount from "../integrations/providers/slackAccount.js";
 import type * as integrations_providers_vercel from "../integrations/providers/vercel.js";
 import type * as integrations_sentry from "../integrations/sentry.js";
 import type * as integrations_slackDirectory from "../integrations/slackDirectory.js";
@@ -134,6 +135,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/providers/resend": typeof integrations_providers_resend;
   "integrations/providers/sentry": typeof integrations_providers_sentry;
   "integrations/providers/slack": typeof integrations_providers_slack;
+  "integrations/providers/slackAccount": typeof integrations_providers_slackAccount;
   "integrations/providers/vercel": typeof integrations_providers_vercel;
   "integrations/sentry": typeof integrations_sentry;
   "integrations/slackDirectory": typeof integrations_slackDirectory;

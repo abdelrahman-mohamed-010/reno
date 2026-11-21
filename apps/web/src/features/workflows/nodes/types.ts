@@ -7,6 +7,8 @@ import type { Id } from '@/lib/convex';
 export type FormContext = {
   workspaceId?: Id<'workspaces'>;
   connected: ReadonlySet<IntegrationProvider>;
+  /** Your own Slack account is added, so Reno can delete what the agent sent to Slack as you. */
+  slackAccount?: boolean;
   /** The workflow's trigger, which decides what the event carries. */
   triggerType?: NodeType;
   timeZone: string;

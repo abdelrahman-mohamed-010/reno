@@ -1,8 +1,9 @@
 // Integrations: connecting and disconnecting a provider, and the daily check that each connection still works.
 import { ConvexError, v } from 'convex/values';
-import { mutation, internalMutation, internalQuery, action, internalAction } from '../_generated/server';
+import { mutation, internalMutation, internalQuery, action, internalAction, type ActionCtx, type QueryCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { integrationNames } from '../../packages/core/index';
+import type { Id } from '../_generated/dataModel';
+import { extraSlackScopes, integrationNames } from '../../packages/core/index';
 import { sentryOrganization } from '../../packages/core/sentry';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { decrypt, encrypt } from '../model/crypto';
@@ -12,7 +13,8 @@ import { readInstallation } from './providers/githubApp';
 import { githubTokenWarning } from './providers/github';
 import { verifyConnection } from './providers/registry';
 import { EmailRateLimit, EmailRefused, senderPattern } from './providers/resend';
-import { integrationProvider as provider, sentryConnection, workspaceId } from '../validators';
+import { canWrite, checkSlackAccount, SlackAccountError, slackAccountProblem } from './providers/slackAccount';
+import { integrationProvider as provider, sentryConnection, slackAccountConnection, workspaceId } from '../validators';
 
 export const disconnect = mutation({
   args: { provider, workspaceId },
@@ -59,9 +61,96 @@ export const save = internalMutation({
       q.eq('userId', row.userId).eq('workspaceId', row.workspaceId).eq('provider', row.provider)).unique();
     // A workflow's Slack destination remembers its Slack workspace; reconnecting to another one is caught there.
     if (row.provider === 'slack') await ensureMigrated(ctx, row);
-    const next = { ...row, lastSyncAt: Date.now() };
+    // Your Slack account stays when the bot is reconnected to the same Slack workspace.
+    const account = row.provider === 'slack' && previous?.slackAccount && row.team && row.team === previous.team ? previous.slackAccount : undefined;
+    const next = { ...row, lastSyncAt: Date.now(), ...(account && { slackAccount: account }) };
     if (previous) await ctx.db.replace('integrations', previous._id, next);
     else await ctx.db.insert('integrations', next);
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Your Slack account: a user token, so Reno can delete or edit what the agent sent as you. See docs/slack-as-you.md.
+
+async function slackConnection(ctx: QueryCtx, userId: string, workspaceId?: Id<'workspaces'>) {
+  await assertWorkspace(ctx, userId, workspaceId);
+  return ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+    q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique();
+}
+
+export const slackTeam = internalQuery({
+  args: { userId: v.string(), workspaceId },
+  handler: async (ctx, { userId, workspaceId }) => {
+    const connection = await slackConnection(ctx, userId, workspaceId);
+    return connection ? { team: connection.team ?? null, correctionsAsYou: connection.slackAccount?.correctionsAsYou ?? true } : null;
+  },
+});
+
+export const saveSlackAccount = internalMutation({
+  args: { userId: v.string(), workspaceId, account: slackAccountConnection, team: v.optional(v.string()) },
+  handler: async (ctx, { userId, workspaceId, account, team }) => {
+    const connection = await slackConnection(ctx, userId, workspaceId);
+    // The bot was disconnected or moved to another Slack workspace while the token was being checked.
+    if (!connection || connection.team !== team) throw new ConvexError('The Slack connection changed. Try again.');
+    await ctx.db.patch('integrations', connection._id, { slackAccount: account });
+  },
+});
+
+export const connectSlackAccount = action({
+  args: { workspaceId, token: v.string() },
+  handler: async (ctx, { workspaceId, token: raw }): Promise<void> => {
+    const userId = await requireUser(ctx);
+    const connection = await ctx.runQuery(internal.integrations.connections.slackTeam, { userId, workspaceId });
+    if (!connection) throw new ConvexError('Connect Slack first, then add your Slack account.');
+    const token = raw.trim();
+    if (token.startsWith('xoxb-')) throw new ConvexError('That’s the bot token. Paste the User OAuth Token, which starts with xoxp-.');
+    // Rotating tokens last 12 hours and can't be turned back into long-lived ones.
+    if (token.startsWith('xoxe.')) throw new ConvexError('This token expires every 12 hours because token rotation is on for this Slack app. Reno needs a token that doesn’t expire, from an app without token rotation.');
+    if (!/^xoxp-[\w-]{10,500}$/.test(token)) throw new ConvexError('Paste the User OAuth Token from your Slack app’s OAuth & Permissions page. It starts with xoxp-.');
+    let account: Awaited<ReturnType<typeof checkSlackAccount>>;
+    try { account = await checkSlackAccount(token); }
+    catch { throw new ConvexError('Slack didn’t accept this token. Copy the User OAuth Token again.'); }
+    if (connection.team && account.team !== connection.team) throw new ConvexError('This token is for a different Slack workspace than the Reno app you connected.');
+    if (!canWrite(account.scopes)) throw new ConvexError('Add chat:write under User Token Scopes, reinstall the app, and paste the new User OAuth Token.');
+    await ctx.runMutation(internal.integrations.connections.saveSlackAccount, {
+      userId, workspaceId, team: connection.team ?? undefined,
+      account: {
+        encryptedToken: await encrypt(token), id: account.id, name: account.name, scopes: account.scopes ?? [],
+        warning: slackScopeWarning(account.scopes), correctionsAsYou: connection.correctionsAsYou,
+      },
+    });
+  },
+});
+
+/** Names what else the token can do, since user chat:write can't be narrowed and anything more is more than Reno uses. */
+function slackScopeWarning(scopes?: readonly string[]) {
+  const extra = extraSlackScopes(scopes ?? []);
+  return extra.length ? `This token can also use ${extra.slice(0, 6).join(', ')}${extra.length > 6 ? ' and more' : ''}. Reno only uses chat:write, and the history scopes to edit.` : undefined;
+}
+
+export const removeSlackAccount = mutation({
+  args: { workspaceId },
+  handler: async (ctx, { workspaceId }) => {
+    const connection = await slackConnection(ctx, await requireUser(ctx), workspaceId);
+    if (connection?.slackAccount) await ctx.db.patch('integrations', connection._id, { slackAccount: undefined });
+  },
+});
+
+export const setSlackCorrections = mutation({
+  args: { workspaceId, asYou: v.boolean() },
+  handler: async (ctx, { workspaceId, asYou }) => {
+    const connection = await slackConnection(ctx, await requireUser(ctx), workspaceId);
+    if (!connection?.slackAccount) throw new ConvexError('Add your Slack account first.');
+    await ctx.db.patch('integrations', connection._id, { slackAccount: { ...connection.slackAccount, correctionsAsYou: asYou } });
+  },
+});
+
+export const setSlackAccountStatus = internalMutation({
+  args: { id: v.id('integrations'), encryptedToken: v.string(), error: v.optional(v.string()), scopes: v.optional(v.array(v.string())) },
+  handler: async (ctx, { id, encryptedToken, error, scopes }) => {
+    const account = (await ctx.db.get('integrations', id))?.slackAccount;
+    if (account?.encryptedToken !== encryptedToken) return;
+    await ctx.db.patch('integrations', id, { slackAccount: { ...account, error, ...(scopes && { scopes, warning: slackScopeWarning(scopes) }) } });
   },
 });
 
@@ -120,6 +209,21 @@ async function sendTestEmail(to: string | null, sender: { key: string; from: str
   }
 }
 
+/** Your Slack account's token still works, in the same Slack workspace, and can still write. Scopes are refreshed. */
+async function checkSlackAccountStatus(ctx: ActionCtx, id: Id<'integrations'>, encryptedToken: string, team?: string) {
+  let error: string | undefined;
+  let scopes: string[] | undefined;
+  try {
+    const account = await checkSlackAccount(await decrypt(encryptedToken));
+    scopes = account.scopes;
+    if (team && account.team !== team) error = 'Your Slack user token is for a different Slack workspace than the Reno app. Paste a token from this workspace.';
+    else if (!canWrite(account.scopes)) error = 'Your Slack user token lost chat:write. Add it under User Token Scopes, reinstall the app, and paste the new token.';
+  } catch (problem) {
+    error = problem instanceof SlackAccountError ? slackAccountProblem(problem, 'post') : 'Reno couldn’t reach Slack to check your Slack account.';
+  }
+  await ctx.runMutation(internal.integrations.connections.setSlackAccountStatus, { id, encryptedToken, error, scopes });
+}
+
 export const checkStale = internalAction({
   args: {},
   handler: async (ctx): Promise<void> => {
@@ -144,6 +248,7 @@ export const checkStale = internalAction({
           } catch { error = `Reno couldn’t verify the ${integrationNames[connection.provider]} connection. Check the token and permissions.`; }
         }
         await ctx.runMutation(internal.integrations.connections.setStatus, { id: connection._id, encryptedToken: connection.encryptedToken, error, warning });
+        if (connection.slackAccount) await checkSlackAccountStatus(ctx, connection._id, connection.slackAccount.encryptedToken, connection.team);
       }));
     }
   },

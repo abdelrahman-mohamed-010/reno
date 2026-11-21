@@ -18,7 +18,7 @@ export function useInspector(id: string | null) {
     if (!node) return null;
     const entry = entryOf(node.type) as NodeEntry;
     const context: FormContext = {
-      workspaceId, connected: readiness.connected, triggerType: trigger, timeZone,
+      workspaceId, connected: readiness.connected, slackAccount: readiness.slackAccount, triggerType: trigger, timeZone,
       issues: Object.fromEntries(issues.filter((issue) => issue.field).map((issue) => [issue.field!, issue.message])),
     };
     const notes: StepNote[] = entry.notes?.(node.settings as never, context) ?? [];
