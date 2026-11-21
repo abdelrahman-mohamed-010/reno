@@ -172,9 +172,9 @@ describe('readiness', () => {
     // Before filling in, the only problems are what the person must choose: destinations, values, opting in.
     expect(checkWorkflow(definition, everything).every(({ field }) => field === 'to' || field === 'optIn' || field === 'condition'), template.id).toBe(true);
     expect(checkWorkflow(fill(definition), everything), template.id).toEqual([]);
-    // Steps that change things on their own are only in Auto-fix templates, which start from confirmed false claims.
+    // Steps that change things on their own are only in Auto-fix and Advanced templates, which start from confirmed false claims.
     if (definition.nodes.some(({ type }) => isSensitive(type))) {
-      expect(template.group).toBe('Auto-fix');
+      expect(['Auto-fix', 'Advanced']).toContain(template.group);
       expect(definition.nodes.find(({ type }) => type === 'trigger.claim_false')?.settings).toEqual({ alsoWhenItBreaks: false });
     }
   });

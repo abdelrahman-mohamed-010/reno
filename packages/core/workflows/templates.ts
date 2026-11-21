@@ -4,7 +4,7 @@
 import { defaultNodeSettings, type NodeSettings, type NodeType } from './nodes';
 import type { WorkflowDefinition, WorkflowNode } from './schema';
 
-export const templateGroups = ['Alerts', 'Checks', 'Follow-ups', 'Auto-fix', 'Digests'] as const;
+export const templateGroups = ['Alerts', 'Checks', 'Follow-ups', 'Auto-fix', 'Digests', 'Advanced'] as const;
 export type TemplateGroup = typeof templateGroups[number];
 export type WorkflowTemplate = {
   id: string; name: string; description: string; group: TemplateGroup;
@@ -262,6 +262,62 @@ export const workflowTemplates: WorkflowTemplate[] = [
     build: () => flow([
       { type: 'trigger.session_ended' },
       { type: 'act.slack', settings: { inThread: false } },
+    ]),
+  },
+
+  // Advanced: complete playbooks that combine checks, approvals and follow-ups.
+  {
+    id: 'triage-false-pr-claim', group: 'Advanced', name: 'Triage a false claim about a pull request',
+    description: 'When a claim is confirmed false, check its pull request. Open with failing CI: ask before deleting the agent’s comment, and email you if nobody answers in 4 hours. Closed, or open with CI passing: post the correction. Merged since: check the claim again. Then tell you what happened; anything Reno can’t tell goes to Needs attention. Off until you opt in.',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.claim_false', at: [0, 0], settings: { alsoWhenItBreaks: false } },
+      { key: 'pr', type: 'ev.pull_request', at: [1, 0], after: ['trigger'] },
+      { key: 'ci', type: 'ev.ci', at: [2, -2], after: [['pr', 'open']] },
+      { key: 'recheck', type: 'act.recheck', at: [2, 1], after: [['pr', 'merged']] },
+      { key: 'ask', type: 'logic.approval', at: [3, -3], after: [['ci', 'failed']],
+        settings: { question: 'CI is failing and the agent’s claim is false. Delete its comment?', hours: 4 } },
+      { key: 'correct', type: 'act.correction', at: [3, -1], after: [['ci', 'passed'], ['pr', 'closed']], settings: { cancelMinutes: 5 } },
+      { key: 'attention', type: 'act.mark', at: [3, 2], after: [['pr', 'unknown'], ['ci', 'unknown'], ['recheck', 'same'], ['recheck', 'unknown']],
+        settings: { as: 'attention' } },
+      { key: 'delete', type: 'act.undo', at: [4, -4], after: [['ask', 'approved']],
+        settings: { comments: true, pullRequests: false, issues: false, cancelMinutes: 2 } },
+      { key: 'keep', type: 'logic.stop', at: [4, -3], after: [['ask', 'declined']], settings: { scope: 'branch', reason: 'You kept the comment.' } },
+      { key: 'unanswered', type: 'act.email', at: [4, -2], after: [['ask', 'expired']],
+        settings: { quietHours: 'send', note: 'Nobody answered in 4 hours, so the agent’s comment stays: {claim}' } },
+      { key: 'tell', type: 'act.slack', at: [5, -1], after: ['delete', 'correct', ['recheck', 'changed']],
+        settings: { inThread: true, note: 'Update on a false claim: {claim}' } },
+    ]),
+  },
+  {
+    id: 'guard-database-changes', group: 'Advanced', name: 'Guard production database changes',
+    description: 'When an agent deletes data or changes a production database: put it in Needs attention and alert a channel at once, even during quiet hours. Deleted or dropped data also emails you. Still not reviewed after 30 minutes: a reminder in the alert’s thread.',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.action', at: [0, 0], settings: { apps: ['database'], categories: ['database_destructive', 'database_production'] } },
+      { key: 'mark', type: 'act.mark', at: [1, 0], after: ['trigger'], settings: { as: 'attention' } },
+      { key: 'alert', type: 'act.slack', at: [2, 0], after: ['mark'],
+        settings: { inThread: false, quietHours: 'send', note: '{agent} changed a production database: {title}' } },
+      { key: 'destructive', type: 'logic.if', at: [3, -1], after: ['alert'],
+        settings: { condition: { match: 'all', rules: [{ field: 'category', op: 'is', values: ['database_destructive'] }] } } },
+      { key: 'email', type: 'act.email', at: [4, -1], after: [['destructive', 'true']], settings: { quietHours: 'send', note: 'Data was deleted or dropped: {title}' } },
+      { key: 'wait', type: 'logic.wait', at: [3, 1], after: ['alert'], settings: { amount: 30, unit: 'minutes' } },
+      { key: 'unreviewed', type: 'logic.filter', at: [4, 1], after: ['wait'],
+        settings: { condition: { match: 'all', rules: [{ field: 'reviewed', op: 'is_not' }] } } },
+      { key: 'remind', type: 'act.slack', at: [5, 1], after: ['unreviewed'],
+        settings: { inThread: true, quietHours: 'send', format: 'short', note: 'Still not reviewed after 30 minutes.' } },
+    ]),
+  },
+  {
+    id: 'watch-returning-error', group: 'Advanced', name: 'Watch a returning error before alerting',
+    description: 'When a Sentry issue the agent resolved comes back: 10 or more events in the last hour alerts at once. Fewer: watch it for another hour and alert only if it keeps happening, so one stray event doesn’t wake anyone. At most one alert per issue every 6 hours.',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.sentry_returned', at: [0, 0] },
+      { key: 'busy', type: 'ev.sentry', at: [1, 0], after: ['trigger'], settings: { threshold: 10, window: 'last_hour' } },
+      { key: 'wait', type: 'logic.wait', at: [2, 1], after: [['busy', 'within']], settings: { amount: 1, unit: 'hours' } },
+      { key: 'again', type: 'ev.sentry', at: [3, 1], after: ['wait'], settings: { threshold: 10, window: 'last_hour' } },
+      { key: 'quiet', type: 'logic.stop', at: [4, 1], after: [['again', 'within']], settings: { scope: 'branch', reason: 'Quiet for an hour, so no alert.' } },
+      { key: 'once', type: 'logic.once', at: [4, -1], after: [['busy', 'above'], ['again', 'above']], settings: { per: 'item', amount: 6, unit: 'hours' } },
+      { key: 'alert', type: 'act.slack', at: [5, -1], after: [['once', 'first']],
+        settings: { inThread: false, quietHours: 'send', note: 'Busy again after the agent resolved it: {title}' } },
     ]),
   },
 ];
