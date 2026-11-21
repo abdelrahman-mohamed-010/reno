@@ -34,6 +34,11 @@ const config = () => errors.parse(JSON.parse(readFileSync(configFile, 'utf8')));
 const windows = process.platform === 'win32';
 const quote = (path: string) => `'${path.replaceAll("'", windows ? "''" : "'\\''")}'`;
 const command = `${windows ? '& ' : ''}${quote(process.execPath)} ${quote(installedCollector)} capture --collector-home ${quote(directory)}`;
+/** How to move a linked machine to another Reno: unlink, then run the new setup command again. */
+const switchSteps = (linked: string) => `This machine is already linked to ${linked}. To link it here instead:
+  1. Unlink it: node ${windows ? `"${installedCollector}"` : quote(installedCollector)} logout
+  2. Run this setup command again.
+Unlinking drops actions not sent yet, so do it while no agent is running.`;
 
 function readObject(value: unknown): Record<string, unknown> {
   return z.record(z.string(), z.unknown()).parse(value);
@@ -195,9 +200,9 @@ async function init(args: string[]) {
   }
   const current = existsSync(configFile) ? config() : undefined;
   if (current) {
-    if (current.url !== url.origin) throw new Error('This collector is already linked to another Reno site. Run logout before switching.');
+    if (current.url !== url.origin) throw new Error(switchSteps(`another Reno (${current.url})`));
     const reply = await post(url.origin, '/pair', tokenStore.get(), { code: values.code, label: redact(hostname()).slice(0, 80) });
-    if (reply.status === 409) throw new Error('This Claude setup is linked to another Reno account. Run logout before switching.');
+    if (reply.status === 409) throw new Error(switchSteps('another Reno account'));
     if (!reply.ok) throw new Error('Reno couldn’t confirm the link. Generate a fresh setup command.');
     installForProfiles(current);
     return;
