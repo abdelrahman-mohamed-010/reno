@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { useNavigate } from 'react-router';
 import { findTemplate, templateGroups, workflowTemplates, type WorkflowTemplate } from '@reno/core';
@@ -36,6 +36,88 @@ export function useStartWorkflow() {
   };
 }
 
+type WorkflowSummary = { id: Id<'workflows'>; name: string; enabled: boolean; problems: number };
+
+/** "Workflow" or "3 workflows", to start a sentence. */
+const counted = (count: number) => count === 1 ? 'Workflow' : `${count} workflows`;
+const failure = (results: PromiseSettledResult<unknown>[]) => results.find((result) => result.status === 'rejected')?.reason as unknown;
+const sentences = (...parts: (string | false)[]) => parts.filter(Boolean).join('. ');
+
+/** Renaming, deleting and turning on or off from the list: one workflow from its menu, or several picked at once. */
+function useListActions(workflows: WorkflowSummary[], guard: ReturnType<typeof useStartWorkflow>['guard']) {
+  const { workspaceId, toast } = useWorkspace();
+  const setEnabled = useMutation(api.workflows.manage.setEnabled);
+  const renameMutation = useMutation(api.workflows.manage.rename);
+  const remove = useMutation(api.workflows.manage.remove);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [renaming, setRenaming] = useState<WorkflowSummary | null>(null);
+  const [deleting, setDeleting] = useState<WorkflowSummary[] | null>(null);
+  const chosen = workflows.filter(({ id }) => picked.has(id));
+  const stopPicking = () => { setPicking(false); setPicked(new Set()); };
+
+  // Esc leaves picking, unless a dialog is open: there it closes the dialog.
+  useEffect(() => {
+    if (!picking || deleting) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { setPicking(false); setPicked(new Set()); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [picking, deleting]);
+
+  async function turn(targets: WorkflowSummary[], enabled: boolean) {
+    const ready = enabled ? targets.filter(({ problems }) => !problems) : targets;
+    const blocked = targets.filter((workflow) => !ready.includes(workflow));
+    const results = await Promise.allSettled(ready.map(({ id }) => setEnabled({ workspaceId, id, enabled })));
+    const done = results.filter(({ status }) => status === 'fulfilled').length;
+    const error = failure(results);
+    toast(sentences(
+      done > 0 && `${counted(done)} turned ${enabled ? 'on' : 'off'}`,
+      blocked.length > 0 && `Fix the problems in ${blocked.length === 1 ? `“${blocked[0].name}”` : `${blocked.length} workflows`} first`,
+      Boolean(error) && readableError(error),
+    ));
+  }
+
+  return {
+    picking, picked: chosen.length, renaming, deleting,
+    isPicked: (id: string) => picked.has(id),
+    startPicking: (id: string) => { setPicking(true); setPicked(new Set([id])); },
+    stopPicking,
+    pick: (id: string, on: boolean) => setPicked((current) => {
+      const next = new Set(current);
+      if (on) next.add(id); else next.delete(id);
+      return next;
+    }),
+    pickAll: (all: boolean) => setPicked(new Set(all ? workflows.map(({ id }) => id) : [])),
+    canTurnOn: chosen.some(({ enabled }) => !enabled),
+    canTurnOff: chosen.some(({ enabled }) => enabled),
+    turnPicked: (enabled: boolean) => guard('picked', () => turn(chosen.filter((workflow) => workflow.enabled !== enabled), enabled)),
+    askRename: (workflow: WorkflowSummary) => setRenaming(workflow),
+    cancelRename: () => setRenaming(null),
+    rename: (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      if (!renaming) return;
+      const name = String(new FormData(event.currentTarget).get('name') ?? '');
+      void guard('rename', async () => {
+        await renameMutation({ workspaceId, id: renaming.id, name });
+        setRenaming(null);
+        toast('Workflow renamed');
+      });
+    },
+    askDelete: (targets: WorkflowSummary[]) => setDeleting(targets),
+    askDeletePicked: () => setDeleting(chosen),
+    cancelDelete: () => setDeleting(null),
+    confirmDelete: () => guard('delete', async () => {
+      const targets = deleting ?? [];
+      const results = await Promise.allSettled(targets.map(({ id }) => remove({ workspaceId, id })));
+      const done = results.filter(({ status }) => status === 'fulfilled').length;
+      const error = failure(results);
+      setDeleting(null);
+      if (done) stopPicking();
+      toast(sentences(done > 0 && `${counted(done)} deleted`, Boolean(error) && readableError(error)));
+    }),
+  };
+}
+
 /** The Workflows page: the workspace's workflows, what runs wait on you for, and links to runs and templates. */
 export function useWorkflowsPage() {
   const { workspaceId, snapshot, toast } = useWorkspace();
@@ -44,12 +126,13 @@ export function useWorkflowsPage() {
   const workflows = useQuery(api.workflows.manage.list, { workspaceId });
   const pending = useQuery(api.workflows.runs.pending, { workspaceId });
   const start = useStartWorkflow();
+  const list = useListActions(workflows ?? [], start.guard);
 
   // Notification settings from before workflows become workflows the first time anyone looks.
   useEffect(() => { void prepare({ workspaceId }).catch(() => undefined); }, [prepare, workspaceId]);
 
   return {
-    workflows, pending, busy: start.busy, paused: Boolean(snapshot.settings.workflowsPaused),
+    workflows, pending, busy: start.busy, paused: Boolean(snapshot.settings.workflowsPaused), list,
     featured: featuredIds.flatMap((id) => { const template = findTemplate(id); return template ? [withSteps(template)] : []; }),
     href: (id: string) => workspaceHref(workflowRoutes.editor(id), workspaceId),
     templatesHref: workspaceHref(workflowRoutes.templates, workspaceId),
