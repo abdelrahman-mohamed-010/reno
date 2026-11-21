@@ -18,6 +18,15 @@ export const workflowAgent = z.enum(['claude', 'cursor']);
 export type WorkflowAgent = z.infer<typeof workflowAgent>;
 export const workflowClaimState = z.enum(['checking', 'true', 'partly', 'false', 'broke_later', 'cant_tell'] satisfies ClaimState[]);
 export const repositoryName = z.string().trim().min(3).max(160).regex(/^[\w.-]+\/[\w.-]+$/, 'Use owner/name, like acme/web.');
+export const organizationName = z.string().trim().min(1).max(100).regex(/^[\w.-]+$/, 'Use the name in the URL, like acme.');
+/** A branch name, where * stands for any text: release/* */
+export const branchPattern = z.string().trim().min(1).max(160).regex(/^[\w./*-]+$/, 'Use a branch name like main or release/*.');
+export const textPhrase = z.string().trim().min(1).max(80);
+/** A Slack channel or person picked in the editor, saved with its name and its Slack workspace. */
+const slackEntry = (id: RegExp) => z.object({ id: z.string().regex(id), name: z.string().trim().min(1).max(100), team: z.string().max(40).optional() });
+export const slackChannelEntry = slackEntry(/^[CG][A-Z0-9]{5,29}$/);
+export const slackPersonEntry = slackEntry(/^[UW][A-Z0-9]{5,29}$/);
+export type SlackEntry = z.infer<typeof slackChannelEntry>;
 const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 // ---------------------------------------------------------------------------------------------
@@ -34,11 +43,21 @@ export const conditionRule = z.discriminatedUnion('field', [
   listRule('result', z.enum(['ok', 'error']), 2),
   listRule('agent', workflowAgent, 2),
   listRule('repository', repositoryName, 20),
+  listRule('organization', organizationName, 20),
+  /** The branch a push went to. */
+  listRule('branch', branchPattern, 20),
+  listRule('slack_channel', slackChannelEntry, 20),
+  /** People the agent @mentioned in a Slack message. */
+  listRule('slack_mention', slackPersonEntry, 20),
+  /** Words or phrases in what the agent wrote: a message, comment, pull request or database statement. */
+  listRule('text', textPhrase, 20),
   listRule('claim_state', workflowClaimState, 6),
   listRule('failed_check', z.enum(checkNames), checkNames.length),
   flagRule('needs_attention'),
   /** Whether you marked the item reviewed: "only if I haven't looked at it yet". */
   flagRule('reviewed'),
+  /** Whether a Slack message went to a direct message rather than a channel. */
+  flagRule('slack_dm'),
   flagRule('quiet_hours'),
 ]);
 export type ConditionRule = z.infer<typeof conditionRule>;

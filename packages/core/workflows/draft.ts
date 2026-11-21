@@ -1,9 +1,9 @@
 // Changing a workflow draft one operation at a time, for the AI builder (convex/workflows/builder.ts). Each operation
 // keeps the draft valid by the same schema and graph rules as the editor, or is refused with a reason the model can act
 // on. Some choices stay the person's: an operation never switches "on its own" on for a step that deletes or posts,
-// and never picks a Slack destination (only the workspace's default one).
+// never picks a Slack destination (only the workspace's default one), and never picks Slack channels or people in a rule.
 import { canConnect, graphLimits, tidyLayout, triggerNode } from './graph';
-import { defaultNodeSettings, isTrigger, nodeSettings, nodeSpecs, nodeTypes, type NodeType, type SlackTarget } from './nodes';
+import { defaultNodeSettings, isTrigger, nodeSettings, nodeSpecs, nodeTypes, type Condition, type ConditionRule, type NodeType, type SlackTarget } from './nodes';
 import { parseDefinition, type WorkflowDefinition, type WorkflowNode } from './schema';
 
 type Settings = Record<string, unknown>;
@@ -46,7 +46,32 @@ function settingsFor(type: NodeType, requested: Settings = {}, current: Settings
     const issue = parsed.error.issues[0];
     return { ok: false as const, message: `${type} settings: ${issue.path.length ? `${issue.path.join('.')}: ` : ''}${issue.message}` };
   }
-  return { ok: true as const, settings: parsed.data as Settings, notes };
+  const settings = parsed.data as Settings;
+  if ((type === 'logic.if' || type === 'logic.filter') && 'condition' in requested) {
+    const kept = keepPickedSlack(settings.condition as Condition, current?.condition as Condition | undefined);
+    if (kept !== settings.condition) {
+      settings.condition = kept;
+      notes.push('Slack channels and people in rules are the person’s choice; those rules keep only what the person picked.');
+    }
+  }
+  return { ok: true as const, settings, notes };
+}
+
+const pickedInSlack = (rule: ConditionRule) => rule.field === 'slack_channel' || rule.field === 'slack_mention';
+
+/** Slack channels and people stay the ones the person picked: the model can't know real Slack IDs. */
+function keepPickedSlack(condition: Condition, current?: Condition): Condition {
+  const picked = new Set((current?.rules ?? []).flatMap((rule) => pickedInSlack(rule) && 'values' in rule
+    ? (rule.values as { id: string }[]).map(({ id }) => `${rule.field}:${id}`) : []));
+  let changed = false;
+  const rules = condition.rules.map((rule) => {
+    if (!pickedInSlack(rule) || !('values' in rule)) return rule;
+    const values = (rule.values as { id: string }[]).filter(({ id }) => picked.has(`${rule.field}:${id}`));
+    if (values.length === rule.values.length) return rule;
+    changed = true;
+    return { ...rule, values } as ConditionRule;
+  });
+  return changed ? { ...condition, rules } : condition;
 }
 
 /** Lays the draft out and checks it against the editor's rules. */

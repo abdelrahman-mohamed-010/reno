@@ -58,6 +58,10 @@ function nodeIssues(node: WorkflowNode, provides: EventSubject[], triggerType: W
       if (rules.some((rule) => 'values' in rule && !rule.values.length)) add('Choose at least one value for each rule.', 'condition');
       const needed = rules.flatMap((rule) => ruleNeeds[rule.field] ?? []);
       if (triggerType && needed.some((need) => !provides.includes(need))) add('A rule checks something this workflow’s trigger doesn’t have.', 'condition');
+      const slackTeams = rules.flatMap((rule) => rule.field === 'slack_channel' || rule.field === 'slack_mention' ? rule.values.map(({ team }) => team) : []);
+      if (context.slackTeam && slackTeams.some((team) => team && team !== context.slackTeam)) {
+        add('Slack was reconnected to another workspace. Choose the channels and people again.', 'condition');
+      }
       break;
     }
     case 'logic.wait':
