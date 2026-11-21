@@ -277,4 +277,4 @@ Slack fails, email me"), and Approve / Decline buttons inside the Slack message.
 - More triggers: an Undo was done, a connection stopped working.
 - Deploy evidence (Vercel) and more integrations.
 - Paid-plan limits: workflows are a natural paid feature for Reno Cloud; notifications-equivalent templates may stay free.
-- Whether workflows belong to a person or a whole workspace once teams arrive (today: a person's workspace).
+- Team workflows, which watch and tell but never act as a person: see [Teams](teams-plan.md).
