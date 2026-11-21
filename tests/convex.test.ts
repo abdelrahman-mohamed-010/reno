@@ -4,6 +4,7 @@ import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import { registerWorkflow } from './support/workflow-test';
+import { playbooks } from './support/workflow-playbooks';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import type { Id } from '../convex/_generated/dataModel';
@@ -524,11 +525,12 @@ describe('Convex collector and workspace capture', () => {
     expect(stored?.encryptedToken).not.toContain(connect.token);
     // A session summary goes through this workspace's workflow and Slack connection, never another workspace's.
     vi.useFakeTimers();
-    const workflowId = await account.mutation(api.workflows.manage.create, { workspaceId, template: 'session-summary' });
+    const workflowId = await account.mutation(api.workflows.manage.create, { workspaceId });
     const saved = (await account.query(api.workflows.manage.get, { workspaceId, id: workflowId }))!;
     const to = { kind: 'dm', id: person.id, name: 'Sample Person', team: 'T123456789' };
-    await account.mutation(api.workflows.manage.save, { workspaceId, id: workflowId, revision: saved.revision, name: saved.name, definition: {
-      ...saved.definition, nodes: saved.definition.nodes.map((node) => node.type === 'act.slack' ? { ...node, settings: { ...node.settings, to } } : node),
+    const summary = playbooks['session-summary'].build();
+    await account.mutation(api.workflows.manage.save, { workspaceId, id: workflowId, revision: saved.revision, name: 'Session summary', definition: {
+      ...summary, nodes: summary.nodes.map((node) => node.type === 'act.slack' ? { ...node, settings: { ...node.settings, to } } : node),
     } });
     await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id: workflowId, enabled: true });
     const sessionId = 'sample-session';

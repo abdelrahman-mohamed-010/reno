@@ -213,33 +213,30 @@ Workflow settings).
 
 ## Templates
 
-Nineteen, in five groups on the Templates page (three popular ones also show on an empty Workflows page). Each starts
-off with safe settings; the blanks (which repositories, opting in, where a message goes when there's no default Slack
+Fourteen, in five groups on the Templates page (three popular ones also show on an empty Workflows page: Ping me when a
+claim is false, Check CI on pull requests agents open, and Daily digest). A template earns its place by doing a job the
+inbox doesn't already do, and only one template does each job: the inbox's own Remove button already asks before
+deleting, and quiet hours are a setting. Each starts off with safe settings; the blanks (which repositories, opting in, where a message goes when there's no default Slack
 destination) show as problems until filled. Every template is checked in
 `packages/core/workflows.test.ts` (valid, nothing overlaps on the canvas, only real blanks); the ones with branches run
 end to end, branch by branch, in `tests/workflows.test.ts`.
 
 | Group | Template | Shape |
 | --- | --- | --- |
-| Alerts | Ping me when a claim is false | Claim isn't true → Slack (evidence and suggested correction) |
-| | Alert in the item's thread | Claim isn't true → Slack reply under the item's earlier alert |
-| | Route false claims by repository | Claim isn't true → If repository is … → Yes: team channel / No: DM |
-| | Slack by day, email at night | Claim isn't true → If quiet hours → Yes: email / No: Slack |
+| Alerts | Ping me when a claim is false | Claim isn't true, or stopped holding → Slack (evidence and suggested correction) |
+| | Alert when an agent merges or closes a pull request | Pull request merged or closed → Slack |
 | | Force push alert | Force push → Needs attention → Slack |
+| | Guard production database changes | Data deleted or production database changed → Needs attention → Slack at once → If data deleted: email / Wait 30 minutes → Filter: not reviewed → reminder in the thread |
 | | Ping me about failed writes, once an hour per app | A write failed → Only once per app per hour → First time: Slack right away |
 | | Ping me when a returning error is busy | Sentry error came back → Count events in the last hour → More than 10: Slack right away |
+| | Route false claims by repository | Claim isn't true → If repository is … → Yes: team channel / No: DM |
 | Checks | Check CI on pull requests agents open | Pull request opened → Check CI (waits up to an hour) → Failed: Needs attention → Slack |
-| | Flag comments on closed pull requests | Comment → Check pull request → Closed without merging: Needs attention |
-| | Send claims Reno can't check to review | Can't tell → Wait 1 hour → Check again → Changed: Slack / Same: if you haven't reviewed it, Needs attention |
 | Follow-ups | Check again after one day | Partly true or can't tell → Wait 1 day → Check again → Changed: Slack |
 | | Remind me about false claims I haven't reviewed | Claim isn't true → Wait 4 hours → Filter: still needs attention → Slack reminder |
 | | Session summary with branch status | Session ended → Check branch → (any result) → Slack summary saying whether the branch is merged |
-| Auto-fix | Ask before deleting a wrong comment | Confirmed false → Filter: GitHub or Linear → Slack → Ask me first → Approved: Undo → Slack reply in the same thread / Declined or No answer: Stop |
-| | Delete wrong comments and tell me | Confirmed false → Undo (10-minute window) → Slack |
-| | Fix wrong claims where they were posted | Confirmed false → If Slack → Yes: post the correction in its thread / No: delete the comment → Slack |
+| Auto-fix | Fix wrong claims where they were posted | Confirmed false → If Slack → Yes: post the correction in its thread / No: delete the comment → Slack |
 | Digests | Daily digest | Every day 09:00 → Slack |
 | | Weekly summary by email | Mondays 09:00 → email |
-| | Session summary | Session ended → Slack |
 
 ## Compared with n8n and Zapier
 

@@ -11,7 +11,7 @@ import { useWaitingActions } from './use-runs';
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 /** The templates shown when a workspace has no workflows yet: the first steps most people take. */
-const featuredIds = ['claim-false-dm', 'ask-before-deleting', 'daily-digest'];
+const featuredIds = ['claim-false-dm', 'pull-request-ci', 'daily-digest'];
 
 /** A template with its step types, for its card's chain of glyphs. */
 const withSteps = (template: WorkflowTemplate) => ({ ...template, steps: template.build({ timeZone: 'UTC' }).nodes.map((node) => node.type) });
