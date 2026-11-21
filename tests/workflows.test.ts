@@ -12,6 +12,7 @@ import {
   defaultNodeSettings, defaultSettings, type NodeType, type WorkflowDefinition, type WorkflowEvent, type WorkflowNode,
 } from '../packages/core/index';
 import { registerWorkflow } from './support/workflow-test';
+import { playbooks } from './support/workflow-playbooks';
 import { mockModel } from '@convex-dev/agent';
 import { builderModel } from '../convex/workflows/builder';
 
@@ -172,11 +173,14 @@ async function setup() {
     return claimId;
   }
   /** A workflow from a template, with its blanks filled by `fill`, turned on. */
+  /** A workflow from a template, or from a playbook that used to be one, with its blanks filled in and turned on. */
   const fromTemplate = async (template: string, fill: (step: WorkflowNode) => object | undefined) => {
-    const id = await account.mutation(api.workflows.manage.create, { workspaceId, template, timeZone: 'UTC' });
+    const playbook = playbooks[template];
+    const id = await account.mutation(api.workflows.manage.create, { workspaceId, timeZone: 'UTC', ...(playbook ? {} : { template }) });
     const saved = (await account.query(api.workflows.manage.get, { workspaceId, id }))!;
-    const definition = { ...saved.definition, nodes: saved.definition.nodes.map((step) => ({ ...step, settings: { ...step.settings, ...fill(step as WorkflowNode) } })) };
-    await account.mutation(api.workflows.manage.save, { workspaceId, id, revision: saved.revision, name: saved.name, definition });
+    const start = (playbook?.build() ?? saved.definition) as WorkflowDefinition;
+    const definition = { ...start, nodes: start.nodes.map((step) => ({ ...step, settings: { ...step.settings, ...fill(step) } })) as WorkflowNode[] };
+    await account.mutation(api.workflows.manage.save, { workspaceId, id, revision: saved.revision, name: playbook?.name ?? saved.name, definition });
     await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id, enabled: true });
     return id;
   };
@@ -661,10 +665,12 @@ describe('safety rules', () => {
 describe('workflows API', () => {
   it('creates from templates turned off, rejects invalid definitions and catches edits from another tab', async () => {
     const { account, workspaceId, other, t } = await setup();
-    const id = await account.mutation(api.workflows.manage.create, { workspaceId, template: 'delete-wrong-comments', timeZone: 'Europe/Berlin' });
+    const id = await account.mutation(api.workflows.manage.create, { workspaceId, template: 'fix-where-posted', timeZone: 'Europe/Berlin' });
     const saved = (await account.query(api.workflows.manage.get, { workspaceId, id }))!;
-    expect(saved).toMatchObject({ name: 'Delete wrong comments and tell me', enabled: false, template: 'delete-wrong-comments', revision: 1 });
-    expect((await account.query(api.workflows.manage.list, { workspaceId }))[0]).toMatchObject({ steps: ['trigger.claim_false', 'act.undo', 'act.slack'], problems: 4 });
+    expect(saved).toMatchObject({ name: 'Fix wrong claims where they were posted', enabled: false, template: 'fix-where-posted', revision: 1 });
+    expect((await account.query(api.workflows.manage.list, { workspaceId }))[0]).toMatchObject({
+      steps: ['trigger.claim_false', 'logic.if', 'act.correction', 'act.undo', 'act.slack'], problems: 5,
+    });
     await expect(t.withIdentity({ subject: other }).query(api.workflows.manage.get, { workspaceId, id })).rejects.toThrow();
     const loop = { ...saved.definition, edges: [...saved.definition.edges, { id: 'back', source: 'n3', sourceHandle: 'main', target: 'n2' }] };
     await expect(account.mutation(api.workflows.manage.save, { workspaceId, id, revision: 1, name: 'Loop', definition: loop }))
@@ -800,6 +806,21 @@ describe('templates, end to end', () => {
     expect((await captured('passing'))?.workflowFlag).toBeUndefined();
     expect(fake.slack).toHaveLength(1);
     expect(String(fake.slack[0].text)).toContain('Reno checked: CI failed on aaaaaaa: test.');
+  });
+
+  it('tells you when an agent merges or closes a pull request, not when it opens one', async () => {
+    const { connect, fromTemplate, capture, runAll, fake } = await setup();
+    await connect('slack');
+    await fromTemplate('pr-merged-closed', blanks);
+    const run = (id: string, command: string) => capture(id, { tool: 'Bash', command, result: 'ok', repo, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` } });
+    await run('opened', 'gh pr create --fill');
+    await run('merged', 'gh pr merge 42 --squash');
+    await run('closed', 'gh pr close 42');
+    await runAll();
+    const texts = fake.slack.map(({ text }) => String(text));
+    expect(texts).toHaveLength(2);
+    expect(texts.join('\n')).toContain('Merged pull request #42');
+    expect(texts.join('\n')).toContain('Closed pull request #42');
   });
 
   it('flags a comment on a pull request closed without merging, not one on a merged pull request', async () => {
