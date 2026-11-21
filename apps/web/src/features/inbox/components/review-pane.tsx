@@ -7,6 +7,7 @@ import { agentName, displayTitle, flagLabel, flagReasons, serviceOf, type Action
 import { PendingChanges } from '@/features/workflows';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { CommentCard } from './comment-card';
+import { SlackMessage } from './slack-message';
 import { ActivityActionsMenu } from './action-menu';
 import { SentryCheck } from './sentry-check';
 import { ClaimsSection } from './claims-section';
@@ -86,6 +87,10 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       {item.app === 'database' && item.content ? <ActivitySection title="Statement" detail={item.tool}><pre className="command">{item.content}</pre></ActivitySection>
         : review.isComment
         ? <CommentCard item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>
+        : item.app === 'slack' && item.type === 'message' && (item.content || item.agentEdit || item.commentEdit)
+        ? <SlackMessage item={item} workspaceId={review.workspaceId} title={review.contentTitle} place={review.place} badge={review.contentBadge}
+          author={item.refs.author ?? 'You'} via={authorOf(item).name} service={authorOf(item).service} time={review.time}
+          content={review.content} href={review.source?.href}/>
         : (item.content || item.agentEdit) && <ActivitySection title={review.contentTitle} detail={item.tool}>
           <MessageSurface service={item.app} destination={review.place} badge={review.contentBadge}>
             <MessageBody service={authorOf(item).service} author={item.refs.author ?? 'You'} via={authorOf(item).name} time={review.time}>

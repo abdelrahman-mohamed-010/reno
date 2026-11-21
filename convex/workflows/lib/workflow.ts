@@ -24,6 +24,7 @@ export async function readinessContext(ctx: QueryCtx, { userId, workspaceId }: S
   return {
     connected: new Set(rows.map((row) => row.provider)), email: emailAuthConfigured() || rows.some((row) => row.provider === 'email'),
     slackTeam: rows.find((row) => row.provider === 'slack')?.team,
+    slackAccount: rows.some((row) => row.provider === 'slack' && row.slackAccount && !row.slackAccount.error),
   };
 }
 

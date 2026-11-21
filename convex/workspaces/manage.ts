@@ -3,7 +3,7 @@ import { getAuthUserId } from '@convex-dev/auth/server';
 import { ConvexError, v } from 'convex/values';
 import { query, mutation, internalMutation, internalQuery, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { removeWorkspaceBatch } from '../model/account';
 import { defaultSettings, integrationProviders, needsAttention, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
@@ -112,6 +112,8 @@ export const snapshot = query({
         const row = connections.find((entry) => entry.provider === key);
         return { provider: key, connected: Boolean(row), lastSyncAt: row?.lastSyncAt, error: row?.error, sentry: row?.sentry, warning: row?.warning,
           team: key === 'slack' ? row?.team : undefined, sender: row?.sender,
+          // Never the token itself: who it is, what it may do, and any problem the daily check found.
+          slackAccount: key === 'slack' && row?.slackAccount ? slackAccountSummary(row.slackAccount) : undefined,
           githubApp: row?.githubApp && { installations: row.githubApp.installations.map(({ account, type, selection }) => ({ account, type, selection })) } };
       }),
       settings: workspace?.settings ?? defaultSettings,
@@ -122,3 +124,8 @@ export const snapshot = query({
     };
   },
 });
+
+/** Your Slack account as the app sees it: never the token. */
+function slackAccountSummary({ id, name, scopes, error, warning, correctionsAsYou }: NonNullable<Doc<'integrations'>['slackAccount']>) {
+  return { id, name, scopes, error, warning, correctionsAsYou };
+}

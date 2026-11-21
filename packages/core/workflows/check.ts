@@ -15,6 +15,8 @@ export type ReadinessContext = {
   email: boolean;
   /** The connected Slack workspace, to catch a destination from another one. */
   slackTeam?: string;
+  /** Your own Slack account is added and working, so Reno can delete or edit what the agent sent as you. */
+  slackAccount?: boolean;
 };
 export type WorkflowIssue = { nodeId?: string; field?: string; message: string };
 
@@ -25,7 +27,8 @@ export function requirementMissing(requirement: NodeRequirement | undefined, con
     case 'slack': return context.connected.has('slack') ? undefined : 'Connect Slack to use this.';
     case 'github': return context.connected.has('github') ? undefined : 'Connect GitHub to use this.';
     case 'sentry': return context.connected.has('sentry') ? undefined : 'Connect Sentry to use this.';
-    case 'github_or_linear': return context.connected.has('github') || context.connected.has('linear') ? undefined : 'Connect GitHub or Linear to use this.';
+    case 'undo': return context.connected.has('github') || context.connected.has('linear') || context.slackAccount ? undefined
+      : 'Connect GitHub or Linear, or add your Slack account, to use this.';
     case 'email': return context.email ? undefined : 'Connect Email to use this.';
     default: return undefined;
   }
@@ -81,7 +84,8 @@ function nodeIssues(node: WorkflowNode, provides: EventSubject[], triggerType: W
       break;
     }
     case 'act.undo':
-      if (!node.settings.comments && !node.settings.pullRequests && !node.settings.issues) add('Choose what Reno may undo.', 'comments');
+      if (!node.settings.comments && !node.settings.pullRequests && !node.settings.issues && !node.settings.slackMessages) add('Choose what Reno may undo.', 'comments');
+      if (node.settings.slackMessages && !context.slackAccount) add('Add your Slack account in Settings → Integrations → Slack so Reno can delete messages the agent sent as you.', 'slackMessages');
       if (!node.settings.optIn && !approved) add('Confirm that Reno may delete or close these on its own, or put “Ask me first” before this step.', 'optIn');
       break;
     case 'act.correction':

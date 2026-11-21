@@ -187,6 +187,20 @@ describe('collector claim sources', () => {
     })?.record;
     expect(record).toMatchObject({ content: 'Export totals\n\nUses the list totals (ENG-1387).', refs: { repo: 'acme/web', pr: 58 } });
   });
+
+  it('keeps which Slack message Claude’s connector sent, so it can be undone or edited exactly', () => {
+    const sent = { message_link: 'https://acme.slack.com/archives/C0ACMEENG1/p1795000000000200?thread_ts=1795000000.000100&cid=C0ACMEENG1',
+      message_context: { message_ts: '1795000000.000200', channel_id: 'C0ACMEENG1' } };
+    const record = normalize({
+      hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'mcp__claude_ai_Slack__slack_send_message', tool_use_id: 'x',
+      tool_input: { channel_id: 'C0ACMEENG1', thread_ts: '1795000000.000100', message: '#42 is merged.' },
+      tool_response: [{ type: 'text', text: JSON.stringify(sent) }],
+    })?.record;
+    expect(record).toMatchObject({
+      content: '#42 is merged.',
+      refs: { channel: 'C0ACMEENG1', messageId: '1795000000.000200', threadId: '1795000000.000100', url: 'https://acme.slack.com/archives/C0ACMEENG1/p1795000000000200' },
+    });
+  });
 });
 
 describe('Linear issue text', () => {

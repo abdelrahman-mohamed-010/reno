@@ -6,8 +6,8 @@ const content: StepNote = {
   tone: 'info', text: 'Your headline comes first. What follows depends on the trigger: an alert about the action, the claim with its evidence and correction, a session summary, or a digest. Reno writes that part from what it checked, never AI, so a message can’t misstate it.',
 };
 const slackStays: StepNote = { tone: 'warn', title: 'Slack messages can’t be taken back', text: 'Once Reno sends it, the message stays in Slack. Check where it goes before you turn the workflow on.' };
-const slackUndo: StepNote = {
-  tone: 'info', title: 'Works for GitHub and Linear', text: 'Slack only lets the account that sent a message delete it, and the agent sent it as you. Reno can’t delete Slack messages; this step skips them.',
+const slackStay: StepNote = {
+  tone: 'info', title: 'Slack messages stay', text: 'The agent sent them as you, so deleting them needs your own Slack account. Switch on Delete Slack messages once it’s added in Integrations.',
 };
 const minutes = (count: number) => `${count} minute${count === 1 ? '' : 's'}`;
 
@@ -45,6 +45,8 @@ function UndoForm({ settings, onChange, context }: FormProps<'act.undo'>) {
       onChange={(pullRequests) => onChange({ ...settings, pullRequests })}/>
     <ToggleField label="Move Linear issues to the trash" description="Issues the agent created. Linear keeps them for 30 days." checked={settings.issues}
       onChange={(issues) => onChange({ ...settings, issues })}/>
+    <ToggleField label="Delete Slack messages" description="Messages the agent sent as you. Needs your Slack account in Integrations." error={context.issues.slackMessages}
+      checked={settings.slackMessages} onChange={(slackMessages) => onChange({ ...settings, slackMessages })}/>
     <NumberField label="Cancel window (minutes)" description="Time you have to cancel before Reno acts." value={settings.cancelMinutes} min={2} max={60}
       onChange={(cancelMinutes) => onChange({ ...settings, cancelMinutes }, 'cancelMinutes')}/>
     <ToggleField label="Let Reno do this on its own" error={context.issues.optIn}
@@ -89,11 +91,11 @@ export const actionEntries = {
   },
   'act.undo': {
     type: 'act.undo', label: 'Undo the agent’s action', glyph: { icon: 'undo' }, tone: 'danger', keywords: ['delete', 'close', 'trash', 'remove', 'revert'],
-    description: 'Deletes the agent’s comment, closes its pull request or trashes its issue, after a cancel window.',
+    description: 'Deletes the agent’s comment or Slack message, closes its pull request or trashes its issue, after a cancel window.',
     summary: (settings) => `After ${minutes(settings.cancelMinutes)}${settings.optIn ? '' : ' · not opted in'}`,
     notes: (settings) => [
       { tone: 'bad', title: 'Deletes things on its own', text: `When Reno confirms the claim is false, it waits ${minutes(settings.cancelMinutes)}, checks again, then acts. At most 5 changes an hour per workspace.` },
-      slackUndo,
+      ...(settings.slackMessages ? [] : [slackStay]),
     ],
     Form: UndoForm,
   },
@@ -101,7 +103,10 @@ export const actionEntries = {
     type: 'act.correction', label: 'Post the correction', glyph: { icon: 'message' }, tone: 'danger', keywords: ['reply', 'fix', 'correct'],
     description: 'Replies with Reno’s correction where the agent made the claim, after a cancel window.',
     summary: (settings) => `After ${minutes(settings.cancelMinutes)}${settings.optIn ? '' : ' · not opted in'}`,
-    notes: () => [{ tone: 'warn', title: 'Posts where people see it', text: 'The correction appears in the thread, pull request or issue, as you (or the Reno GitHub App). Reno writes it from the failed check; no AI.' }],
+    notes: () => [{
+      tone: 'warn', title: 'Posts where people see it',
+      text: 'The correction appears in the thread, pull request or issue. In Slack it’s posted as you when your Slack account is added, otherwise by the Reno app; on GitHub, by the Reno GitHub App if you use it. Reno writes it from the failed check; no AI.',
+    }],
     Form: CorrectionForm,
   },
   'act.recheck': {

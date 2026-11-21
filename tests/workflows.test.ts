@@ -25,6 +25,7 @@ type Request = { method: string; path: string; body?: Record<string, unknown> };
 /** Fake GitHub, Slack and Resend that record what Reno sent. */
 function providers() {
   const slack: Record<string, unknown>[] = [];
+  const slackDeletes: { token: string; body: Record<string, unknown> }[] = [];
   const emails: Record<string, unknown>[] = [];
   const github: Request[] = [];
   const state = { slackLimited: 0, ts: 0, ci: 'success' as 'success' | 'failure' | 'in_progress', pull: { state: 'open', merged: false }, sentryEvents: 3 };
@@ -36,6 +37,10 @@ function providers() {
       : (raw.startsWith('{') ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw))) as Record<string, unknown>;
     if (url.hostname === 'slack.com') {
       if (url.pathname === '/api/conversations.open') return Response.json({ ok: true, channel: { id: 'D0FIXTURE1' } });
+      if (url.pathname === '/api/chat.delete') {
+        slackDeletes.push({ token: String(new Headers(init?.headers).get('Authorization')).replace('Bearer ', ''), body: body! });
+        return Response.json({ ok: true });
+      }
       if (url.pathname === '/api/chat.postMessage') {
         if (state.slackLimited > 0) { state.slackLimited -= 1; return new Response(null, { status: 429, headers: { 'Retry-After': '3' } }); }
         slack.push(body!);
@@ -84,7 +89,7 @@ function providers() {
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`);
   });
   vi.stubGlobal('fetch', fetch);
-  return { slack, emails, github, state, fetch };
+  return { slack, slackDeletes, emails, github, state, fetch };
 }
 
 const node = (id: string, type: NodeType, settings: object = {}, x = 0, y = 0) =>
@@ -508,6 +513,38 @@ describe('safety rules', () => {
     const detail = await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id });
     expect(detail?.run.changes).toMatchObject([{ kind: 'undo', restore: { kind: 'copy', text: '#42 is merged and live.' } }]);
     expect(await account.query(api.workflows.runs.pending, { workspaceId })).toEqual([]);
+  });
+
+  it('deletes a wrong Slack message with your own Slack account, after the cancel window', async () => {
+    const { workflow, connect, action, falseClaim, settle, runAll, fake, item, runs, t, account, workspaceId } = await setup();
+    const slackConnection = await connect('slack');
+    const flow = undoFlow({ comments: false, slackMessages: true });
+    // Only your own Slack account can delete what the agent sent as you, so the workflow can't be turned on without it.
+    const id = await workflow(flow, { enabled: false });
+    await expect(account.mutation(api.workflows.manage.setEnabled, { workspaceId, id, enabled: true })).rejects.toThrow('add your Slack account');
+    const addAccount = () => t.run(async (ctx) => ctx.db.patch('integrations', slackConnection, { slackAccount: {
+      encryptedToken: await encrypt('xoxp-fixture-user'), id: 'U0FIXTURE1', scopes: ['chat:write'], correctionsAsYou: true,
+    } }));
+    await addAccount();
+    await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id, enabled: true });
+    const sent = (messageId: string) => ({ app: 'slack', type: 'message', title: 'Sent a message in #eng', destination: '#eng',
+      tool: 'mcp__claude_ai_Slack__slack_send_message', refs: { repo, channel: 'C0ACMEENG1', messageId } });
+    await action('with', sent('1795000000.000200'));
+    await falseClaim('with');
+    await settle(60);
+    expect(fake.slackDeletes).toEqual([]);
+    await runAll();
+    expect(fake.slackDeletes).toEqual([{ token: 'xoxp-fixture-user', body: { channel: 'C0ACMEENG1', ts: '1795000000.000200' } }]);
+    expect((await item('with'))?.undone).toBeDefined();
+    expect(String(fake.slack.at(-1)?.text)).toContain('What Reno did: Message deleted');
+
+    // Removed later: the step fails before the cancel window and deletes nothing.
+    await t.run((ctx) => ctx.db.patch('integrations', slackConnection, { slackAccount: undefined }));
+    await action('without', sent('1795000000.000300'));
+    await falseClaim('without', { share: 'share-without' });
+    await runAll();
+    expect((await runs(id)).find(({ actionId }) => actionId === 'without')).toMatchObject({ status: 'failed' });
+    expect(fake.slackDeletes).toHaveLength(1);
   });
 
   it('cancels within the window, so nothing is deleted', async () => {

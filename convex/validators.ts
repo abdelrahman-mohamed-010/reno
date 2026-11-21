@@ -6,6 +6,11 @@ export const folderStatus = v.union(v.literal('pending'), v.literal('linked'), v
 
 export const provider = v.union(v.literal('slack'), v.literal('linear'), v.literal('github'), v.literal('vercel'), v.literal('sentry'));
 export const integrationProvider = v.union(provider, v.literal('email'));
+// Slack: the person's own account, so Reno can delete or edit what the agent sent as them. See docs/slack-as-you.md.
+export const slackAccountConnection = v.object({
+  encryptedToken: v.string(), id: v.string(), name: v.optional(v.string()), scopes: v.array(v.string()),
+  error: v.optional(v.string()), warning: v.optional(v.string()), correctionsAsYou: v.boolean(),
+});
 export const sentryConnection = v.object({ organization: v.string(), region: v.union(v.literal('us'), v.literal('de')) });
 export const githubInstallation = v.object({ id: v.number(), account: v.string(), type: v.string(), selection: v.union(v.literal('all'), v.literal('selected')) });
 export const sentryOutcome = v.object({

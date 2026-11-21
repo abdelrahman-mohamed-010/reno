@@ -2,15 +2,19 @@
 // the workflow Undo step. Writes are never retried: a timed-out write may have landed.
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { undoPlan, type UndoKind } from '../../../packages/core/index';
+import { slackMessageTarget, undoPlan, type UndoKind } from '../../../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../../../packages/core/comments';
 import { decrypt } from '../../model/crypto';
 import { githubAccess, type Installation } from '../../integrations/providers/githubApp';
 import { jsonBody } from '../../integrations/providers/http';
 import { github as githubApi, repoPath } from '../../integrations/providers/github';
 import { linear as linearApi } from '../../integrations/providers/linear';
+import { deleteSlackMessage, slackAccountProblem } from '../../integrations/providers/slackAccount';
 
-export type UndoConnection = { encryptedToken: string; githubApp?: { installations: Installation[] } };
+export type UndoConnection = { encryptedToken: string; githubApp?: { installations: Installation[] }; slackAccount?: { encryptedToken: string; correctionsAsYou?: boolean } };
+
+/** The agent sent Slack messages as you, so only your own Slack account can delete them, never Reno's bot. */
+export const noSlackAccount = 'Add your Slack account in Settings → Integrations → Slack so Reno can delete messages the agent sent as you.';
 type Item = Pick<Doc<'actions'>, 'app' | 'type' | 'result' | 'refs' | 'destination'>;
 
 type Reply = { status: number; body: Record<string, unknown> | null };
@@ -32,7 +36,12 @@ async function linear(token: string, query: string, variables: Record<string, st
   return { data: (reply.body?.data ?? {}) as Record<string, Record<string, unknown> | null>, failed: errors.length > 0 };
 }
 
-async function token(item: Item, kind: UndoKind, provider: 'github' | 'linear', connection: UndoConnection) {
+async function token(item: Item, kind: UndoKind, provider: 'github' | 'linear' | 'slack', connection: UndoConnection) {
+  if (provider === 'slack') {
+    if (!connection.slackAccount) throw new ConvexError(noSlackAccount);
+    try { return await decrypt(connection.slackAccount.encryptedToken); }
+    catch { throw new ConvexError('Reno couldn’t read your Slack user token. Paste it again in Integrations.'); }
+  }
   const repo = kind === 'github_pr' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
   try { return provider === 'github' ? await githubAccess(connection, repo, 'write') : await decrypt(connection.encryptedToken); }
   catch (error) {
@@ -91,6 +100,12 @@ export async function runUndo(item: Item, connection: UndoConnection): Promise<{
           if (deleted.failed && check.failed && !check.data.comment) { note = 'It was already deleted.'; break; }
           throw new ConvexError('Linear didn’t delete the comment. Try again.');
         }
+        break;
+      }
+      case 'slack_message': {
+        // The exact message the agent sent: its channel and timestamp came from Slack's own reply to the send.
+        try { if (!await deleteSlackMessage(access, slackMessageTarget(item.refs)!)) note = 'It was already deleted.'; }
+        catch (error) { throw new ConvexError(slackAccountProblem(error, 'delete')); }
         break;
       }
       case 'linear_issue': {

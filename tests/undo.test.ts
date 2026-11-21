@@ -111,7 +111,10 @@ describe('undo', () => {
   it('explains what it can’t undo without calling anything', async () => {
     const { calls, add, undo } = await setup(() => new Response(null, { status: 500 }));
     await add('slack', { app: 'slack', type: 'message' });
-    await expect(undo('slack')).rejects.toThrow('Slack only lets the account that sent a message delete it');
+    await expect(undo('slack')).rejects.toThrow('Reno didn’t capture which Slack message this is');
+    // The exact message, but no Slack account: the agent sent it as you, so the bot can't delete it.
+    await add('exact', { app: 'slack', type: 'message', refs: { channel: 'C0ACMEENG1', messageId: '1795000000.000100' } });
+    await expect(undo('exact')).rejects.toThrow(/Connect Slack|Add your Slack account/);
     await add('updated', { app: 'linear', type: 'issue_update', refs: { issue: 'ENG-1449' } });
     await expect(undo('updated')).rejects.toThrow('nothing to undo');
     expect(calls).toEqual([]);

@@ -12,7 +12,7 @@ import { internal } from '../../../_generated/api';
 import type { Doc } from '../../../_generated/dataModel';
 import { approvedFirst, correction, undoPlan, type ClaimCheck, type Graph, type UndoKind } from '../../../../packages/core/index';
 import { correctionProvider, postCorrectionText } from '../../../claims/lib/correction';
-import { runUndo, type UndoConnection } from '../../../inbox/lib/undo';
+import { noSlackAccount, runUndo, type UndoConnection } from '../../../inbox/lib/undo';
 import { changeLimit, limits, workspaceKey } from '../limits';
 import { loadSettings } from '../../../model/settings';
 import { addWaiting, removeWaiting, waitingFor } from '../runs';
@@ -24,10 +24,10 @@ type ChangeNode = 'act.undo' | 'act.correction';
 type Ready = { item: Doc<'actions'>; claim: Doc<'statements'>; connection: UndoConnection; text?: string };
 
 const undoAllowed = (kind: UndoKind, settings: ContextOf<'act.undo'>['node']['settings']) =>
-  kind === 'github_pr' ? settings.pullRequests : kind === 'linear_issue' ? settings.issues : settings.comments;
+  kind === 'github_pr' ? settings.pullRequests : kind === 'linear_issue' ? settings.issues : kind === 'slack_message' ? settings.slackMessages : settings.comments;
 const what: Record<UndoKind, string> = {
   github_comment: 'delete comments', github_review_comment: 'delete comments', linear_comment: 'delete comments',
-  github_pr: 'close pull requests', linear_issue: 'trash Linear issues',
+  github_pr: 'close pull requests', linear_issue: 'trash Linear issues', slack_message: 'delete Slack messages',
 };
 
 /** Everything a change needs, checked fresh: the reason not to make it, or what to make it with. Only reads, so a test run uses it too. */
@@ -74,7 +74,10 @@ export async function readyToChange(ctx: QueryCtx, context: ContextOf<ChangeNode
   const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
     q.eq('userId', scope.userId).eq('workspaceId', scope.workspaceId).eq('provider', provider)).unique();
   if (!connection) return { ok: false, outcome: failed(`Connect ${provider === 'github' ? 'GitHub' : provider === 'linear' ? 'Linear' : 'Slack'} so Reno can do this.`) };
-  return { ok: true, ready: { item, claim, text, connection: { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp } }, label };
+  // Found before the cancel window, not after it: deleting a Slack message needs your own Slack account.
+  if (node.type === 'act.undo' && provider === 'slack' && !connection.slackAccount) return { ok: false, outcome: failed(noSlackAccount) };
+  const slackAccount = connection.slackAccount && { encryptedToken: connection.slackAccount.encryptedToken, correctionsAsYou: connection.slackAccount.correctionsAsYou };
+  return { ok: true, ready: { item, claim, text, connection: { encryptedToken: connection.encryptedToken, githubApp: connection.githubApp, slackAccount } }, label };
 }
 
 /** First attempt: check, then start the cancel window. */

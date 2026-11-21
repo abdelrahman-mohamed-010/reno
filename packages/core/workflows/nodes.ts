@@ -124,6 +124,8 @@ export const nodeSettings = {
     comments: z.boolean().default(true),
     pullRequests: z.boolean().default(false),
     issues: z.boolean().default(false),
+    /** Messages the agent sent as you. Needs your Slack account (a user token) on the Slack connection. */
+    slackMessages: z.boolean().default(false),
     cancelMinutes: z.number().int().min(2).max(60).default(10),
     /** The person confirmed they want Reno to delete or close things on its own. */
     optIn: z.boolean().default(false),
@@ -151,7 +153,7 @@ export type EventType = 'action' | 'claim' | 'sentry' | 'session' | 'schedule';
 export type NodeRisk = 'safe' | 'outward' | 'destructive';
 export type Port = { id: string; label: string; tone?: 'ok' | 'bad' | 'mute' };
 /** A connection the node needs. `email` is a server feature (Resend), not an integration. */
-export type NodeRequirement = 'slack' | 'github' | 'sentry' | 'email' | 'github_or_linear';
+export type NodeRequirement = 'slack' | 'github' | 'sentry' | 'email' | 'undo';
 
 export type NodeSpec = {
   category: NodeCategory;
@@ -214,7 +216,7 @@ export const nodeSpecs: Record<NodeType, NodeSpec> = {
   'act.slack': { category: 'action', outputs: next, requires: 'slack', risk: 'safe', runs: 'action' },
   'act.email': { category: 'action', outputs: next, requires: 'email', risk: 'safe', runs: 'action' },
   'act.mark': { category: 'action', outputs: next, needs: 'item', risk: 'safe', runs: 'mutation' },
-  'act.undo': { category: 'action', outputs: next, needs: 'claim', requires: 'github_or_linear', risk: 'destructive', runs: 'action' },
+  'act.undo': { category: 'action', outputs: next, needs: 'claim', requires: 'undo', risk: 'destructive', runs: 'action' },
   'act.correction': { category: 'action', outputs: next, needs: 'claim', risk: 'outward', runs: 'action' },
   'act.recheck': {
     category: 'action', needs: 'claim', risk: 'safe', runs: 'action',

@@ -8,6 +8,7 @@ import { useIntegrationSettings } from '../hooks/use-integration-settings';
 import { useGithubApp } from '../hooks/use-github-app';
 import { integrationInfo } from '../lib/integration-info';
 import { GithubAppPanel } from './github-app-panel';
+import { SlackAccountPanel } from './slack-account-panel';
 import type { ReactNode } from 'react';
 /** The personal token form. Behind a disclosure when the GitHub App is the recommended way. */
 function TokenSection({ tucked, open, children }: { tucked: boolean; open: boolean; children: ReactNode }) {
@@ -79,6 +80,7 @@ export function Integrations(scope: WorkspacePageProps) {
           </FormActions>
         </Form>
       </TokenSection>
+      {selected === 'slack' && connection?.connected && <SlackAccountPanel scope={scope} connection={connection}/>}
     </Modal>}
   </>;
 }

@@ -46,6 +46,8 @@ Steps that delete or post on their own (**Undo the agent's action**, **Post the 
 
 Emails go to your Reno account's address. They come from this Reno server's sender, or from your own: connect **Email** in **Settings → Integrations** with a Resend API key and a sender on a domain you verified there. Reno sends you a test email when you connect.
 
+The agent sends Slack messages as you, so Reno's Slack app can't delete or edit them. To undo or edit them from Reno, add **Your Slack account** to the Slack connection: a User OAuth Token (`xoxp-`) with the `chat:write` user scope, plus a history scope (such as `channels:history`) to edit. Reno uses it only on messages it recorded the agent sending, after you confirm, and posts corrections as you unless you switch that off. See [slack-as-you.md](slack-as-you.md).
+
 Slack posting uses `chat:write`. DMs use `users:read` and `im:write`, and **Send to me** uses `users:read.email`. For a channel, invite the connected Slack app and allow `channels:read` for public channels or `groups:read` for private channels.
 
 ## The collector on your machine

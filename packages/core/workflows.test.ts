@@ -115,7 +115,12 @@ describe('readiness', () => {
     const nothing = graph([node('t', 'trigger.claim_false'), node('u', 'act.undo', { optIn: true, comments: false })], [edge('t', 'u')]);
     expect(checkWorkflow(nothing, everything)).toEqual([{ nodeId: 'u', field: 'comments', message: 'Choose what Reno may undo.' }]);
     expect(checkWorkflow(graph([node('t', 'trigger.claim_false'), node('u', 'act.undo', { optIn: true })], [edge('t', 'u')]), { connected: new Set(['slack']), email: true }))
-      .toEqual([{ nodeId: 'u', message: 'Connect GitHub or Linear to use this.' }]);
+      .toEqual([{ nodeId: 'u', message: 'Connect GitHub or Linear, or add your Slack account, to use this.' }]);
+    // Deleting Slack messages needs your own Slack account; with it, Slack alone is enough for Undo.
+    const slackOnly = graph([node('t', 'trigger.claim_false'), node('u', 'act.undo', { optIn: true, comments: false, slackMessages: true })], [edge('t', 'u')]);
+    expect(checkWorkflow(slackOnly, { ...everything, slackAccount: false })).toEqual([{ nodeId: 'u', field: 'slackMessages',
+      message: 'Add your Slack account in Settings → Integrations → Slack so Reno can delete messages the agent sent as you.' }]);
+    expect(checkWorkflow(slackOnly, { connected: new Set(['slack']), email: true, slackAccount: true })).toEqual([]);
   });
 
   it('needs no opt-in for a change you approve each time, unless another way skips the question', () => {

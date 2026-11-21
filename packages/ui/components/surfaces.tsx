@@ -46,7 +46,8 @@ export function MessageSurface({ service, destination, badge, showBadgeOnMobile,
   return <div className="message">
     <div className="messageHead"><Logo name={service} size={14}/><strong>{destination}</strong>
       {badge && <span data-show-mobile={showBadgeOnMobile || undefined}>{badge}</span>}
-      {menu && <div className="ml-auto shrink-0">{menu}</div>}
+      {/* The badge already sits at the end; the menu follows it instead of splitting the space. */}
+      {menu && <div className={badge ? 'shrink-0' : 'ml-auto shrink-0'}>{menu}</div>}
     </div>
     {children}
     {actions && <div className="flex flex-wrap items-center gap-2 px-(--space-6) pb-(--space-5)">{actions}</div>}

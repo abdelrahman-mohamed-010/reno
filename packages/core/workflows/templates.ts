@@ -204,7 +204,7 @@ export const workflowTemplates: WorkflowTemplate[] = [
     description: 'When a GitHub or Linear comment’s claim is confirmed false, tell you in Slack and ask in Reno. Approve and Reno deletes it, then replies in the same thread; decline or don’t answer within a day and the comment stays.',
     build: () => branches([
       { key: 'trigger', type: 'trigger.claim_false', at: [0, 0], settings: { alsoWhenItBreaks: false } },
-      // Slack messages can't be deleted by Reno, so only comments it can delete are asked about.
+      // Comments only. Deleting a Slack message needs your own Slack account; the Undo step has its own switch for it.
       { key: 'deletable', type: 'logic.filter', at: [1, 0], after: ['trigger'],
         settings: { condition: { match: 'all', rules: [{ field: 'app', op: 'is', values: ['github', 'linear'] }] } } },
       { key: 'tell', type: 'act.slack', at: [2, 0], after: ['deletable'],
@@ -227,7 +227,7 @@ export const workflowTemplates: WorkflowTemplate[] = [
   },
   {
     id: 'fix-where-posted', group: 'Auto-fix', name: 'Fix wrong claims where they were posted',
-    description: 'When a claim is confirmed false: in Slack, reply with the correction in its thread (Reno can’t delete Slack messages); on GitHub or Linear, delete the comment. Each waits so you can cancel, then tells you what Reno did. Off until you opt in.',
+    description: 'When a claim is confirmed false: in Slack, reply with the correction in its thread, so people see what changed; on GitHub or Linear, delete the comment. Each waits so you can cancel, then tells you what Reno did. Off until you opt in.',
     build: () => branches([
       { key: 'trigger', type: 'trigger.claim_false', at: [0, 0], settings: { alsoWhenItBreaks: false } },
       { key: 'slack-message', type: 'logic.if', at: [1, 0], after: ['trigger'],

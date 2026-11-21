@@ -1,5 +1,6 @@
 import type { Action, ActionData } from './index';
 import type { Refs } from './capture-schema';
+import { slackMessageTarget } from './slack';
 
 export type CommentSource = { body: string; url?: string; author?: string; destination?: string };
 
@@ -95,7 +96,12 @@ export function commentTarget({ app, refs }: { app: ActionData['app']; refs: Ref
   }
 }
 
+/** A comment, or a Slack message the agent sent, that Reno can edit in place: the exact one, never a guess. */
 export function editableComment(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'undone'>) {
+  if (item.app === 'slack') {
+    const target = item.type === 'message' && item.result === 'ok' && !item.undone ? slackMessageTarget(item.refs) : undefined;
+    return target && { app: 'slack' as const, ...target };
+  }
   const operation = commentOperation(item);
   if (item.result === 'ok' && !item.undone && (operation === 'post' || operation === 'edit') && !linearReviewComment(item)) {
     return commentTarget(item);

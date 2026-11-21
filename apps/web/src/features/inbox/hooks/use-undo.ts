@@ -10,7 +10,9 @@ export function useUndo(item: Action, workspaceId?: Id<'workspaces'>) {
   const { snapshot, toast } = useWorkspace();
   const run = useAction(api.inbox.undo.undo);
   const plan = undoPlan(item);
-  const connected = plan?.ok && snapshot.integrations.some(({ provider, connected }) => provider === plan.provider && connected);
+  // Slack messages were sent as you, so Undo needs your own Slack account, not only the Reno app.
+  const connected = plan?.ok && snapshot.integrations.some(({ provider, connected, slackAccount }) =>
+    provider === plan.provider && connected && (provider !== 'slack' || Boolean(slackAccount && !slackAccount.error)));
   const { mutate, isPending } = useMutation({
     mutationFn: () => run({ workspaceId, actionId: item.id }),
     onSuccess: ({ note }) => toast(note ?? (plan?.ok ? plan.done : 'Undone')),
