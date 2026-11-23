@@ -24,7 +24,7 @@ file's path is its API path: `inbox/items.ts` → `api.inbox.items.list`.
 
 | Shared | What lives there |
 | --- | --- |
-| `model/` | Plain TypeScript used across domains: access checks, encryption, settings, sessions, search. |
+| `model/` | Plain TypeScript used across domains: access checks, encryption, settings, sessions, search, and the AI the server uses (`ai.ts`). |
 | `integrations/providers/` | The HTTP transport, one client per provider, GitHub App tokens, and the provider registry. |
 | `schema.ts`, `validators.ts` | Tables, indexes and the validators shared by functions and the schema. |
 | `convex.config.ts` | Components (workpool, rate limiter, action retrier, workflow, agent), and every environment variable, typed. |
@@ -105,7 +105,7 @@ A workflow is a graph saved as JSON (`workflows.definition`), checked on every s
 - **Dry runs.** `test.run` runs a workflow's logic on a recent event with the real step code (`lib/steps`), but with
   every write replaced by a preview: nothing is sent, marked, changed or saved. Waits are skipped and Ask me first
   takes the answer the person picked. Rate-limited to 60 an hour per workspace.
-- **Building with AI.** `builder.ts` uses the Convex Agent component with Gemini. Its tools only edit a draft in
+- **Building with AI.** `builder.ts` uses the Convex Agent component with the server's AI (`model/ai.ts`). Its tools only edit a draft in
   `workflowBuilds` through `applyDraftOp` (`packages/core/workflows/draft.ts`), and every tool call carries the
   message's generation so a stopped reply can't change anything. Design and edge cases:
   [docs/workflows-ai-builder.md](../docs/workflows-ai-builder.md).

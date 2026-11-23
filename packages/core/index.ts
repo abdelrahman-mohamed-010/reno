@@ -20,6 +20,7 @@ export { integrationNames, integrationProviders, providers, providerNames, type 
 export * from './workflows/index';
 export * from './database';
 export * from './slack';
+export * from './ai';
 import { databaseNames, databaseType, mcpDatabase } from './database';
 
 export type ActionData = {

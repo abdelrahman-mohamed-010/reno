@@ -35,7 +35,11 @@ type Env = {
   readonly AUTH_GITHUB_SECRET: string | undefined;
   readonly AUTH_RESEND_KEY: string | undefined;
   readonly GOOGLE_GENERATIVE_AI_API_KEY: string | undefined;
+  readonly RENO_AI_BASE_URL: string | undefined;
+  readonly RENO_AI_KEY: string | undefined;
+  readonly RENO_AI_MODEL: string | undefined;
   readonly RENO_AI_MONTHLY_CALLS: string | undefined;
+  readonly RENO_AI_PROVIDER: string | undefined;
   readonly RENO_AUTH_FROM: string | undefined;
   readonly RENO_BUILDER_MODEL: string | undefined;
   readonly RENO_CLAIMS_MODEL: string | undefined;

@@ -86,7 +86,7 @@ Claude Code / Cursor ─hooks─▶ collector (packages/cli, on the person's mac
 - **Database changes:** writes to databases outside the machine, from MCP tools and shell commands (`packages/core/database.ts`),
   recorded without database credentials. Reads and local databases never leave the machine. Destructive and production
   changes default to Needs attention. No Undo and no claim checks for databases.
-- **Claims and statements:** the AI (Claude Haiku with `ANTHROPIC_API_KEY`, else Gemini) lists the statements in a sent message; Reno keeps only what the text
+- **Claims and statements:** the server's AI (any provider, `convex/model/ai.ts`) lists the statements in a sent message; Reno keeps only what the text
   supports (`groundStatements`), then runs deterministic checks (`pr.merged`, `pr.ci_passed`, `issue.done`,
   `sentry.quiet`, …). States: checking, true, partly, false, broke_later, cant_tell. A failure is confirmed by a second
   run before it counts.

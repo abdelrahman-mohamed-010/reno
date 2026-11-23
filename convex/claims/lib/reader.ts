@@ -1,34 +1,25 @@
 // The AI lists the statements in a sent message and maps claims to checks; groundStatements keeps what the text supports.
-import Anthropic from '@anthropic-ai/sdk';
-import { env } from '../../_generated/server';
+// One call for every provider, through the AI SDK; model/ai.ts picks the provider, model and key.
+import { APICallError, generateText, jsonSchema, LoadAPIKeyError, Output, RetryError } from 'ai';
 import { checkNames, statementKinds, type ClaimContext } from '../../../packages/core/claims';
 import { redact } from '../../../packages/core/index';
+import { languageModel, type AiConfig } from '../../model/ai';
 
 export class AiError extends Error {
   constructor(readonly status: number, readonly detail = '') { super(`The AI provider request failed (${status})`); }
 }
 
-/** What the user sees when claims can't be read. Specific enough to act on. */
-export function aiFailure(error: unknown) {
+/** What the user sees when claims can't be read. Names the setting to fix. */
+export function aiFailure(error: unknown, config: AiConfig) {
   const status = error instanceof AiError ? error.status : 0;
-  const key = claimsProvider() === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'GOOGLE_GENERATIVE_AI_API_KEY';
-  if (status === 401 || status === 403) return `Reno couldn’t read the claims: the AI key was rejected. Check ${key}.`;
-  if (status === 404) return 'Reno couldn’t read the claims: the AI model wasn’t found. Check RENO_CLAIMS_MODEL.';
+  if (status === 401 || status === 403) return `Reno couldn’t read the claims: the AI key was rejected. Check ${config.keySetting}.`;
+  if (status === 404) return `Reno couldn’t read the claims: the AI model ${config.model} wasn’t found. Check ${config.modelSetting}.`;
   if (status === 400) return 'Reno couldn’t read the claims: the AI provider rejected the request.';
   if (status === 429) return 'Reno couldn’t read the claims: the AI provider’s rate limit or quota was reached.';
   if (status === 502) return 'Reno couldn’t read the claims: the AI provider returned an unreadable answer.';
+  if (config.baseUrl) return `Reno couldn’t read the claims: the AI server at ${new URL(config.baseUrl).host} didn’t respond.`;
   return 'Reno couldn’t read the claims: the AI provider didn’t respond.';
 }
-
-export const aiConfigured = () => Boolean(env.GOOGLE_GENERATIVE_AI_API_KEY);
-
-export function claimsModel() {
-  if (env.RENO_CLAIMS_MODEL) return env.RENO_CLAIMS_MODEL;
-  if (env.ANTHROPIC_API_KEY) return 'claude-haiku-5-5';
-  return env.RENO_GEMINI_MODEL || 'gemini-3.1-flash-lite';
-}
-export const claimsProvider = () => /^claude-/i.test(claimsModel()) ? 'anthropic' as const : 'gemini' as const;
-export const claimsConfigured = () => claimsProvider() === 'anthropic' ? Boolean(env.ANTHROPIC_API_KEY) : Boolean(env.GOOGLE_GENERATIVE_AI_API_KEY);
 
 const instructions = `You read one message that an AI coding agent sent to people in a person's name: a Slack message, a pull request description, a GitHub or Linear comment, or a Linear issue. List what it states about the work, sentence by sentence, so another system can verify each claim against GitHub, Linear and Sentry.
 
@@ -108,15 +99,8 @@ const schema = {
   required: ['statements'],
 };
 
-// Claude's structured outputs need additionalProperties: false on every object.
-function closed(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(closed);
-  if (!value || typeof value !== 'object') return value;
-  const entries = Object.entries(value).map(([key, item]) => [key, closed(item)] as const);
-  const object = Object.fromEntries(entries) as Record<string, unknown>;
-  return object.type === 'object' ? { ...object, additionalProperties: false } : object;
-}
-const claudeSchema = closed(schema) as Record<string, unknown>;
+/** Only for servers that answer in plain JSON without following a schema: the shape the schema would have given. */
+const plainJsonShape = 'Answer with only a JSON object: {"statements": [{"kind", "quote", "meaning", "confidence", "checks": [{"name", and that check\'s arguments}]}]}.';
 
 export type ExtractionInput = {
   source: string; destination?: string; text: string;
@@ -165,10 +149,18 @@ export function messageParts(text: string, size = 6_000): string[] {
   return parts;
 }
 
-export async function extractStatements(input: ExtractionInput): Promise<ExtractionResult> {
+export async function extractStatements(input: ExtractionInput, config: AiConfig): Promise<ExtractionResult> {
   const total: ExtractionResult = { statements: [], inputTokens: 0, outputTokens: 0 };
   for (const part of messageParts(input.text)) {
-    const result = claimsProvider() === 'anthropic' ? await readWithClaude({ ...input, text: part }) : await readWithGemini({ ...input, text: part });
+    const request = { ...input, text: part };
+    let result: ExtractionResult;
+    try {
+      result = await readStatements(request, config);
+    } catch (error) {
+      // Some OpenAI-compatible servers refuse a JSON schema. They are asked for plain JSON in the same shape instead.
+      if (config.provider !== 'compatible' || !(error instanceof AiError) || error.status !== 400) throw error;
+      result = await readStatements(request, config, true);
+    }
     total.statements.push(...result.statements);
     total.inputTokens += result.inputTokens;
     total.outputTokens += result.outputTokens;
@@ -176,65 +168,48 @@ export async function extractStatements(input: ExtractionInput): Promise<Extract
   return total;
 }
 
-const statementsOf = (text: string) => {
-  let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { throw new AiError(502); }
-  const statements = parsed && typeof parsed === 'object' ? (parsed as { statements?: unknown }).statements : undefined;
-  return Array.isArray(statements) ? statements : [];
-};
-
-async function readWithClaude(input: ExtractionInput): Promise<ExtractionResult> {
-  const key = env.ANTHROPIC_API_KEY;
-  if (!key) throw new AiError(401);
-  const model = claimsModel();
-  if (!/^[\w.-]{1,80}$/.test(model)) throw new AiError(400);
-  const client = new Anthropic({ apiKey: key, maxRetries: 1, timeout: 90_000 });
-  let response: Anthropic.Message;
+async function readStatements(input: ExtractionInput, config: AiConfig, plainJson = false): Promise<ExtractionResult> {
   try {
-    response = await client.messages.create({
-      model,
-      max_tokens: 16_000,
-      system: [{ type: 'text', text: instructions, cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: JSON.stringify(input) }],
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: claudeSchema } },
+    const result = await generateText({
+      model: languageModel(config, { jsonMode: plainJson }),
+      // Cached by Anthropic: the instructions are the same for every message.
+      instructions: [{ role: 'system', content: plainJson ? `${instructions}\n\n${plainJsonShape}` : instructions,
+        providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } } }],
+      prompt: JSON.stringify(input),
+      output: Output.object({ schema: jsonSchema(schema as Parameters<typeof jsonSchema>[0]), name: 'statements' }),
+      ...(config.provider === 'anthropic' && { maxOutputTokens: 16_000 }),
+      ...(config.provider === 'google' && { temperature: 0 }),
+      maxRetries: 1,
+      // A model on someone's own machine can take a while on a long message.
+      abortSignal: AbortSignal.timeout(config.provider === 'compatible' ? 180_000 : 90_000),
+      providerOptions: {
+        anthropic: { effort: 'medium', structuredOutputMode: 'outputFormat' },
+        // Reno's schema has optional fields, which strict mode doesn't allow. groundStatements checks every field after.
+        openai: { strictJsonSchema: false },
+        compatible: { strictJsonSchema: false },
+      },
     });
+    if (result.finishReason === 'content-filter') throw new AiError(400, 'refused');
+    const statements = (result.output as { statements?: unknown } | null)?.statements;
+    return { statements: Array.isArray(statements) ? statements : [], inputTokens: result.usage.inputTokens ?? 0, outputTokens: result.usage.outputTokens ?? 0 };
   } catch (error) {
-    if (error instanceof Anthropic.APIError) {
-      console.error(`Claude request failed with ${error.status ?? 'no status'} for model ${model}: ${error.message.slice(0, 300)}`);
-      throw new AiError(error.status ?? 0, error.message.slice(0, 500));
-    }
-    throw error;
+    throw readableAiError(error, config);
   }
-  if (response.stop_reason === 'refusal') throw new AiError(400, 'refused');
-  if (response.stop_reason === 'max_tokens') throw new AiError(502, 'cut short');
-  const text = response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('');
-  return { statements: statementsOf(text), inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
 }
 
-async function readWithGemini(input: ExtractionInput): Promise<ExtractionResult> {
-  const key = env.GOOGLE_GENERATIVE_AI_API_KEY;
-  if (!key) throw new AiError(401);
-  const model = claimsModel();
-  if (!/^[\w.-]{1,80}$/.test(model)) throw new AiError(400);
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: instructions }] },
-      contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
-      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, temperature: 0 },
-    }),
-  });
-  if (!response.ok) {
-    // Google's error message helps fix setup problems. It never contains the key.
-    const detail = (await response.text().catch(() => '')).slice(0, 500);
-    console.error(`Gemini request failed with ${response.status} for model ${model}: ${detail}`);
-    throw new AiError(response.status, detail);
+const unreadable = /^AI_(?:NoObjectGenerated|NoOutputGenerated|NoContentGenerated|JSONParse|TypeValidation|InvalidResponseData|EmptyResponseBody)Error$/;
+
+/** The provider's error as an AiError with its status. A network failure or timeout stays as it is, and is retried. */
+function readableAiError(error: unknown, config: AiConfig): unknown {
+  if (error instanceof AiError) return error;
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (APICallError.isInstance(cause)) {
+    // The provider's message helps fix setup problems. The key is taken out in case a server echoes it.
+    const detail = (config.key ? cause.message.replaceAll(config.key, '…') : cause.message).slice(0, 500);
+    console.error(`AI request to ${config.provider} failed with ${cause.statusCode ?? 'no status'} for model ${config.model}: ${detail.slice(0, 300)}`);
+    return new AiError(cause.statusCode ?? 0, detail);
   }
-  const body = await response.json() as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-  };
-  const text = body.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? '';
-  return { statements: statementsOf(text), inputTokens: body.usageMetadata?.promptTokenCount ?? 0, outputTokens: body.usageMetadata?.candidatesTokenCount ?? 0 };
+  if (LoadAPIKeyError.isInstance(cause)) return new AiError(401);
+  if (cause instanceof Error && unreadable.test(cause.name)) return new AiError(502, cause.message.slice(0, 200));
+  return cause;
 }

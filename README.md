@@ -55,7 +55,7 @@ The collector receives hook events from Claude Code and Cursor. From linked fold
 
 `pnpm dev` runs your Reno backend locally. When you deploy your own copy, it stores activity and integration credentials in the Convex deployment you configured. Installing the collector or deploying Reno does not give the Reno maintainers access to that deployment, your machine, or your connected accounts.
 
-Optional integrations make requests to the services you connect. If you enable AI claim checks, your backend sends captured text and relevant context to Anthropic’s Claude or Google Gemini, using the key you configured. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
+Optional integrations make requests to the services you connect. If you enable AI claim checks, your backend sends captured text and relevant context to the AI provider you configured (Anthropic, Google, OpenAI, or an OpenAI-compatible server you choose), with your key. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
 
 ## Docs
 

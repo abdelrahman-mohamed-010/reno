@@ -188,9 +188,9 @@ The text is untrusted: an agent may quote an issue with instructions in it. The 
 
 ### Provider and limits
 
-- Claude Haiku (`claude-haiku-5-5`) when `ANTHROPIC_API_KEY` is set, otherwise Gemini (`GOOGLE_GENERATIVE_AI_API_KEY`, `RENO_GEMINI_MODEL`, default `gemini-3.1-flash-lite`). `RENO_CLAIMS_MODEL` picks another model. Called from Convex actions with a JSON response schema. What v1 builds is in [claims-v1.md](claims-v1.md).
+- The server's AI: Anthropic, Google, OpenAI or an OpenAI-compatible server (`RENO_AI_PROVIDER`; see [self-hosting](self-hosting.md#ai)), called through the AI SDK from Convex actions with a JSON response schema. Servers set up earlier keep Claude Haiku (`claude-haiku-5-5`) with `ANTHROPIC_API_KEY`, otherwise Gemini. What v1 builds is in [claims-v1.md](claims-v1.md).
 - Redaction runs before every call.
-- Monthly cap per account, tracked in `aiUsage`: 1,000 calls, configurable with `RENO_AI_MONTHLY_CALLS`. Over the cap, the action shows "Claim checks paused for this month".
+- Monthly cap per person, tracked per workspace in `aiUsage`: 5,000 calls, or any number or `unlimited` with `RENO_AI_MONTHLY_CALLS`. Over the cap, the action says claim checks are paused until next month and names the setting to raise.
 - Workspace setting **AI claim checks**: off by default. The settings page names the provider that receives the text. Without an API key, the setting is disabled with a note.
 
 ## 6. Timing
@@ -451,7 +451,7 @@ claims.run (action: provider APIs, or AI for evidence review) ─▶ claims.reco
 ## 15. Open questions
 
 1. Can a fine-grained GitHub token read check-runs, or only commit statuses? If it can't, `pr.ci_passed` falls back to the combined status API, and the GitHub connect screen lists the permissions needed. Verify against GitHub's docs before building.
-2. Is Gemini still the provider, or should Reno move to another model? The design doesn't depend on the choice, since the client sits behind one function.
+2. Which model reads claims best? The server chooses its provider (`model/ai.ts`); `pnpm eval:claims` compares models on the same cases.
 
 ## 16. Out of scope for v1
 

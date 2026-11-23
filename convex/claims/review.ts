@@ -6,7 +6,7 @@ import type { Doc } from '../_generated/dataModel';
 import { claimAlarm, claimCheckOffer, claimMode, claimNotes, claimSource, correction, type ClaimCheck } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { loadSettings } from '../model/settings';
-import { claimsConfigured } from './lib/reader';
+import { aiSetup } from '../model/ai';
 import { correctionProvider, postCorrectionText } from './lib/correction';
 import { workspaceId } from '../validators';
 import { currentClaims, scope } from './lib/queue';
@@ -19,7 +19,8 @@ export const recheck = mutation({
     await assertWorkspace(ctx, userId, workspaceId);
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     if (!item || item.workspaceId !== workspaceId) throw new ConvexError('This action is unavailable.');
-    if (!claimsConfigured()) throw new ConvexError('Claim checks aren’t available on this Reno server.');
+    const setup = aiSetup('claims');
+    if (!setup.ok) throw new ConvexError(`Claim checks aren’t available: ${setup.problem}`);
     if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
     if (claimMode(await loadSettings(ctx, { userId, workspaceId })) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
     const previous = await currentClaims(ctx, userId, actionId).take(50);

@@ -60,6 +60,9 @@ export async function send(url: string | URL, options: SendOptions): Promise<Res
   }
 }
 
+/** fetch for SDK clients that make their own requests (the AI providers): the same rule of never following a redirect. */
+export const providerFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: 'error' });
+
 /** The body of a response as JSON, or null for an empty or non-JSON body. */
 export async function jsonBody(response: Response): Promise<unknown> {
   const text = response.status === 204 ? '' : await response.text();

@@ -25,10 +25,12 @@
     "eval:claims": "tsx evals/claims/run.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.107",
     "@ai-sdk/google": "4.0.122",
+    "@ai-sdk/openai": "4.0.122",
+    "@ai-sdk/openai-compatible": "3.0.94",
     "@ai-sdk/provider": "^4.0.39",
     "@ai-sdk/provider-utils": "^5.0.82",
-    "@anthropic-ai/sdk": "^1.11.0",
     "@auth/core": "~0.41.1",
     "@convex-dev/action-retrier": "^0.3.1",
     "@convex-dev/agent": "0.7.10",

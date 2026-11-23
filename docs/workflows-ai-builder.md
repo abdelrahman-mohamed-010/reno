@@ -49,12 +49,13 @@ Undo takes it back.
 - **The Convex Agent component** (`@convex-dev/agent` 0.7). It keeps the conversation, streams deltas through
   queries, runs tool calls with a Convex context, aborts streams, and reports token usage. It works the same on
   self-hosted Convex, needs no HTTP streaming endpoint, and a reloaded page picks the stream up where it was.
-- **Gemini, like claim checks.** The model is `RENO_BUILDER_MODEL`, else `RENO_GEMINI_MODEL`, else
-  `gemini-3.1-flash-lite`, with the server's `GOOGLE_GENERATIVE_AI_API_KEY`. One key and one budget for all of Reno's AI.
+- **The same AI as claim checks** (`model/ai.ts`): Anthropic, Google, OpenAI or an OpenAI-compatible server, with
+  `RENO_BUILDER_MODEL` for a different model. One key and one budget for all of Reno's AI. On servers set up with both
+  `ANTHROPIC_API_KEY` and `GOOGLE_GENERATIVE_AI_API_KEY`, Ask Reno keeps using Gemini, as before.
 - **Small edits instead of a whole workflow at once.** Each edit is checked on its own, a refusal names the exact
   problem, and the person watches the workflow grow step by step. A model writing the whole JSON at once fails as a
   whole and shows nothing until it ends.
-- **Settings as a JSON string.** Gemini's function calling handles only simple parameter schemas, and settings differ
+- **Settings as a JSON string.** Some providers' function calling (Gemini's, for one) handles only simple parameter schemas, and settings differ
   per step. Each tool takes settings as one JSON object string, checked against that step's zod schema on the server.
   The instructions list each step's settings as JSON Schema (`z.toJSONSchema`), so the model knows the fields.
 - **The same rules as the editor.** `applyDraftOp` reuses `parseDefinition`, `canConnect` and `checkWorkflow`, so the
@@ -101,7 +102,7 @@ the workflow can be turned on.
 | --- | --- |
 | Message length | 2,000 characters |
 | Messages per person | 40 an hour (`workflowBuilder` in `workflows/lib/limits.ts`); a refused message doesn't count |
-| Monthly AI calls | Each message reserves one call from `RENO_AI_MONTHLY_CALLS`, shared with claim checks; its tokens are recorded too |
+| Monthly AI calls | Each message reserves one call from `RENO_AI_MONTHLY_CALLS` (default 5,000 a person, or `unlimited`), shared with claim checks; its tokens are recorded for the workflow's workspace |
 | Model steps per message | 24 (each tool call is a step, then the reply) |
 | Steps in a draft | 40, like any workflow |
 
@@ -109,12 +110,12 @@ the workflow can be turned on.
 
 | Situation | What happens |
 | --- | --- |
-| No AI key on the server | The panel says Ask Reno needs `GOOGLE_GENERATIVE_AI_API_KEY`; `send` refuses with the same words. |
-| The model name is malformed | The reply fails with "The workflow builder's model name isn't valid. Check RENO_BUILDER_MODEL." |
+| No AI on the server, or a setting is wrong | The panel says what to set, naming the setting; `send` refuses with the same words. |
+| The model can't call tools | "The model … can't use tools, which Ask Reno needs. Choose one that can in RENO_AI_MODEL." |
 | Monthly AI calls used up | The reply fails with what to do; nothing changes. |
 | Too many messages this hour | `send` refuses: "You've sent the builder a lot of messages this hour. Try again in a few minutes." |
-| The key is rejected (401, 403) | "The AI key was rejected. Check GOOGLE_GENERATIVE_AI_API_KEY on this Reno server." |
-| The model isn't found (404) | "The AI model wasn't found. Check RENO_BUILDER_MODEL or RENO_GEMINI_MODEL." |
+| The key is rejected (401, 403) | "The AI key was rejected. Check RENO_AI_KEY on this Reno server." (or whichever setting holds the key) |
+| The model isn't found (404) | "The AI model … wasn't found. Check RENO_AI_MODEL on this Reno server." (or the setting that named it) |
 | The AI service is busy or over quota (429) | "The AI service is busy or over its quota. Try again in a minute." |
 | Any other model failure | "The builder stopped unexpectedly. What it built so far is kept; send your message again to continue." The full error goes to the server log, cut to 500 characters. |
 | A failed model call | The AI SDK ends the stream instead of throwing; `generate` catches the error through `onError`, so the build never sits in "building". |
@@ -141,7 +142,7 @@ the workflow can be turned on.
 | Applying a draft that still has blanks | Allowed, like any edit. The panel shows how many are left ("2 to fill in after"); the workflow can't be turned on until they're filled. |
 | A long conversation | The latest 40 messages load first, with "Show earlier messages". |
 | Prompt injection | The model reads only the person's own message and this workflow (including names and headlines the person wrote). Its tools only change a draft the person reviews, and it has no access to activity, tokens or other workflows. The worst outcome is a wrong draft, which the person discards. |
-| Privacy | The message and the workflow's steps go to Google's Gemini API, like claim checks. The self-hosting guide says so where the key is set up. |
+| Privacy | The message and the workflow's steps go to the server's AI provider, like claim checks. The self-hosting guide says so where the AI is set up. |
 
 ## Tests
 
@@ -157,7 +158,7 @@ the workflow can be turned on.
   - These tests use real timers: stream deltas flush on a real timer, which fake timers would freeze.
 - `tests/workflow-editor.test.ts`: applying a draft is one undo step.
 
-Not covered by automated tests: a real Gemini call (it needs a key), and the panel in a browser. Check those by hand
+Not covered by automated tests: a real model call (it needs a key), and the panel in a browser. Check those by hand
 after changing the instructions or the tools: send each of the panel's ideas, stop a reply halfway, refine a draft,
 and apply one after editing the workflow with the panel closed.
 

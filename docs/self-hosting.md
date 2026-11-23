@@ -54,11 +54,48 @@ The core app can run without these keys. You can sign up with email and password
 
 | Feature | Variables | Where to get them |
 | --- | --- | --- |
-| **Claim checks**: sends captured text and relevant context to Claude or Gemini to list its claims, then checks them against your connected services | `ANTHROPIC_API_KEY` (recommended) or `GOOGLE_GENERATIVE_AI_API_KEY` | [Claude Console](https://console.anthropic.com/settings/keys) or [Google AI Studio](https://aistudio.google.com/apikey). With an Anthropic key, claims are read by `claude-haiku-5-5`. Optional: `RENO_CLAIMS_MODEL` (any `claude-*` or `gemini-*` model), `RENO_GEMINI_MODEL` (default `gemini-3.1-flash-lite`), `RENO_AI_MONTHLY_CALLS` (per-account monthly limit, default 1000; one call per message read). |
-| **Ask Reno** (builds workflows): sends the person's description and the workflow's steps to Gemini, which builds a draft they review | The same `GOOGLE_GENERATIVE_AI_API_KEY` | Optional: `RENO_BUILDER_MODEL` (defaults to `RENO_GEMINI_MODEL`). Each message counts as one call toward `RENO_AI_MONTHLY_CALLS`. See [workflows-ai-builder.md](workflows-ai-builder.md). |
+| **Claim checks and Ask Reno**: an AI lists the claims in what agents send (Reno then checks them against your connected services), and builds workflows from a description | `RENO_AI_PROVIDER`, `RENO_AI_KEY`, `RENO_AI_MODEL`, `RENO_AI_BASE_URL` | Any of Anthropic, Google, OpenAI, or an OpenAI-compatible server such as DeepSeek, OpenRouter, Groq or Ollama. See [AI](#ai) below. `pnpm dev` asks for it the first time. |
 | **Email**: codes that verify sign-ups and reset passwords, and the default sender for workflow emails | `AUTH_RESEND_KEY`, `RENO_AUTH_FROM` | A [Resend](https://resend.com) API key, and a sender on a domain you verified there, for example `Reno <auth@your-domain>`. |
 | **Sign in with GitHub** | `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET` | A [GitHub OAuth app](https://github.com/settings/applications/new) with the callback URL `https://<your-convex-site-url>/api/auth/callback/github`. Your Convex site URL is on the deployment's **Settings → URL & Deploy Key** page and ends in `.convex.site`. |
 | **GitHub with least privilege**: a GitHub App instead of personal tokens | `RENO_GITHUB_APP_ID`, `RENO_GITHUB_APP_CLIENT_ID`, `RENO_GITHUB_APP_CLIENT_SECRET`, `RENO_GITHUB_APP_SLUG`, `RENO_GITHUB_APP_PRIVATE_KEY` | From a clone, with `CONVEX_DEPLOY_KEY` set in your terminal, run `pnpm github-app:create https://your-domain` and click **Create GitHub App**. It sets all five on that deployment. See [github-app.md](github-app.md). |
+
+### AI
+
+One AI does both jobs: reading the claims in what agents send, and Ask Reno. Without one, both stay off and say so; the
+rest of Reno works.
+
+| Provider | Settings | Notes |
+| --- | --- | --- |
+| Anthropic | `RENO_AI_PROVIDER=anthropic`, `RENO_AI_KEY` | Default model `claude-haiku-5-5`. Key from the [Claude Console](https://console.anthropic.com/settings/keys). |
+| Google | `RENO_AI_PROVIDER=google`, `RENO_AI_KEY` | Default model `gemini-3.1-flash-lite`. Key from [Google AI Studio](https://aistudio.google.com/apikey). |
+| OpenAI | `RENO_AI_PROVIDER=openai`, `RENO_AI_KEY`, `RENO_AI_MODEL` | Name the model. |
+| OpenAI-compatible | `RENO_AI_PROVIDER=compatible`, `RENO_AI_BASE_URL`, `RENO_AI_MODEL`, and `RENO_AI_KEY` unless the server needs none | For example `https://api.deepseek.com/v1`, `https://openrouter.ai/api/v1`, `https://api.groq.com/openai/v1`, or `http://localhost:11434/v1` for Ollama. |
+
+```sh
+npx convex env set RENO_AI_PROVIDER compatible
+npx convex env set RENO_AI_BASE_URL https://api.deepseek.com/v1
+npx convex env set RENO_AI_MODEL deepseek-chat
+npx convex env set RENO_AI_KEY        # enter the key when asked
+```
+
+- **Optional:**
+  - `RENO_AI_MODEL` replaces the default model;
+  - `RENO_BUILDER_MODEL` gives Ask Reno a different model from claim reading.
+- **The monthly limit:** `RENO_AI_MONTHLY_CALLS` caps AI calls per person per month. It defaults to 5,000, takes any
+  number, or `unlimited`. Claim reading and Ask Reno share it, and a value Reno can't read keeps the default. When it
+  is reached, claim checks and Ask Reno say so and name the setting.
+- **Quality:**
+  - Reno asks the model for answers in a fixed JSON shape. Claude, Gemini, OpenAI and most compatible servers follow it.
+  - A server that refuses the shape is asked for plain JSON instead. Small or local models list claims less reliably,
+    so check a few messages before relying on them.
+  - Ask Reno also needs a model that can call tools.
+- **Your own network:** Ollama and other servers on your own computer or network only work when the Reno backend runs on
+  that machine (`pnpm dev`). A hosted Reno only reaches public `https://` addresses.
+- **Servers set up before these settings:** `ANTHROPIC_API_KEY` and `GOOGLE_GENERATIVE_AI_API_KEY` still work, with
+  `RENO_CLAIMS_MODEL` and `RENO_GEMINI_MODEL`. With both keys, Claude reads claims and Gemini runs Ask Reno.
+- **What gets sent:** the message text and its context (the repository, pull requests and issues it names) for claims,
+  and the person's description and the workflow's steps for Ask Reno. It goes only to the provider you set, with your
+  key. Settings → Claim rules shows which AI reads the messages.
 
 **Integrations** (GitHub, Linear, Slack, Sentry, Vercel and Email) aren't server settings. Each person connects their own in **Settings → Integrations** with their own token, and Reno shows exactly which permissions each token needs. Tokens are encrypted with `RENO_ENCRYPTION_KEY`. A workspace that connects Email sends its workflow emails from its own Resend account and sender; without it, they come from the server's sender above.
 
