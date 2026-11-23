@@ -26,6 +26,7 @@
     "deploy:convex": "tsx scripts/deploy.ts",
     "brand:assets": "tsx scripts/brand-assets.ts",
     "screenshots": "tsx scripts/screenshots.ts",
+    "demo:gif": "tsx scripts/demo-gif.ts",
     "eval:claims": "tsx evals/claims/run.ts"
   },
   "dependencies": {
