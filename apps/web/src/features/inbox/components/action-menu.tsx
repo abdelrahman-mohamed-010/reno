@@ -16,6 +16,9 @@ export function ActivityActionsMenu({ item, source, claims }: {
         <MenuItem className="uiSelectItem" onSelect={copyPrompt} disabled={!copyPrompt}><Icon name="terminal" size={14}/>Copy prompt</MenuItem>
         <MenuItem className="uiSelectItem" onSelect={copyLink}><Icon name="link" size={14}/>Copy review link</MenuItem>
         {copyContent && <MenuItem className="uiSelectItem" onSelect={copyContent}><Icon name="copy" size={14}/>Copy captured text</MenuItem>}
+        {source && <MenuItem className="uiSelectItem" asChild>
+          <a href={source.href} target="_blank" rel="noreferrer"><Icon name="external" size={14}/>{source.label}</a>
+        </MenuItem>}
       </MenuContent>
     </MenuPortal>
   </Menu>;
