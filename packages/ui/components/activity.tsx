@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Slot } from 'radix-ui';
 import { Avatar } from '../primitives/avatar';
-import { Button, IconButton } from '../primitives/button';
+import { Button, Hint, IconButton } from '../primitives/button';
 import { Icon, Logo, type IconName } from '../primitives/icon';
 
 type ActivityTime = { text: string; dateTime: string };
@@ -13,6 +13,15 @@ export function ActivitySourceLink({ href, label, compact }: ActivitySource & { 
       <Icon name="external" size={compact ? 14 : 13}/>{!compact && label}
     </a>
   </Button>;
+}
+
+/** Opens the item where it happened (the comment on GitHub, the message in Slack): the service's mark and an arrow, named by its tooltip. */
+export function OpenInService({ service, href, label }: ActivitySource & { service: string }) {
+  return <Hint label={label}>
+    <Button asChild size="sm" variant="ghost" className="openInService">
+      <a href={href} target="_blank" rel="noreferrer" aria-label={label}><Logo name={service} size={14}/><Icon name="external" size={12}/></a>
+    </Button>
+  </Hint>;
 }
 
 export function IdentityTag({ label, initial, asChild, children }: {
