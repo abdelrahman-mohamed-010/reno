@@ -582,3 +582,19 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .evidenceQuote { color: var(--ink-2); font-style: italic; }
 .evidenceReason { display: flex; align-items: flex-start; gap: var(--space-3); color: var(--ink); font-weight: 500; }
 .evidenceReason svg { flex: none; margin-top: 1px; color: var(--bad); }
+/* Phones: a row swipes right to mark reviewed, left to open. The action shows underneath, solid once far enough. */
+.swipeRow { position: relative; overflow: hidden; touch-action: pan-y; }
+.swipeRow > .feedRow { z-index: 1; transform: translateX(var(--swipe, 0)); background: var(--panel); }
+.swipeRow[data-settling] > .feedRow { transition: transform 180ms ease-out; }
+.swipeRow + .swipeRow > .feedRow::before { position: absolute; inset: 0 0 auto; height: 1px; background: var(--line-2); content: ""; pointer-events: none; }
+.swipeUnder {
+  position: absolute; inset: 0; display: none; align-items: center; justify-content: space-between; padding: 0 var(--space-7);
+  font-size: var(--text-md); font-weight: 600; transition: background-color 120ms, color 120ms;
+}
+.swipeUnder span { display: inline-flex; align-items: center; gap: var(--space-3); }
+.swipeRow[data-swipe="right"] .swipeUnder { display: flex; background: var(--ok-bg); color: var(--ok); }
+.swipeRow[data-swipe="left"] .swipeUnder { display: flex; background: var(--selected); color: var(--brand); }
+.swipeRow[data-swipe="right"] .swipeOpen, .swipeRow[data-swipe="left"] .swipeReview { visibility: hidden; }
+.swipeRow[data-armed][data-swipe="right"] .swipeUnder { background: var(--ok); color: var(--panel); }
+.swipeRow[data-armed][data-swipe="left"] .swipeUnder { background: var(--brand); color: var(--brand-ink); }
+@media (prefers-reduced-motion: reduce) { .swipeRow[data-settling] > .feedRow, .swipeUnder { transition: none; } }

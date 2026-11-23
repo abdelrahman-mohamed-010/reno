@@ -17,7 +17,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const compact = useCompactLayout();
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
-    openItem, move, reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
+    openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
     showItem, showShortcuts, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
@@ -42,7 +42,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
         <span className="groupSwitch"><GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/></span>
       </div>
       <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect}
-        groups={groups} groupBy={groupBy} isCollapsed={isCollapsed} toggleGroup={toggleGroup} reviewGroup={reviewGroup} attention={attention}/>
+        groups={groups} groupBy={groupBy} isCollapsed={isCollapsed} toggleGroup={toggleGroup} reviewGroup={reviewGroup} toggleReviewed={toggleReviewed} attention={attention}/>
       {selection.length > 0
         ? <div className="selectionBar" role="region" aria-label="Selection">
           <strong role="status">{selection.length} selected</strong>
