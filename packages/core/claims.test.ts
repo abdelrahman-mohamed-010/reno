@@ -276,6 +276,8 @@ describe('statement state', () => {
 describe('claim sources', () => {
   it.each([
     [{ app: 'slack', type: 'message' }, 'Slack message'],
+    [{ app: 'slack', type: 'message_scheduled' }, 'Slack message'],
+    [{ app: 'slack', type: 'file_share' }, 'Slack message with a file'],
     [{ app: 'linear', type: 'issue_create' }, 'New Linear issue'],
     [{ app: 'github', type: 'pr_open' }, 'Pull request description'],
     [{ app: 'github', type: 'comment' }, 'GitHub comment'],
@@ -284,6 +286,8 @@ describe('claim sources', () => {
   });
   it.each([
     { app: 'other', type: 'report' }, { app: 'github', type: 'push' }, { app: 'github', type: 'comment_delete' },
+    // A draft hasn't reached anyone yet.
+    { app: 'slack', type: 'message_draft' },
   ])('ignores anything else: %j', (item) => expect(claimSource({ ...item, result: 'ok', content: 'Merged #42 and CI is green.' })).toBeUndefined());
   it('ignores failed or empty messages', () => {
     expect(claimSource({ app: 'slack', type: 'message', result: 'error', content: 'Merged #42 and CI is green.' })).toBeUndefined();

@@ -1,4 +1,5 @@
 // Claim checks: pure rules shared by the server and the web app. See docs/claims.md.
+import { slackMessageTypes } from './capture-rules';
 import { linearReviewSubmission } from './comments';
 
 export const checkNames = [
@@ -535,7 +536,7 @@ const pullRequestText = /^(?:pr_open|pr_edit|create_pull_request|update_pull_req
 /** Which captured actions are messages the agent sent to people in the user's name. */
 export function claimSource({ app, type, result, content }: SourceAction): { source: string } | undefined {
   if (result !== 'ok' || !content || content.trim().length < 12) return undefined;
-  if (app === 'slack' && (type === 'message' || type === 'message_edit')) return { source: 'Slack message' };
+  if (app === 'slack' && slackMessageTypes.has(type)) return { source: type === 'file_share' ? 'Slack message with a file' : 'Slack message' };
   if (app === 'github' && pullRequestText.test(type)) return { source: 'Pull request description' };
   const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
   if (linearReviewSubmission({ app, type })) return { source: 'Linear code review' };

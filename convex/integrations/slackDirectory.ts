@@ -33,10 +33,15 @@ export const saveNames = internalMutation({
     if (!item || item.workspaceId !== workspaceId || item.app !== 'slack' || connection?.encryptedToken !== encryptedToken) return false;
     const knownPeople = new Map([...(item.slackNames?.people ?? []), ...people].map((person) => [person.id, person]));
     const name = item.slackNames?.channel ?? channel;
-    const target = name?.startsWith('DM with ') ? `to ${name.slice('DM with '.length)}` : `in ${name}`;
+    const person = name?.startsWith('DM with ') ? name.slice('DM with '.length) : undefined;
     // Only generic titles are renamed; a title with a real place already says where it went.
-    const title = name && item.title === 'Sent a Slack message' ? `Sent a message ${target}`
-      : name && item.title === 'Tried to send a Slack message' ? `Tried to post ${target}` : item.title;
+    const renamed: Record<string, string> = {
+      'Sent a Slack message': `Sent a message ${person ? `to ${person}` : `in ${name}`}`,
+      'Tried to send a Slack message': `Tried to post ${person ? `to ${person}` : `in ${name}`}`,
+      'Shared a file in Slack': `Shared a file ${person ? `with ${person}` : `in ${name}`}`,
+      'Scheduled a Slack message': `Scheduled a message ${person ? `to ${person}` : `in ${name}`}`,
+    };
+    const title = name ? renamed[item.title] ?? item.title : item.title;
     await ctx.db.patch('actions', item._id, { slackNames: { channel: name, people: [...knownPeople.values()] }, title, destination: name ?? item.destination });
     return true;
   },

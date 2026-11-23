@@ -203,6 +203,41 @@ describe('collector claim sources', () => {
   });
 });
 
+describe('Slack files, scheduled messages and drafts', () => {
+  const slack = (tool: string, tool_input: Record<string, unknown>, text: string) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 's', tool_name: `mcp__claude_ai_Slack__${tool}`, tool_use_id: tool,
+    tool_input, tool_response: [{ type: 'text', text }],
+  })?.record;
+
+  it('records a shared file with its caption as a message people see, linked to the file', () => {
+    const record = slack('slack_complete_file_upload', { file_id: 'F0FIXTURE01', channel_id: 'D0FIXTURE01', title: '1. Upload tab',
+      initial_comment: 'Six more screens for the same feature. CI is green on #42.' },
+    JSON.stringify({ result: 'File upload completed successfully!\n\nFile ID: F0FIXTURE01\nTitle: 1. Upload tab\nLink: https://acme.slack.com/files/U0FIXTURE01/F0FIXTURE01/1-upload-tab.png\n' }));
+    expect(record).toMatchObject({
+      content: 'Six more screens for the same feature. CI is green on #42.', destination: 'D0FIXTURE01',
+      refs: { channel: 'D0FIXTURE01', url: 'https://acme.slack.com/files/U0FIXTURE01/F0FIXTURE01/1-upload-tab.png' },
+    });
+    // The file's title names the file, not the place it went.
+    expect(classify(record!)).toMatchObject({ app: 'slack', type: 'file_share', title: 'Shared a file in Slack' });
+    const plain = slack('slack_complete_file_upload', { file_id: 'F0FIXTURE02', channel_id: 'C0ACMEENG01', title: '2. Review rows' }, '{"result":"File upload completed successfully!"}');
+    expect(plain?.content).toBeUndefined();
+    expect(classify(plain!)).toMatchObject({ type: 'file_share' });
+  });
+
+  it('leaves out getting an upload address: nobody sees anything yet', () => {
+    const record = slack('slack_get_file_upload_url', { filename: '1-upload-tab.png', content_length: 82324 }, '{"result":"Upload URL generated successfully!"}');
+    expect(record && classify(record)).toBeNull();
+  });
+
+  it('records a scheduled message, and a draft as a draft', () => {
+    const scheduled = slack('slack_schedule_message', { channel_id: 'C0ACMEENG01', message: 'Release is done.', post_at: 1795000000 }, '{"ok":true}');
+    expect(scheduled?.content).toBe('Release is done.');
+    expect(classify(scheduled!)).toMatchObject({ type: 'message_scheduled', title: 'Scheduled a Slack message' });
+    const draft = slack('slack_send_message_draft', { channel_id: 'C0ACMEENG01', message: 'Maybe ship today?' }, '{"ok":true}');
+    expect(classify(draft!)).toMatchObject({ type: 'message_draft', title: 'Drafted a Slack message' });
+  });
+});
+
 describe('Linear issue text', () => {
   it('captures the title and description of a new issue', () => {
     const record = normalize({
