@@ -186,6 +186,16 @@ describe('Convex collector and workspace capture', () => {
       item: { title: 'Sent a message to Fixture User', destination: 'DM with Fixture User', refs: { channel: 'D0FIXTURE42' } },
     });
     expect(fetch).toHaveBeenCalledTimes(2);
+    // A file the agent shared there is named the same way.
+    await t.run((ctx) => ctx.db.insert('actions', {
+      userId: user, id: 'slack-shared-file', sessionId: 'fixture', at: Date.now(), app: 'slack', type: 'file_share',
+      title: 'Shared a file in Slack', tool: 'mcp__claude_ai_Slack__slack_complete_file_upload', result: 'ok', destination: recipient,
+      content: 'Six more screens for the same feature.', refs: { channel: 'D0FIXTURE42' },
+    }));
+    await account.action(api.integrations.slackDirectory.loadNames, { actionId: 'slack-shared-file' });
+    await expect(account.query(api.inbox.items.item, { id: 'slack-shared-file' })).resolves.toMatchObject({
+      item: { title: 'Shared a file with Fixture User', destination: 'DM with Fixture User' },
+    });
   });
 
   it('paginates scoped inbox and session results without losing older or sparse matches', async () => {

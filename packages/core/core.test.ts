@@ -36,6 +36,17 @@ describe('capture rules', () => {
     expect(captureEnabled(defaultSettings, rule)).toBe(true);
     expect(captureEnabled({ ...defaultSettings, captureRules: { github_comment: false } }, rule)).toBe(false);
   });
+  it.each([
+    ['mcp__claude_ai_Slack__slack_send_message', 'slack_message'],
+    ['mcp__claude_ai_Slack__slack_complete_file_upload', 'slack_message'],
+    ['mcp__slack__files_upload_v2', 'slack_message'],
+    ['mcp__claude_ai_Slack__slack_schedule_message', 'slack_message'],
+    ['mcp__claude_ai_Slack__slack_send_message_draft', 'slack_other'],
+  ])('puts %s under %s: what people see counts as a message, a draft doesn’t', (tool, rule) => {
+    const action = classify(event(tool));
+    if (!action) throw new Error('Expected a classified action');
+    expect(actionCaptureRule(action)).toBe(rule);
+  });
 });
 
 describe('collector redaction', () => {

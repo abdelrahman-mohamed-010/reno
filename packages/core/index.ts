@@ -203,10 +203,22 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
       if (app === 'slack' && /^(?:(?:edit|update)_message|message_(?:edit|update)|chat_update)$/.test(normalized)) {
         return make(app, 'message_edit', event.result === 'error' ? 'Tried to edit a Slack message' : 'Edited a Slack message');
       }
+      // A bare channel ID isn't a readable place. Names are filled in when Slack is connected.
+      const place = destination && !slackId.test(destination) ? destination : undefined;
+      const failed = event.result === 'error';
+      // A draft stays with the person until they send it, so nobody else has seen it.
+      if (app === 'slack' && /^(?:send_message_draft|message_draft|draft_message|(?:create|save)_draft)$/.test(normalized)) {
+        return make(app, 'message_draft', failed ? 'Tried to draft a Slack message' : place ? `Drafted a message for ${place}` : 'Drafted a Slack message');
+      }
+      if (app === 'slack' && /(?:^|_)scheduled?_message$/.test(normalized)) {
+        return make(app, 'message_scheduled', failed ? 'Tried to schedule a Slack message' : place ? `Scheduled a message in ${place}` : 'Scheduled a Slack message');
+      }
+      // Finishing an upload posts the file, with its caption, where people see it. Getting an upload address doesn't.
+      if (app === 'slack' && /^(?:complete_file_upload|files?_upload(?:_v2)?|upload_files?|share_files?)$/.test(normalized)) {
+        return make(app, 'file_share', failed ? 'Tried to share a file in Slack' : place ? `Shared a file in ${place}` : 'Shared a file in Slack');
+      }
       if (app === 'slack' && /(?:post|send|reply)[_a-z]*message|reply_to/.test(normalized)) {
-        // A bare channel ID isn't a readable place. Names are filled in when Slack is connected.
-        const place = destination && !slackId.test(destination) ? destination : undefined;
-        if (event.result === 'error') return make(app, 'message', place ? `Tried to post in ${place}` : 'Tried to send a Slack message');
+        if (failed) return make(app, 'message', place ? `Tried to post in ${place}` : 'Tried to send a Slack message');
         return make(app, 'message', place ? `Sent a message in ${place}` : 'Sent a Slack message');
       }
       if (app === 'linear' && /^(?:update|save|create)_issue/.test(normalized)) {

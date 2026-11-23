@@ -293,7 +293,8 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
       // With several writes, a printed link may belong to another one.
       (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0])),
   });
-  const destination = text(input.channel_name ?? input.channel ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
+  // A Slack upload's title names the file, not the place, so the channel comes first.
+  const destination = text(input.channel_name ?? input.channel ?? input.channel_id ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
   const mutation = object(object(response.data).commentCreate ?? object(response.data).commentUpdate);
   const failed = event === 'PostToolUseFailure' || response.isError === true || response.ok === false || response.success === false ||
     Array.isArray(response.errors) && response.errors.length > 0 ||
@@ -309,6 +310,9 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const slackEdit = real?.app === 'slack' && real.type === 'message_edit';
   const slackEditBody = slackEdit && !failed ? string(message.text ?? response.text) : undefined;
   const outbound = real?.app === 'slack' || real?.app === 'linear';
+  // Claude's Slack connector answers a finished upload with the file's page: "Link: https://acme.slack.com/files/…".
+  const fileLink = real?.app === 'slack' && real.type === 'file_share' && !refs.url
+    ? safeUrl(string(response.result)?.match(/https:\/\/[\w-]+\.slack\.com\/files\/\S+/)?.[0]) : undefined;
   const pullRequest = real?.app === 'github' && /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(real.type);
   // gh prints the new pull request's URL. Its repo and number travel together: the PR may be in another repo
   // than the working folder (gh pr create --repo, or a cd first), and pairing the folder's repo with the URL's
@@ -326,8 +330,10 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), contentLimit)
       : change ? text(change.statement, contentLimit)
-      : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), contentLimit) : undefined,
+      : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ??
+        input.initial_comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), contentLimit) : undefined,
     ...(slackEdit && { refs: { ...refs, messageId: refs.messageId ?? text(input.ts ?? input.message_ts ?? input.messageTs ?? input.message_id ?? input.messageId, 40) } }),
+    ...(fileLink && { refs: { ...refs, url: fileLink } }),
     ...(printedUrl && printedPr && { refs: { ...refs, repo: printedUrl[1], pr: printedPr, url: `https://github.com/${printedUrl[1]}/pull/${printedPr}` } }),
     ...(printedUrls.length > 1 && { refs: { ...refs, url: undefined } }),
     ...(canonicalPr && !refs.url && !printedUrl && { refs: { ...refs, url: canonicalPr } }),
