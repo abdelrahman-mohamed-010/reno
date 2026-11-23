@@ -18,9 +18,12 @@ export function ActionStatus({ item, quiet = false }: { item: Action; quiet?: bo
               : quiet ? null : <Chip tone="mute">{item.claimNote === claimNotes.none ? 'No claims' : 'Captured'}</Chip>);
 }
 
+/** A note's first line with text, for the list's note mark. */
+const firstLine = (text: string) => text.split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, 140);
+
 export function FeedRow({ item, session, active, onClick }: { item: Action; session?: Session; active: boolean; onClick: () => void }) {
   return <ActivityRow id={`feed-${item.id}`} active={active} onClick={onClick} service={serviceOf(item)} title={displayTitle(item)}
     unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}
     preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination}
-    status={<ActionStatus item={item}/>}/>;
+    note={item.note && firstLine(item.note.text)} status={<ActionStatus item={item}/>}/>;
 }

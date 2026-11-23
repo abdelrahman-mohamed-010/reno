@@ -16,6 +16,7 @@ export const advancedFilters = {
     { value: 'false', label: 'Not true' }, { value: 'partly', label: 'Partly verified' }, { value: 'cant_tell', label: 'Can’t tell' },
     { value: 'true', label: 'Verified' }, { value: 'any', label: 'Has claims' },
   ] },
+  note: { label: 'Note', options: [{ value: 'with', label: 'Has a note' }] },
 } as const;
 export type AdvancedFilterKey = keyof typeof advancedFilters;
 export const advancedFilterKeys = Object.keys(advancedFilters) as AdvancedFilterKey[];
@@ -30,6 +31,7 @@ export function readAdvancedFilters(query: URLSearchParams) {
     result: filterValue(query, 'result', advancedFilters.result.options),
     agent: filterValue(query, 'agent', advancedFilters.agent.options),
     claims: filterValue(query, 'claims', advancedFilters.claims.options),
+    note: filterValue(query, 'note', advancedFilters.note.options),
   };
 }
 
@@ -39,7 +41,8 @@ export function matchesAdvancedFilters(item: Action, filters: AdvancedFilterValu
   return (!filters.review || Boolean(item.reviewed) === (filters.review === 'reviewed')) &&
     (!filters.result || item.result === filters.result) &&
     (!filters.agent || (item.agent ?? 'claude') === filters.agent) &&
-    (!filters.claims || claimMatches(item.claimState, filters.claims));
+    (!filters.claims || claimMatches(item.claimState, filters.claims)) &&
+    (!filters.note || Boolean(item.note));
 }
 
 /** "Not true" includes claims that stopped holding later, as in the claim chips. */

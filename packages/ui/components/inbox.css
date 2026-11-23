@@ -217,7 +217,9 @@
 }
 .rowStatus {
   @apply justify-self-end;
+  @apply flex items-center gap-(--space-2);
 }
+.rowNote { display: inline-flex; color: var(--note-edge); }
 .keyFooter {
   @apply flex-none;
   @apply min-h-[37px];
@@ -464,6 +466,40 @@ a.sessionTag:hover {
 }
 .footnote svg {
   @apply mt-(--space-1);
+}
+
+/* ---------------------------------------------------------------- your note */
+/* A sticky note at the top of the item, in the same paper and edge as the workflow canvas's notes. */
+.itemNote {
+  margin-top: var(--space-6); border: 1px solid var(--note-line); border-left: 3px solid var(--note-edge);
+  border-radius: var(--radius-card); background: var(--note-bg); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+.itemNote[data-editing] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--note-edge) 28%, transparent); }
+.itemNoteHead {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: var(--space-2) var(--space-3) 0 var(--space-5);
+  color: var(--note-muted); font-size: var(--text-xs);
+}
+.itemNoteHead strong { color: var(--ink-2); font-weight: 600; }
+.itemNoteActions { display: flex; margin-left: auto; opacity: 0; transition: opacity 120ms; }
+.itemNote:hover .itemNoteActions, .itemNote:focus-within .itemNoteActions { opacity: 1; }
+.itemNoteActions .uiButton { color: var(--note-muted); }
+.itemNoteActions .uiButton:hover { color: var(--ink); background: color-mix(in srgb, var(--note-edge) 16%, transparent); }
+.itemNoteBody { padding: var(--space-2) var(--space-5) var(--space-5); font-size: var(--text-md); }
+.itemNoteBody .markdown { color: inherit; }
+.itemNoteBody .markdown :not(pre) > code { background: color-mix(in srgb, var(--note-edge) 18%, transparent); }
+.itemNoteText {
+  display: block; width: 100%; min-height: 76px; max-height: 340px; field-sizing: content; resize: none; border: 0; outline: none;
+  padding: var(--space-2) var(--space-5) var(--space-3); background: transparent; color: inherit; font: var(--text-md)/1.55 var(--font);
+}
+.itemNoteText::placeholder { color: var(--note-muted); }
+.itemNoteFoot {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3) var(--space-5);
+}
+/* The header's note button: a dot says the item has a note. */
+.noteToggle { position: relative; }
+.noteToggle[data-has-note]::after {
+  content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border: 1.5px solid var(--panel); border-radius: 50%;
+  background: var(--note-edge);
 }
 
 /* ---------------------------------------------------------------- session timeline */

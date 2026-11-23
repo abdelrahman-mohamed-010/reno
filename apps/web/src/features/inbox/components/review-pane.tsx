@@ -1,10 +1,11 @@
 import { Link } from 'react-router';
 import {
-  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag,
+  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag, ItemNote,
   MessageBody, MessageSurface,
 } from '@reno/ui';
-import { agentName, displayTitle, flagLabel, flagReasons, serviceOf, type Action, type Session } from '@reno/core';
+import { agentName, displayTitle, flagLabel, flagReasons, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
+import { useItemNote } from '../hooks/use-item-note';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { SessionTimelineSection, type OpenItem } from './session-timeline';
 import { CommentCard } from './comment-card';
@@ -60,13 +61,16 @@ type ReviewProps = {
   onSessionLink?: () => void;
   /** Opens another item of the same session from its timeline. */
   openItem: OpenItem;
+  /** Each new value opens the note on the item shown (the inbox's N shortcut). */
+  noteRequest?: number;
   onMove: (amount: number) => void;
   onBack: () => void;
   onReview: () => void;
 };
 
-export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, onMove, onBack, onReview }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, noteRequest, onMove, onBack, onReview }: ReviewProps) {
   const review = useReviewPane(item, session);
+  const note = useItemNote(item, noteRequest);
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
       author={authorOf(item)} facts={review.facts} date={review.date} time={review.time} source={review.source}
@@ -82,6 +86,8 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
         </Button>
         <UndoButton item={item} workspaceId={review.workspaceId}/>
       </>}>
+      {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
+        onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
       {review.failed && <Callout tone="bad" icon="alert" title="Failed" className="mt-(--space-7)">{item.error ?? 'The tool reported an error.'}</Callout>}
       <FlagReasons item={item}/>
       <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
@@ -110,6 +116,8 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
+      {item && <IconButton icon="note" label={note.text ? 'Edit your note (N)' : 'Add a note (N)'} className="noteToggle" aria-keyshortcuts="N"
+        aria-pressed={note.editing} data-has-note={note.text ? '' : undefined} onClick={note.toggle}/>}
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
       {item && <ActivityActionsMenu item={item} source={review?.source} claims={review?.claims}/>}

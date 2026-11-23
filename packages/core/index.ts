@@ -41,7 +41,12 @@ export type Action = ActionData & {
   agent?: 'cursor';
   /** Set when a workflow put the item in Needs attention, naming the workflow as the reason. */
   workflowFlag?: { workflowId: string; name: string; at: number };
+  /** The person's own note on the item, in Markdown. */
+  note?: { text: string; at: number };
 };
+
+/** The longest note on an item. */
+export const noteLimit = 4_000;
 export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {
   id: string; repo?: string; branch?: string; folder?: string; machineLabel?: string; startedAt: number; endedAt?: number;

@@ -16,7 +16,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const compact = useCompactLayout();
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
-    openItem, move, markSelected, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
+    openItem, noteRequest, move, markSelected, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -39,11 +39,11 @@ export function InboxPage({ attention }: { attention: boolean }) {
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
       </div>
       <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} attention={attention}/>
-      {count > 0 && <div className="keyFooter"><span><Kbd>J</Kbd><Kbd>K</Kbd> Move</span><span><Kbd>Enter</Kbd> Open</span><span><Kbd>E</Kbd> Review</span></div>}
+      {count > 0 && <div className="keyFooter"><span><Kbd>J</Kbd><Kbd>K</Kbd> Move</span><span><Kbd>Enter</Kbd> Open</span><span><Kbd>E</Kbd> Review</span><span><Kbd>N</Kbd> Note</span></div>}
     </section>}
     detail={<ReviewPane item={selected?.item} session={selected?.session} loading={loadingSelection || feed.status === 'LoadingFirstPage'}
       viewTitle={viewTitle} total={pageIndex < 0 ? 1 : count} index={Math.max(0, pageIndex)}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
-      openItem={openItem} onMove={move} onBack={closeDetail} onReview={markSelected}
+      openItem={openItem} noteRequest={noteRequest} onMove={move} onBack={closeDetail} onReview={markSelected}
       expanded={sidebarHidden} onExpand={compact ? undefined : toggleSidebar}/>}/>;
 }

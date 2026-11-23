@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { usePaginatedQuery, useQuery } from 'convex/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { needsAttention, type Action } from '@reno/core';
@@ -18,6 +18,7 @@ export function useInbox(attention: boolean) {
   const { showDetail, closeDetail } = useShell();
   const { workspaceId } = useWorkspace();
   const [query, setQuery] = useSearchParams();
+  const [noteRequest, setNoteRequest] = useState(0);
   const mark = useReviewActions();
   const apps = [...new Set(query.getAll('app').filter(isApp))].sort();
   const sessions = [...new Set(query.getAll('session').filter(Boolean))].sort();
@@ -35,7 +36,7 @@ export function useInbox(attention: boolean) {
   const loadingSelection = Boolean(pinnedId) && pinned === undefined;
   const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!range || (pinned.item.at >= range.after && pinned.item.at < range.before)) && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
     (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||
-      [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch]
+      [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch, pinned.item.note?.text]
         .some((value) => value?.toLowerCase().includes(term.toLowerCase())));
   const selected = selectedIndex >= 0 ? feed.results[selectedIndex] : loadingSelection ? undefined : matchesFilters ? pinned : feed.results[0];
   const pageIndex = selectedIndex >= 0 ? selectedIndex : matchesFilters ? -1 : 0;
@@ -111,11 +112,18 @@ export function useInbox(attention: boolean) {
     document.querySelector<HTMLElement>('.reviewFooter button')?.focus();
   }
 
-  useInboxShortcuts({ move, review: markSelected, open: openSelected });
+  /** N: the note on the item shown, opened in its pane. */
+  function noteSelected() {
+    if (!selected) return;
+    selectItem(selected.item);
+    setNoteRequest((request) => request + 1);
+  }
+
+  useInboxShortcuts({ move, review: markSelected, open: openSelected, note: noteSelected });
 
   const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
   return {
-    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move, markSelected,
+    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, noteRequest, move, markSelected,
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed: () => void mark(unreviewed, true),
   };
 }

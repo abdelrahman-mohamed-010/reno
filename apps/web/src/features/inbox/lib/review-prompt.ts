@@ -71,5 +71,6 @@ export function reviewPrompt({ item, claims, reviewUrl, sourceUrl }: {
     lines.push('', '## Captured text', '', textBlock(content));
   }
   if (claims?.length) lines.push('', '## Claim checks', '', claims.map(claimBlock).join('\n\n'));
+  if (item.note) lines.push('', '## My note', '', textBlock(item.note.text));
   return `${lines.join('\n')}\n`;
 }

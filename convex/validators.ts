@@ -60,6 +60,8 @@ export const action = v.object({
   agent: v.optional(v.literal('cursor')),
   // Set when a workflow marked the item as needing attention. Shown on the card as the reason.
   workflowFlag: v.optional(v.object({ workflowId: v.string(), name: v.string(), at: v.number() })),
+  // The person's own note on the item. Never sent anywhere, except in a prompt they copy.
+  note: v.optional(v.object({ text: v.string(), at: v.number() })),
 });
 export const claimCheck = v.object({
   name: v.string(),

@@ -3,6 +3,7 @@ import { Slot } from 'radix-ui';
 import { Avatar } from '../primitives/avatar';
 import { Button, Hint, IconButton } from '../primitives/button';
 import { Icon, Logo, type IconName } from '../primitives/icon';
+import { RichText } from './markdown';
 
 type ActivityTime = { text: string; dateTime: string };
 type ActivitySource = { href: string; label: string };
@@ -92,6 +93,40 @@ export function ActivitySection({ title, detail, children }: { title: string; de
   </section>;
 }
 
+/**
+ * The person's own note on an item: a sticky note at the top of it, like the ones on the workflow canvas. Markdown
+ * when read; a text box with Save and Cancel when written (Ctrl+Enter saves, Esc cancels).
+ */
+export function ItemNote({ text, draft, editing, saving, limit, onDraft, onEdit, onSave, onCancel, onDelete }: {
+  text: string; draft: string; editing: boolean; saving: boolean; limit: number;
+  onDraft: (text: string) => void; onEdit: () => void; onSave: () => void; onCancel: () => void; onDelete: () => void;
+}) {
+  return <section className="itemNote" data-editing={editing || undefined} aria-label="Your note">
+    <header className="itemNoteHead">
+      <Icon name="note" size={14}/><strong>Note</strong>
+      {!editing && <span className="itemNoteActions">
+        <IconButton icon="edit" label="Edit note" size="sm" onClick={onEdit}/>
+        <IconButton icon="trash" label="Delete note" size="sm" onClick={onDelete}/>
+      </span>}
+    </header>
+    {editing
+      ? <>
+        <textarea className="itemNoteText" aria-label="Note" value={draft} autoFocus maxLength={limit} rows={3}
+          placeholder="Why you reviewed it, who you asked to fix it, what to check later. Markdown works."
+          onChange={(event) => onDraft(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSave(); }
+          }}/>
+        <footer className="itemNoteFoot">
+          <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>Save</Button>
+        </footer>
+      </>
+      : <div className="itemNoteBody"><RichText>{text}</RichText></div>}
+  </section>;
+}
+
 export type TimelineEntry = {
   id: string; time: ActivityTime; service: string; title: string; status?: ReactNode;
   /** The item being reviewed. It isn't a link. */
@@ -138,16 +173,21 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
   </ol>;
 }
 
-export function ActivityRow({ title, service, preview, initial, time, unread, status, active, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
+export function ActivityRow({ title, service, preview, initial, time, unread, status, active, note, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
   title: string; service: string; preview?: string; initial: string; time: ActivityTime;
   unread: boolean; status: ReactNode; active: boolean;
+  /** The first line of the person's note, shown when they point at the note mark. */
+  note?: string;
 }) {
   return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active}>
     <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={18}/>}/>
     <span className="rowTitle">{unread && <i className="unreadDot" aria-hidden="true"/>}<span>{title}</span></span>
     <time dateTime={time.dateTime}>{time.text}</time>
     <span className="rowPreview"><b>{initial}</b><span>{preview}</span></span>
-    <span className="rowStatus">{status}</span>
+    <span className="rowStatus">
+      {note && <Hint label={note}><span className="rowNote" role="img" aria-label={`Note: ${note}`}><Icon name="note" size={13}/></span></Hint>}
+      {status}
+    </span>
   </Button>;
 }
 

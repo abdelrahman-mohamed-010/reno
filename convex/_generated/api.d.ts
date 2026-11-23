@@ -31,6 +31,7 @@ import type * as inbox_items from "../inbox/items.js";
 import type * as inbox_lib_commentSource from "../inbox/lib/commentSource.js";
 import type * as inbox_lib_githubComments from "../inbox/lib/githubComments.js";
 import type * as inbox_lib_undo from "../inbox/lib/undo.js";
+import type * as inbox_notes from "../inbox/notes.js";
 import type * as inbox_sessions from "../inbox/sessions.js";
 import type * as inbox_undo from "../inbox/undo.js";
 import type * as integrations_connections from "../integrations/connections.js";
@@ -124,6 +125,7 @@ declare const fullApi: ApiFromModules<{
   "inbox/lib/commentSource": typeof inbox_lib_commentSource;
   "inbox/lib/githubComments": typeof inbox_lib_githubComments;
   "inbox/lib/undo": typeof inbox_lib_undo;
+  "inbox/notes": typeof inbox_notes;
   "inbox/sessions": typeof inbox_sessions;
   "inbox/undo": typeof inbox_undo;
   "integrations/connections": typeof integrations_connections;
