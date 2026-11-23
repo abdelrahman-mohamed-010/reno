@@ -8,7 +8,10 @@
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
 </p>
 
-<img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. Claude Code reports in Slack that a checkout timeout is fixed. Sentry records seven new events after the fix, so Reno marks the claim as stopped holding and suggests a reply in Slack. The list also shows a dropped database table, a false claim on a Linear issue and a failed Vercel deploy.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-demo-dark.gif">
+  <img src="docs/images/reno-demo-light.gif" alt="Claude Code works through a task with permission prompts off: it opens pull request #318, then tells #releases that #318 is merged and CI is green. Reno records each action as it lands, checks the message and marks it partly true, since CI passed but #318 is still open, with a reply ready for the thread. It also flags the agent dropping a production table.">
+</picture>
 
 ---
 
@@ -21,7 +24,15 @@ Claude Code and Cursor now comment on pull requests, post in Slack and close Lin
 - **Workflows.** Decide what happens next: a Slack message or an email when a claim is false, a CI check on pull requests agents open, a second look an hour later, or a daily digest. Start from a template, or describe it and let Ask Reno build the draft.
 - **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send the Slack messages and emails your workflows ask for, and perform supported actions such as Undo or Post correction when you request them (or when a workflow you opted in does, after a cancel window). Stored integration tokens are encrypted.
 
-<img src="docs/images/reno-workflows-light.png" alt="A Reno workflow on the canvas: when a claim couldn’t be fully checked, wait an hour and check it again. If the result changed, send a Slack message to #agent-alerts; if not, and you haven’t reviewed it, mark the item as needing attention.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-inbox-dark.png">
+  <img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. Claude Code reports in Slack that a checkout timeout is fixed. Sentry records seven new events after the fix, so Reno marks the claim as stopped holding and suggests a reply in Slack. The list also shows a dropped database table, a false claim on a Linear issue and a failed Vercel deploy.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-workflows-dark.png">
+  <img src="docs/images/reno-workflows-light.png" alt="A Reno workflow on the canvas: when a claim couldn’t be fully checked, wait an hour and check it again. If the result changed, send a Slack message to #agent-alerts; if not, and you haven’t reviewed it, mark the item as needing attention.">
+</picture>
 
 Works with **Claude Code** and **Cursor's agent** (beta), checks against **GitHub**, **Linear**, **Slack** and **Sentry**, and records database changes in **Supabase**, **Neon**, **PlanetScale**, **PostgreSQL**, **MySQL**, **MongoDB** and **Redis**.
 
