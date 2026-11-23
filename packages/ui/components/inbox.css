@@ -322,6 +322,13 @@ a.sessionTag:hover {
   @apply w-[18px];
   @apply p-0;
 }
+/* The service's mark and an arrow, so "open it there" reads at a glance next to the toolbar's icons. */
+.openInService.uiButton {
+  @apply gap-[3px] px-[7px] text-ink-3;
+}
+.openInService.uiButton:hover {
+  @apply text-ink;
+}
 .reviewBody {
   @apply p-(--space-8);
 }
