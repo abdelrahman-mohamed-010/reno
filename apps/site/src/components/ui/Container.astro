@@ -1,0 +1,10 @@
+---
+/** The page column: 1160px wide, a 20px gutter on phones and 32px from tablets up. */
+interface Props {
+  class?: string
+  size?: 'page' | 'prose'
+}
+const { class: className, size = 'page' } = Astro.props
+---
+
+<div class:list={['mx-auto w-full px-5 sm:px-8', size === 'page' ? 'max-w-page' : 'max-w-prose', className]}><slot /></div>

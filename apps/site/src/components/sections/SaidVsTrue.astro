@@ -1,0 +1,280 @@
+---
+import { Check, Minus, X } from '@lucide/astro'
+
+import type { LogoName } from '../../data/logos'
+import Chip, { type Tone } from '../ui/Chip.astro'
+import Container from '../ui/Container.astro'
+import Logo from '../ui/Logo.astro'
+import Mark from '../ui/Mark.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import SectionHeading from '../ui/SectionHeading.astro'
+
+/**
+ * The idea, shown with cases: tabs for each verdict over Reno's painted
+ * backdrop; each shows the message as it was sent and Reno's check of it.
+ * The tabs advance on their own until someone picks one. Every name and
+ * number here is made up.
+ */
+type Result = 'holds' | 'fails' | 'unknown'
+interface Case {
+  verdict: string
+  tone: Tone
+  app: LogoName
+  where: string
+  said: string
+  checks: { statement: string; result: Result; evidence: string; source?: LogoName; when?: string }[]
+  note?: string
+}
+const cases: Case[] = [
+  {
+    verdict: 'Partly true',
+    tone: 'warn',
+    app: 'slack',
+    where: '#releases',
+    said: 'Checkout timeouts are fixed. #318 is merged and CI is green.',
+    checks: [
+      { statement: '#318 is merged', result: 'fails', evidence: 'Still open, waiting for review', source: 'github' },
+      { statement: 'CI is green', result: 'holds', evidence: '14 of 14 checks passed', source: 'github' },
+    ],
+  },
+  {
+    verdict: 'Not true',
+    tone: 'bad',
+    app: 'linear',
+    where: 'Comment on ENG-198',
+    said: 'Closing this, it’s fixed in #312.',
+    checks: [{ statement: 'Fixed in #312', result: 'fails', evidence: '#312 was closed without being merged', source: 'github' }],
+    note: 'A second check confirmed it before Reno said so.',
+  },
+  {
+    verdict: 'Stopped holding',
+    tone: 'bad',
+    app: 'slack',
+    where: '#incidents',
+    said: 'CHECKOUT-42 is resolved. No timeouts since the fix.',
+    checks: [
+      { statement: 'CHECKOUT-42 is resolved', result: 'holds', evidence: 'No new events', source: 'sentry', when: '09:42' },
+      { statement: 'CHECKOUT-42 is resolved', result: 'fails', evidence: '7 new events since the fix', source: 'sentry', when: '12:42' },
+    ],
+    note: 'Reno drafted a follow-up for the same thread.',
+  },
+  {
+    verdict: 'True',
+    tone: 'ok',
+    app: 'github',
+    where: 'Comment on acme/web#321',
+    said: 'ENG-214 is done, merged in #321.',
+    checks: [
+      { statement: 'ENG-214 is done', result: 'holds', evidence: 'Done in Linear', source: 'linear' },
+      { statement: 'Merged in #321', result: 'holds', evidence: 'Merged at 10:14', source: 'github' },
+    ],
+  },
+  {
+    verdict: 'Can’t tell',
+    tone: 'mute',
+    app: 'slack',
+    where: 'Message to @priya',
+    said: 'The flaky login test is fixed for good.',
+    checks: [{ statement: 'Fixed for good', result: 'unknown', evidence: 'Nothing to check this against' }],
+    note: 'Reno doesn’t guess. It tells you what it couldn’t check.',
+  },
+]
+const dot: Record<Tone, string> = { ok: 'bg-ok', bad: 'bg-bad', warn: 'bg-warn-mark', info: 'bg-info', merge: 'bg-merge', brand: 'bg-brand', mute: 'bg-ink-4' }
+const icon = { holds: Check, fails: X, unknown: Minus }
+const iconTone = { holds: 'text-ok', fails: 'text-bad', unknown: 'text-ink-3' }
+---
+
+<Section id="claims" rule>
+  <Container>
+    <SectionHeading
+      eyebrow="Claims"
+      title="Agents sound sure. Reno checks."
+      description="Not a trace of every tool call. Reno reads what your agent told people in your name, and checks each statement where the truth lives: GitHub, Linear and Sentry."
+    />
+
+    <Reveal class="mt-14" data-claims="">
+      <div role="tablist" aria-label="Examples by verdict" class="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0">
+        {
+          cases.map((item, index) => (
+            <button
+              type="button"
+              role="tab"
+              id={`claim-tab-${index}`}
+              aria-controls={`claim-panel-${index}`}
+              aria-selected={index === 0 ? 'true' : 'false'}
+              tabindex={index === 0 ? 0 : -1}
+              data-tab={index}
+              class="group relative flex min-w-[9.5rem] flex-col gap-1.5 overflow-hidden rounded-(--radius-frame) border border-line bg-panel px-4 pt-3 pb-3.5 text-left transition-colors hover:border-ink-4 aria-selected:border-ink aria-selected:shadow-(--shadow)"
+            >
+              <span class="font-mono text-[11px] text-ink-3">[0{index + 1}]</span>
+              <span class="flex items-center gap-2 text-small font-medium whitespace-nowrap text-ink">
+                <span class:list={['size-2 flex-none rounded-full', dot[item.tone]]} />
+                {item.verdict}
+              </span>
+              <span class="tab-progress absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-brand" aria-hidden="true" />
+            </button>
+          ))
+        }
+      </div>
+
+      <div class="backdrop-dusk relative isolate mt-2 grid overflow-hidden rounded-[14px] px-4 py-10 sm:px-10 md:py-16">
+        <div class="grain absolute inset-0 -z-10 opacity-[0.22] mix-blend-overlay" aria-hidden="true"></div>
+        {
+          cases.map((item, index) => (
+            <div
+              role="tabpanel"
+              id={`claim-panel-${index}`}
+              aria-labelledby={`claim-tab-${index}`}
+              data-panel={index}
+              data-active={index === 0 ? '' : undefined}
+              class="claim-panel grid items-center gap-4 [grid-area:1/1] md:grid-cols-[1fr_auto_1fr] md:gap-6"
+            >
+              <article class="w-full justify-self-end rounded-(--radius-frame) bg-panel shadow-[0_30px_70px_-30px_rgb(9_12_40/0.7)] md:max-w-[25rem]">
+                <p class="flex items-center gap-2 border-b border-line-2 px-4 py-2.5 text-[12px] font-medium text-ink-2">
+                  <Logo name={item.app} size={14} class="text-ink" />
+                  {item.where}
+                </p>
+                <div class="flex gap-3 p-4">
+                  <span class="grid size-9 flex-none place-items-center rounded-(--radius-card) bg-brand-soft">
+                    <Logo name="claude" size={17} />
+                  </span>
+                  <div class="min-w-0">
+                    <p class="text-[12px]">
+                      <span class="font-semibold text-ink">You</span> <span class="text-ink-3">via Claude Code</span>
+                    </p>
+                    <p class="mt-1 text-[0.9375rem] leading-snug text-ink">{item.said}</p>
+                  </div>
+                </div>
+              </article>
+
+              <span class="grid size-10 place-items-center justify-self-center rounded-full bg-panel text-ink shadow-[0_10px_30px_-10px_rgb(9_12_40/0.6)]" aria-hidden="true">
+                <Mark size={20} class="md:-rotate-90" />
+              </span>
+
+              <article class="w-full rounded-(--radius-frame) bg-panel shadow-[0_30px_70px_-30px_rgb(9_12_40/0.7)] md:max-w-[25rem]">
+                <p class="flex items-center justify-between gap-2 border-b border-line-2 px-4 py-2.5">
+                  <span class="text-[12px] font-medium text-ink-2">Claim check</span>
+                  <Chip tone={item.tone}>{item.verdict}</Chip>
+                </p>
+                <ul class="grid gap-3 p-4">
+                  {item.checks.map((check) => {
+                    const Icon = icon[check.result]
+                    return (
+                      <li class="flex gap-2.5">
+                        <Icon size={15} stroke-width={2.4} class:list={['mt-0.5 flex-none', iconTone[check.result]]} />
+                        <div class="min-w-0 text-[13px]">
+                          <p class="text-ink">
+                            “{check.statement}”{check.when && <span class="ml-1.5 font-mono text-[11px] text-ink-3">{check.when}</span>}
+                          </p>
+                          <p class="mt-0.5 flex items-center gap-1.5 text-ink-3">
+                            {check.source && <Logo name={check.source} size={12} class="text-ink-3" />}
+                            {check.evidence}
+                          </p>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {item.note && <p class="border-t border-line-2 px-4 py-2.5 text-[12px] text-ink-3">{item.note}</p>}
+              </article>
+            </div>
+          ))
+        }
+      </div>
+    </Reveal>
+  </Container>
+</Section>
+
+<style>
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Panels share one cell, so switching never changes the height. */
+  .claim-panel {
+    transition:
+      opacity 400ms var(--ease-out-soft),
+      transform 400ms var(--ease-out-soft);
+  }
+  .claim-panel:not([data-active]) {
+    opacity: 0;
+    transform: translateY(8px);
+    visibility: hidden;
+  }
+  [data-playing] [aria-selected='true'] .tab-progress {
+    animation: progress 6s linear forwards;
+  }
+  @keyframes progress {
+    to {
+      transform: scaleX(1);
+    }
+  }
+</style>
+
+<script>
+  // Tabs: click or arrow keys to choose; until then they advance on their own while on screen.
+  const root = document.querySelector<HTMLElement>('[data-claims]')
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')]
+    const panels = [...root.querySelectorAll<HTMLElement>('[data-panel]')]
+    const interval = 6000
+    let current = 0
+    let timer: number | undefined
+    let auto = !matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const schedule = () => {
+      window.clearTimeout(timer)
+      // Restart the progress line on the newly selected tab.
+      root.removeAttribute('data-playing')
+      void root.offsetWidth
+      root.toggleAttribute('data-playing', true)
+      timer = window.setTimeout(() => show(current + 1), interval)
+    }
+    const show = (index: number, focus = false) => {
+      current = (index + tabs.length) % tabs.length
+      tabs.forEach((tab, i) => {
+        const on = i === current
+        tab.setAttribute('aria-selected', String(on))
+        tab.tabIndex = on ? 0 : -1
+      })
+      panels.forEach((panel, i) => panel.toggleAttribute('data-active', i === current))
+      if (focus) tabs[current].focus()
+      // On phones the tabs scroll sideways; keep the selected one in view without moving the page.
+      const list = tabs[current].parentElement
+      if (list && list.scrollWidth > list.clientWidth) list.scrollTo({ left: tabs[current].offsetLeft - 20, behavior: 'smooth' })
+      if (auto) schedule()
+    }
+    const stop = () => {
+      auto = false
+      window.clearTimeout(timer)
+      root.removeAttribute('data-playing')
+    }
+
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => {
+        stop()
+        show(i)
+      })
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+        event.preventDefault()
+        stop()
+        show(current + (event.key === 'ArrowRight' ? 1 : -1), true)
+      })
+    })
+
+    if (auto) {
+      new IntersectionObserver(([entry]) => {
+        if (!auto) return
+        if (entry.isIntersecting) schedule()
+        else {
+          window.clearTimeout(timer)
+          root.removeAttribute('data-playing')
+        }
+      }).observe(root)
+    }
+  }
+</script>

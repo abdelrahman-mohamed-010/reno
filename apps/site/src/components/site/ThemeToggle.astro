@@ -1,0 +1,38 @@
+---
+import { Moon, Sun } from '@lucide/astro'
+
+/** Switches light and dark, and remembers the choice on this browser. */
+---
+
+<button
+  type="button"
+  data-theme-toggle=""
+  aria-label="Switch to dark theme"
+  class="grid size-9 place-items-center rounded-(--radius-card) text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+>
+  <Moon size={17} class="dark-hidden" />
+  <Sun size={17} class="light-hidden" />
+</button>
+
+<style>
+  :global([data-theme='dark']) .dark-hidden,
+  :global([data-theme='light']) .light-hidden {
+    display: none;
+  }
+</style>
+
+<script>
+  const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]')
+  const root = document.documentElement
+  const label = () => button?.setAttribute('aria-label', root.dataset.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme')
+  label()
+  button?.addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'
+    try {
+      localStorage.setItem('reno-site-theme', root.dataset.theme)
+    } catch {
+      // Private windows can refuse storage; the switch still works for this visit.
+    }
+    label()
+  })
+</script>

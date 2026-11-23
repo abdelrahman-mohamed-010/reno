@@ -1,0 +1,37 @@
+---
+import Button from '../ui/Button.astro'
+import Container from '../ui/Container.astro'
+import Logo from '../ui/Logo.astro'
+import Mark from '../ui/Mark.astro'
+import { links, nav } from '../../data/site'
+import ThemeToggle from './ThemeToggle.astro'
+
+/** The bar: clear over the hero, a line and a blur once the page scrolls. */
+---
+
+<header data-nav="" class="sticky top-0 z-40 border-b border-transparent transition-[background-color,border-color] duration-200 data-[scrolled]:border-line-2 data-[scrolled]:bg-(--page)/85 data-[scrolled]:backdrop-blur-md">
+  <Container class="flex h-16 items-center justify-between gap-6">
+    <a href="/" aria-label="Reno home" class="flex items-center gap-2 rounded-(--radius-card) text-ink">
+      <Mark size={28} />
+      <span class="text-[1.0625rem] font-semibold tracking-[-0.02em]">Reno</span>
+    </a>
+    <nav aria-label="Main" class="hidden items-center gap-1 md:flex">
+      {nav.map((item) => <a href={item.href} class="rounded-(--radius-card) px-3 py-2 text-small text-ink-2 transition-colors hover:text-ink">{item.label}</a>)}
+    </nav>
+    <div class="flex items-center gap-1.5">
+      <a href={links.repo} target="_blank" rel="noreferrer" class="hidden h-9 items-center gap-2 rounded-(--radius-card) px-3 text-small text-ink-2 transition-colors hover:bg-hover hover:text-ink sm:inline-flex">
+        <Logo name="github" size={16} />
+        GitHub
+      </a>
+      <ThemeToggle />
+      <Button href="#start" class="ml-1">Get started</Button>
+    </div>
+  </Container>
+</header>
+
+<script>
+  const bar = document.querySelector<HTMLElement>('[data-nav]')
+  const update = () => bar?.toggleAttribute('data-scrolled', window.scrollY > 8)
+  update()
+  addEventListener('scroll', update, { passive: true })
+</script>

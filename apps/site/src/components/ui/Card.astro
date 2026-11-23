@@ -1,0 +1,23 @@
+---
+/**
+ * A feature card: a stage on top that holds a small piece of real product UI,
+ * and the title and text under it.
+ */
+interface Props {
+  title: string
+  class?: string
+  /** The stage's height, so cards in a row line up. */
+  stageClass?: string
+}
+const { title, class: className, stageClass = 'h-52' } = Astro.props
+---
+
+<article class:list={['flex flex-col overflow-hidden rounded-(--radius-frame) border border-line bg-panel', className]}>
+  <div class:list={['relative flex flex-none items-center justify-center overflow-hidden border-b border-line-2 bg-(--stage) p-5 sm:p-7', stageClass]}>
+    <slot name="stage" />
+  </div>
+  <div class="flex flex-1 flex-col gap-2 p-5 sm:p-6">
+    <h3 class="text-h3 font-semibold text-ink">{title}</h3>
+    <p class="text-small text-ink-2 text-pretty"><slot /></p>
+  </div>
+</article>

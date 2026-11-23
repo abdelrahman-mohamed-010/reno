@@ -1,0 +1,75 @@
+---
+import { BellOff, Copy, Database } from '@lucide/astro'
+
+import inboxDark from '../../../../../docs/images/reno-inbox-dark.png'
+import inbox from '../../../../../docs/images/reno-inbox-light.png'
+import Card from '../ui/Card.astro'
+import Chip from '../ui/Chip.astro'
+import Container from '../ui/Container.astro'
+import Logo from '../ui/Logo.astro'
+import ProductShot from '../ui/ProductShot.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import SectionHeading from '../ui/SectionHeading.astro'
+
+/** The inbox as it really looks, then what it does once something is wrong. */
+const panel = 'w-full rounded-(--radius-card) border border-line bg-panel text-[12px] shadow-(--shadow)'
+---
+
+<Section id="features" rule>
+  <Container>
+    <SectionHeading
+      eyebrow="The inbox"
+      title="What they did in your name, in one place."
+      description="Pull requests, review comments, Slack messages, tickets, pushes and database writes: only what reached other people or changed something outside your machine."
+    />
+
+    <Reveal class="mt-14">
+      <ProductShot
+        image={inbox}
+        dark={inboxDark}
+        alt="Reno’s Needs attention inbox. Claude Code said in Slack that a checkout timeout was fixed; Sentry recorded seven new events after the fix, so Reno marks the claim as stopped holding and suggests a reply. The list also shows a dropped database table, a false claim on a Linear issue and a failed deploy."
+      />
+    </Reveal>
+
+    <div class="mt-4 grid gap-4 lg:grid-cols-3">
+      <Reveal as="div" class="flex">
+        <Card title="Correct it where it was said" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[300px] p-3`}>
+            <p class="flex items-center gap-1.5 text-[11px] font-medium text-ink-3"><Logo name="slack" size={12} /> Suggested reply in #incidents</p>
+            <p class="mt-2 text-ink">Update: CHECKOUT-42 is still happening, so the fix isn’t holding yet. I’m looking into it.</p>
+            <div class="mt-3 flex gap-1.5">
+              <span class="inline-flex h-6 items-center gap-1 rounded-(--radius-input) border border-line px-2 text-[11px] font-medium text-ink"><Copy size={11} /> Copy</span>
+              <span class="inline-flex h-6 items-center rounded-(--radius-input) bg-ink px-2 text-[11px] font-medium text-panel">Reply in the thread</span>
+            </div>
+          </div>
+          When a claim is wrong, Reno drafts the follow-up. One click posts it in the same thread, as you. Or delete the message, close the pull request or
+          edit the comment instead.
+        </Card>
+      </Reveal>
+
+      <Reveal as="div" delay={70} class="flex">
+        <Card title="Database changes, flagged" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[300px]`}>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5"><Database size={14} class="flex-none text-bad" /><span class="flex-1 truncate font-mono text-[11px] text-ink">drop table legacy_orders;</span><Chip tone="bad">Destructive</Chip></p>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5"><Logo name="supabase" size={14} /><span class="flex-1 truncate font-mono text-[11px] text-ink">update plans set price = 0</span><Chip tone="warn">Production</Chip></p>
+            <p class="flex items-center gap-2 px-3 py-2.5"><Logo name="postgres" size={14} /><span class="flex-1 truncate font-mono text-[11px] text-ink">insert into audit_log …</span><Chip>Recorded</Chip></p>
+          </div>
+          Writes to Postgres, MySQL, MongoDB, Redis, Supabase, Neon and PlanetScale, recorded without your database credentials. Reads and local databases
+          never leave your machine.
+        </Card>
+      </Reveal>
+
+      <Reveal as="div" delay={140} class="flex">
+        <Card title="Quiet unless it matters" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[300px]`}>
+            <p class="flex items-center justify-between border-b border-line-2 px-3 py-2.5"><span class="font-semibold text-ink">Today</span><span class="text-ink-3">24 actions</span></p>
+            <p class="flex items-center justify-between border-b border-line-2 px-3 py-2.5"><span class="flex items-center gap-2 text-ink"><span class="size-1.5 rounded-full bg-bad"></span>Need you</span><span class="font-medium text-bad">3</span></p>
+            <p class="flex items-center justify-between px-3 py-2.5 text-ink-3"><span class="flex items-center gap-2"><BellOff size={12} />Recorded quietly</span><span>21</span></p>
+          </div>
+          Failed writes, wrong claims and destructive changes go to Needs attention. Everything else is kept for when you look, without a single ping.
+        </Card>
+      </Reveal>
+    </div>
+  </Container>
+</Section>

@@ -1,0 +1,15 @@
+---
+/**
+ * Rises into place the first time it scrolls into view. Served fully visible;
+ * the hidden start applies only when scripts run (html.js).
+ */
+interface Props {
+  as?: 'div' | 'li' | 'article'
+  delay?: number
+  class?: string
+  [key: `data-${string}`]: string | undefined
+}
+const { as: Tag = 'div', delay = 0, class: className, ...rest } = Astro.props
+---
+
+<Tag {...rest} data-reveal="" class={className} style={delay ? `--reveal-delay: ${delay}ms` : undefined}><slot /></Tag>

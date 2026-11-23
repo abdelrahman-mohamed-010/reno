@@ -1,0 +1,73 @@
+---
+import Container from '../ui/Container.astro'
+import Mark from '../ui/Mark.astro'
+import { links } from '../../data/site'
+
+const columns = [
+  {
+    title: 'Product',
+    items: [
+      { label: 'How it works', href: '#how' },
+      { label: 'Claims', href: '#claims' },
+      { label: 'Inbox', href: '#features' },
+      { label: 'Workflows', href: '#workflows' },
+      { label: 'Self-host', href: '#start' },
+    ],
+  },
+  {
+    title: 'Docs',
+    items: [
+      { label: 'Run your own Reno', href: links.selfHosting },
+      { label: 'How claims are checked', href: links.claims },
+      { label: 'Security and your data', href: links.security },
+      { label: 'All docs', href: links.docs },
+    ],
+  },
+  {
+    title: 'Open source',
+    items: [
+      { label: 'GitHub', href: links.repo },
+      { label: 'Contributing', href: links.contributing },
+      { label: 'Report an issue', href: links.issues },
+      { label: 'License', href: links.license },
+    ],
+  },
+]
+---
+
+<footer class="border-t border-line-2">
+  <Container class="grid gap-12 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+    <div class="flex flex-col gap-4">
+      <a href="/" aria-label="Reno home" class="flex w-fit items-center gap-2 text-ink">
+        <Mark size={26} />
+        <span class="font-semibold tracking-[-0.02em]">Reno</span>
+      </a>
+      <p class="max-w-[34ch] text-small text-ink-3">The record of what your agents did in your name. Open source under AGPL-3.0; the collector is MIT.</p>
+    </div>
+    {
+      columns.map((column) => (
+        <nav aria-label={column.title} class="flex flex-col gap-3">
+          <p class="text-small font-medium text-ink">{column.title}</p>
+          <ul class="flex flex-col gap-2">
+            {column.items.map((item) => (
+              <li>
+                <a
+                  href={item.href}
+                  target={item.href.startsWith('http') ? '_blank' : undefined}
+                  rel={item.href.startsWith('http') ? 'noreferrer' : undefined}
+                  class="text-small text-ink-3 transition-colors hover:text-ink"
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))
+    }
+  </Container>
+  <Container class="flex flex-col justify-between gap-2 border-t border-line-2 py-6 text-micro text-ink-3 sm:flex-row">
+    <p>Claude Code, Cursor and the other names here belong to their owners. Reno isn't affiliated with them.</p>
+    <p>Screens use made-up data.</p>
+  </Container>
+</footer>
