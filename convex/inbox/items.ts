@@ -68,6 +68,36 @@ export const item = query({
   },
 });
 
+/** Actions loaded on each side of an item in its session's timeline; the rest is a link to the whole session. */
+export const timelineReach = 40;
+
+/**
+ * What the same agent run did around an item, in order: up to `timelineReach` actions before and after it, without
+ * their text. Null when the item isn't in this workspace.
+ */
+export const sessionTimeline = query({
+  args: { id: v.string(), workspaceId },
+  handler: async (ctx, { id, workspaceId }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    if (!item || item.workspaceId !== workspaceId) return null;
+    const [before, after] = await Promise.all([
+      ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', item.sessionId).lt('at', item.at)).order('desc').take(timelineReach + 1),
+      ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', item.sessionId).gte('at', item.at)).take(timelineReach + 2),
+    ]);
+    const later = after.filter((row) => row.id !== item.id);
+    const brief = (row: typeof item): Action => ({ ...toAction(row), content: undefined, error: undefined, commentEdit: undefined });
+    return {
+      actions: [...before.slice(0, timelineReach).reverse(), item, ...later.slice(0, timelineReach)].map(brief),
+      moreBefore: before.length > timelineReach,
+      moreAfter: later.length > timelineReach,
+    };
+  },
+});
+
 /** The same item for server code that already knows the signed-in user. */
 export const itemForUser = internalQuery({
   args: { userId: v.string(), id: v.string(), workspaceId },

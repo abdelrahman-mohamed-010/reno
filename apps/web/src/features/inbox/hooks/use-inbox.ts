@@ -1,8 +1,10 @@
+import type { MouseEvent } from 'react';
 import { usePaginatedQuery, useQuery } from 'convex/react';
-import { useLocation, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { needsAttention, type Action } from '@reno/core';
 import { useShell } from '@/features/app-shell';
 import { api } from '@/lib/convex';
+import { withQuery, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useSearchTerm } from '@/hooks/use-search-term';
 import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter,
@@ -12,6 +14,7 @@ import { useInboxShortcuts } from './use-inbox-shortcuts';
 
 export function useInbox(attention: boolean) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { showDetail, closeDetail } = useShell();
   const { workspaceId } = useWorkspace();
   const [query, setQuery] = useSearchParams();
@@ -73,6 +76,24 @@ export function useInbox(attention: boolean) {
     document.getElementById(`feed-${item.id}`)?.scrollIntoView({ block: 'nearest' });
   }
 
+  /** Another item, from the session timeline: selected here when the list has it, otherwise opened under All actions. */
+  function openItem(id: string) {
+    const listed = feed.results.find(({ item }) => item.id === id)?.item;
+    const next = new URLSearchParams(query);
+    next.set('item', id);
+    const href = listed ? withQuery(pathname, next) : workspaceHref(`/all?item=${encodeURIComponent(id)}`, workspaceId);
+    return {
+      href,
+      onOpen(event: MouseEvent<HTMLAnchorElement>) {
+        // A new tab or window opens the address as it is.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        if (listed) selectItem(listed, false);
+        else void navigate(href);
+      },
+    };
+  }
+
   function move(amount: number) {
     const next = feed.results[pageIndex + amount];
     if (next) selectItem(next.item, false);
@@ -94,7 +115,7 @@ export function useInbox(attention: boolean) {
 
   const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
   return {
-    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, move, markSelected,
+    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move, markSelected,
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed: () => void mark(unreviewed, true),
   };
 }

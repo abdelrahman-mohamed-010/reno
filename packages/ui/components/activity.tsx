@@ -1,7 +1,7 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from 'react';
 import { Slot } from 'radix-ui';
 import { Avatar } from '../primitives/avatar';
-import { Button, IconButton } from '../primitives/button';
+import { Button, Hint, IconButton } from '../primitives/button';
 import { Icon, Logo, type IconName } from '../primitives/icon';
 
 type ActivityTime = { text: string; dateTime: string };
@@ -90,6 +90,52 @@ export function ActivitySection({ title, detail, children }: { title: string; de
     <div className="sectionLabel"><h2>{title}</h2>{detail && <span>{detail}</span>}</div>
     {children}
   </section>;
+}
+
+export type TimelineEntry = {
+  id: string; time: ActivityTime; service: string; title: string; status?: ReactNode;
+  /** The item being reviewed. It isn't a link. */
+  current?: boolean;
+  /** About the same pull request, issue or channel as the item being reviewed. */
+  related?: boolean;
+  /** A long pause before this action, such as "40 min later". */
+  gap?: string;
+  href: string; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+};
+
+/**
+ * What the same agent run did around an item, in order, on a rail: the item ringed in the brand color, actions about
+ * the same thing marked, long pauses noted. Each other action opens with a click.
+ */
+export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }: {
+  entries: TimelineEntry[]; earlier: number; later: number; onEarlier: () => void; onLater: () => void;
+}) {
+  const more = (count: number, direction: 'earlier' | 'later', onClick: () => void) => count > 0 && <li className="timelineMore">
+    <Button size="sm" variant="ghost" onClick={onClick}><Icon name={direction === 'earlier' ? 'up' : 'down'} size={13}/>
+      Show {count} {direction}</Button>
+  </li>;
+  return <ol className="timeline">
+    {more(earlier, 'earlier', onEarlier)}
+    {entries.map((entry) => {
+      const row = <>
+        <span className="timelineDot" aria-hidden="true"/>
+        <time dateTime={entry.time.dateTime}>{entry.time.text}</time>
+        <Logo name={entry.service} size={14}/>
+        <span className="timelineTitle">{entry.title}</span>
+        {!entry.current && entry.related && <Hint label="About the same pull request, issue or channel as this item">
+          <span className="timelineRelated" role="img" aria-label="Related"><Icon name="link" size={12}/></span>
+        </Hint>}
+        <span className="timelineEnd">{entry.current && <span className="timelineHere">This item</span>}{entry.status}</span>
+      </>;
+      return <li key={entry.id} data-current={entry.current || undefined} data-related={entry.related || undefined}>
+        {entry.gap && <span className="timelineGap">{entry.gap}</span>}
+        {entry.current
+          ? <div className="timelineRow" aria-current="true">{row}</div>
+          : <a className="timelineRow" href={entry.href} onClick={entry.onOpen}>{row}</a>}
+      </li>;
+    })}
+    {more(later, 'later', onLater)}
+  </ol>;
 }
 
 export function ActivityRow({ title, service, preview, initial, time, unread, status, active, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {

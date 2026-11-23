@@ -7,7 +7,7 @@ import { ReviewPane } from './review-pane';
 import { ActivitySkeleton } from './skeletons';
 
 export function ActionPage() {
-  const { record, workspaceId, loading, href, goBack, review } = useActionPage();
+  const { record, workspaceId, loading, href, goBack, review, openItem } = useActionPage();
   if (!record) return <WorkspacePage>
     {loading ? <ActivitySkeleton/>
       : <Empty icon="inbox" title="Page unavailable" action={<Button asChild><Link to={workspaceHref(routes.inbox, workspaceId)}>Back to inbox</Link></Button>}>
@@ -19,7 +19,7 @@ export function ActionPage() {
     <WorkspaceMobileHeader/>
     <div className="flex min-h-0 grow flex-col [&_.detail]:grow">
       <ReviewPane item={item} session={session} viewTitle="Action review" total={1} index={0}
-        sessionHref={href} onMove={() => {}} onBack={goBack} onReview={review}/>
+        sessionHref={href} openItem={openItem} onMove={() => {}} onBack={goBack} onReview={review}/>
     </div>
   </>;
 }

@@ -6,6 +6,7 @@ import {
 import { agentName, displayTitle, flagLabel, flagReasons, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
 import { useReviewPane } from '../hooks/use-review-pane';
+import { SessionTimelineSection, type OpenItem } from './session-timeline';
 import { CommentCard } from './comment-card';
 import { SlackMessage } from './slack-message';
 import { ActivityActionsMenu } from './action-menu';
@@ -57,12 +58,14 @@ type ReviewProps = {
   onExpand?: () => void;
   sessionHref?: string;
   onSessionLink?: () => void;
+  /** Opens another item of the same session from its timeline. */
+  openItem: OpenItem;
   onMove: (amount: number) => void;
   onBack: () => void;
   onReview: () => void;
 };
 
-export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, onMove, onBack, onReview }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, onMove, onBack, onReview }: ReviewProps) {
   const review = useReviewPane(item, session);
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
@@ -98,6 +101,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
             </MessageBody>
           </MessageSurface>
         </ActivitySection>}
+      <SessionTimelineSection item={item} session={session} workspaceId={review.workspaceId} openItem={openItem} sessionHref={sessionHref}/>
       <CapturedAction item={item} workspaceId={review.workspaceId} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>
       <ConnectNudge item={item}/>
     </ActivityCard>

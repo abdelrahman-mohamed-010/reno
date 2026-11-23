@@ -4,9 +4,10 @@ import { activityTime } from '@/lib/format';
 import { glyph } from '../lib/session';
 import { claimLabel, claimTone } from '../lib/claims';
 
-export function FeedRow({ item, session, active, onClick }: { item: Action; session?: Session; active: boolean; onClick: () => void }) {
+/** The one chip that says most about an item. `quiet` leaves out the chip for an item with nothing to say ("Captured"). */
+export function ActionStatus({ item, quiet = false }: { item: Action; quiet?: boolean }) {
   const claim = item.claimState && <Chip tone={claimTone[item.claimState]}>{claimLabel(item.claimState)}</Chip>;
-  const status = item.result === 'error' ? <Chip tone="bad">Failed</Chip>
+  return item.result === 'error' ? <Chip tone="bad">Failed</Chip>
     : item.undone ? <Chip tone="mute">Undone</Chip>
     : claimAlarm(item.claimState) ? claim
       : item.sentryOutcome && item.sentryOutcome.events > 0 ? <Chip tone="warn">New events</Chip>
@@ -14,8 +15,12 @@ export function FeedRow({ item, session, active, onClick }: { item: Action; sess
         : item.app === 'database' && item.refs.destructive ? <Chip tone="bad">Destructive</Chip>
           : item.app === 'database' && item.refs.environment === 'production' ? <Chip tone="warn">Production</Chip>
             : claim || (item.claimNote === claimNotes.checking ? <Chip tone="info">{claimLabel('checking')}</Chip>
-              : <Chip tone="mute">{item.claimNote === claimNotes.none ? 'No claims' : 'Captured'}</Chip>);
+              : quiet ? null : <Chip tone="mute">{item.claimNote === claimNotes.none ? 'No claims' : 'Captured'}</Chip>);
+}
+
+export function FeedRow({ item, session, active, onClick }: { item: Action; session?: Session; active: boolean; onClick: () => void }) {
   return <ActivityRow id={`feed-${item.id}`} active={active} onClick={onClick} service={serviceOf(item)} title={displayTitle(item)}
     unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}
-    preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination} status={status}/>;
+    preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination}
+    status={<ActionStatus item={item}/>}/>;
 }
