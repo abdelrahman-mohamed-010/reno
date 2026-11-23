@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
-import { Button } from '../primitives/button';
+import { Button, Hint } from '../primitives/button';
 import { Icon, type IconName } from '../primitives/icon';
-import { Popover, PopoverClose, PopoverContent, PopoverPortal, PopoverTrigger } from '../primitives/overlays';
+import {
+  Menu, MenuContent, MenuItemIndicator, MenuLabel, MenuPortal, MenuRadioGroup, MenuRadioItem, MenuTrigger,
+  Popover, PopoverClose, PopoverContent, PopoverPortal, PopoverTrigger,
+} from '../primitives/overlays';
 
 export function FilterPopover({ label, count, first, icon, triggerIcon, wide, onClear, children }: {
   label: string; count: number; first?: string; icon?: ReactNode; triggerIcon?: IconName; onClear: () => void; children: ReactNode;
@@ -30,4 +33,30 @@ export function FilterPopover({ label, count, first, icon, triggerIcon, wide, on
       </PopoverContent>
     </PopoverPortal>
   </Popover>;
+}
+
+/** An icon beside the filters that picks how the list is grouped. Tinted when it isn’t the default. */
+export function GroupByMenu<T extends string>({ value, options, fallback, onChange }: {
+  value: T; options: readonly { value: T; label: string; icon: IconName }[]; fallback: T; onChange: (value: T) => void;
+}) {
+  const current = options.find((option) => option.value === value) ?? options[0];
+  return <Menu modal={false}>
+    <Hint label={`Grouped by ${current.label.toLowerCase()}`}>
+      <MenuTrigger asChild>
+        <Button size="sm" aria-label={`Group by, ${current.label.toLowerCase()} now`}
+          className={`uiIconButton ${value === fallback ? 'text-ink-2' : 'bg-brand-soft text-brand'}`}><Icon name="group" size={14}/></Button>
+      </MenuTrigger>
+    </Hint>
+    <MenuPortal>
+      <MenuContent align="end" sideOffset={4} className="uiSelectContent min-w-44">
+        <MenuLabel className="px-2 py-1.5 text-sm text-ink-3">Group by</MenuLabel>
+        <MenuRadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
+          {options.map((option) => <MenuRadioItem key={option.value} className="uiSelectItem" value={option.value}>
+            <Icon name={option.icon} size={14}/>{option.label}
+            <MenuItemIndicator className="selectIndicator"><Icon name="check" size={14}/></MenuItemIndicator>
+          </MenuRadioItem>)}
+        </MenuRadioGroup>
+      </MenuContent>
+    </MenuPortal>
+  </Menu>;
 }

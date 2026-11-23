@@ -11,6 +11,8 @@ import { useWorkspace } from '@/lib/workspace';
 import { useSearchTerm } from '@/hooks/use-search-term';
 import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter,
   type AdvancedFilterKey, type DateFilterValue } from '../lib/filters';
+import { groupings, groupRows, nextToReview, type FeedGroup } from '../lib/grouping';
+import { useGroupBy } from './use-group-by';
 import { useReviewActions } from './use-review-actions';
 
 export function useInbox(attention: boolean) {
@@ -21,6 +23,9 @@ export function useInbox(attention: boolean) {
   const [query, setQuery] = useSearchParams();
   // Rows picked for a bulk action, kept only for the filters they were picked under.
   const [picked, setPicked] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
+  const [groupBy, setGroupBy] = useGroupBy();
+  // Collapsed runs, as "session:<id>" or "repo:<name>". Days don't collapse.
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const mark = useReviewActions();
   const showOverlay = useCommandOverlay((state) => state.show);
   const apps = [...new Set(query.getAll('app').filter(isApp))].sort();
@@ -32,23 +37,29 @@ export function useInbox(attention: boolean) {
   const range = dateRange(date);
   const feed = usePaginatedQuery(api.inbox.items.list, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
   const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced, range]);
+  const groups = groupRows(feed.results, groupBy).map((group) => groupBy === 'day' ? { ...group, title: dayTitle(group.latest) } : group);
+  const isCollapsed = (group: FeedGroup) => groupBy !== 'day' && collapsed.includes(`${groupBy}:${group.key}`);
+  // The rows in the order they're shown, without collapsed runs: what J, K and E move through.
+  const visible = groups.flatMap((group) => isCollapsed(group) ? [] : group.rows);
   const selectedKey = query.get('item');
-  const selectedIndex = feed.results.findIndex(({ item }) => item.id === selectedKey);
-  const pinnedId = selectedIndex < 0 ? selectedKey : null;
+  const listed = feed.results.find(({ item }) => item.id === selectedKey);
+  const selectedIndex = visible.findIndex(({ item }) => item.id === selectedKey);
+  const pinnedId = listed ? null : selectedKey;
   const pinned = useQuery(api.inbox.items.item, pinnedId ? { id: pinnedId, workspaceId } : 'skip');
   const loadingSelection = Boolean(pinnedId) && pinned === undefined;
   const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!range || (pinned.item.at >= range.after && pinned.item.at < range.before)) && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
     (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||
       [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch, pinned.item.note?.text]
         .some((value) => value?.toLowerCase().includes(term.toLowerCase())));
-  const selected = selectedIndex >= 0 ? feed.results[selectedIndex] : loadingSelection ? undefined : matchesFilters ? pinned : feed.results[0];
-  const pageIndex = selectedIndex >= 0 ? selectedIndex : matchesFilters ? -1 : 0;
+  const selected = listed ?? (loadingSelection ? undefined : matchesFilters ? pinned : visible[0] ?? feed.results[0]);
+  const pageIndex = selectedIndex >= 0 ? selectedIndex : listed || matchesFilters ? -1 : 0;
   const filtered = Boolean(apps.length || sessions.length || search || date || advancedFilterKeys.some((key) => advanced[key]));
   const loaded = new Set(feed.results.map(({ item }) => item.id));
   const selection = picked.key === filterKey ? picked.ids.filter((id) => loaded.has(id)) : [];
   // Shift+E without a selection reviews the group the item shown is in.
-  const groupTitle = selected && dayTitle(selected.item.at);
-  const group = selected ? feed.results.filter(({ item }) => dayTitle(item.at) === groupTitle) : [];
+  const current = selected && groups.find(({ rows }) => rows.some(({ item }) => item.id === selected.item.id));
+  const groupLabel = !current ? '' : groupBy === 'session' ? `Mark the run ${current.title} reviewed` : groupBy === 'repo' ? `Mark all in ${current.title} reviewed`
+    : `Mark all from ${current.title === 'Today' ? 'today' : current.title} reviewed`;
 
   function changeFilters(name?: 'app' | 'session' | AdvancedFilterKey, values: string[] = []) {
     const next = new URLSearchParams(query);
@@ -104,7 +115,7 @@ export function useInbox(attention: boolean) {
   }
 
   function move(amount: number) {
-    const next = feed.results[pageIndex + amount];
+    const next = visible[pageIndex + amount];
     if (next) selectItem(next.item, false);
   }
 
@@ -114,8 +125,7 @@ export function useInbox(attention: boolean) {
     const { item } = selected;
     void mark([item.id], !item.reviewed);
     if (item.reviewed) return;
-    const unreviewed = ({ item: row }: { item: Action }) => !row.reviewed && row.id !== item.id;
-    const next = feed.results.slice(pageIndex + 1).find(unreviewed) ?? feed.results.slice(0, Math.max(pageIndex, 0)).find(unreviewed);
+    const next = nextToReview(visible, item.id);
     if (next) selectItem(next.item, false);
     else if (attention) closeDetail();
   }
@@ -130,12 +140,19 @@ export function useInbox(attention: boolean) {
 
   /** Shift+E: mark the selected rows reviewed, or with none selected, the whole group the item shown is in. */
   function reviewMany() {
-    const rows = selection.length ? feed.results.filter(({ item }) => selection.includes(item.id)) : group;
+    const rows = selection.length ? feed.results.filter(({ item }) => selection.includes(item.id)) : current?.rows ?? [];
     const ids = rows.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
     if (!ids.length) { toast(selection.length ? 'The selected items are already reviewed.' : 'Everything in this group is already reviewed.'); return; }
     void mark(ids, true);
     clearSelection();
   }
+
+  /** The check on a run's header: everything loaded in it, reviewed. */
+  const reviewGroup = (group: FeedGroup) => void mark(group.rows.filter(({ item }) => !item.reviewed).map(({ item }) => item.id), true);
+  const toggleGroup = (group: FeedGroup) => {
+    const key = `${groupBy}:${group.key}`;
+    setCollapsed((keys) => keys.includes(key) ? keys.filter((other) => other !== key) : [...keys, key]);
+  };
 
   function openSelected() {
     if (!selected) return;
@@ -153,18 +170,21 @@ export function useInbox(attention: boolean) {
       { id: 'inbox.select', group: 'Inbox', label: isPicked ? 'Deselect this item' : 'Select this item', icon: 'select', keys: 'x',
         run: () => toggleSelect(selected.item) },
       { id: 'inbox.reviewMany', group: 'Inbox', icon: 'checks', keys: 'shift+e', keywords: ['bulk', 'group'],
-        label: selection.length ? `Mark ${selection.length} selected reviewed` : `Mark all from ${groupTitle === 'Today' ? 'today' : groupTitle} reviewed`,
+        label: selection.length ? `Mark ${selection.length} selected reviewed` : groupLabel,
         run: reviewMany },
     ] satisfies Command[] : [],
     ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape', run: clearSelection } satisfies Command] : [],
     ...unreviewed.length ? [{ id: 'inbox.reviewLoaded', group: 'Inbox', label: exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed', icon: 'checks',
       run: markVisibleReviewed } satisfies Command] : [],
     ...filtered ? [{ id: 'inbox.clearFilters', group: 'Inbox', label: 'Clear filters', icon: 'filters', run: () => changeFilters() } satisfies Command] : [],
+    ...groupings.filter(({ value }) => value !== groupBy).map(({ value, label, icon }): Command => ({
+      id: `inbox.group.${value}`, group: 'Inbox', icon, label: `Group by ${label.toLowerCase()}`, keywords: ['group', 'runs'], run: () => setGroupBy(value),
+    })),
   ]);
 
   return {
     feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
-    reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
+    reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed,
   };
 }

@@ -1,9 +1,10 @@
-import { ActivitySummary, Button, Hint, Icon, IconButton, Keys } from '@reno/ui';
+import { ActivitySummary, Button, GroupByMenu, Hint, Icon, IconButton, Keys } from '@reno/ui';
 import { useShell } from '@/features/app-shell';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { sessionUrl, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useInbox } from '../hooks/use-inbox';
+import { groupings } from '../lib/grouping';
 import { ActivityList } from './activity-list';
 import { AdvancedFilters, AppFilter, SessionFilter } from './feed-filters';
 import { useReviewLayout } from '../hooks/use-review-layout';
@@ -16,7 +17,8 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const compact = useCompactLayout();
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
-    openItem, move, reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, showItem, showShortcuts, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
+    openItem, move, reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
+    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -37,8 +39,10 @@ export function InboxPage({ attention }: { attention: boolean }) {
         <SessionFilter selected={sessions} onChange={(next) => changeFilters('session', next)} workspaceId={workspaceId}/>
         <AdvancedFilters values={advanced} date={date} onChange={changeFilters} onDateChange={changeDate} onClear={clearAdvancedFilters}/>
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
+        <span className="groupSwitch"><GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/></span>
       </div>
-      <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect} attention={attention}/>
+      <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect}
+        groups={groups} groupBy={groupBy} isCollapsed={isCollapsed} toggleGroup={toggleGroup} reviewGroup={reviewGroup} attention={attention}/>
       {selection.length > 0
         ? <div className="selectionBar" role="region" aria-label="Selection">
           <strong role="status">{selection.length} selected</strong>

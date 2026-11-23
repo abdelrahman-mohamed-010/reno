@@ -200,6 +200,33 @@ export function ActivityGroup({ title, count, children }: { title: string; count
   return <div className="feedGroup"><h2>{title} <span>{count}</span></h2>{children}</div>;
 }
 
+/**
+ * A run of work in the list (one session, or one repository), headed like a day: its name and count, what needs a
+ * look, and on hover a check that marks it all reviewed. Click the header to fold it.
+ */
+export function RunGroup({ id, title, detail, count, problems, expanded, onToggle, reviewed, reviewLabel, onReview, children }: {
+  id: string; title: string; detail?: string; count: number;
+  problems: { label: string; tone: 'bad' | 'warn' }[]; expanded: boolean; onToggle: () => void;
+  /** Every loaded action in it is reviewed. */
+  reviewed: boolean; reviewLabel: string; onReview: () => void; children: ReactNode;
+}) {
+  const body = `run-${id}`;
+  return <div className="feedGroup runGroup">
+    <div className="runHead">
+      <h2>
+        <button type="button" className="runToggle" aria-expanded={expanded} aria-controls={body} onClick={onToggle}>
+          <span className="runChevron"><Icon name="down" size={13}/></span>
+          <span className="runTitle">{title}</span><span className="runCount">{count}</span>
+          {detail && <span className="runDetail">{detail}</span>}
+        </button>
+      </h2>
+      {problems.map(({ label, tone }) => <span key={label} className={`runProblem ${tone}`}>{label}</span>)}
+      {reviewed ? <span className="runReviewSpace" aria-hidden="true"/> : <IconButton className="runReview" icon="checks" size="sm" label={reviewLabel} onClick={onReview}/>}
+    </div>
+    {expanded && <div id={body} role="group" aria-label={title}>{children}</div>}
+  </div>;
+}
+
 export function ActivitySummary({ total, attention, sessions, partial }: {
   total: number; attention: number; sessions: number; partial: boolean;
 }) {
