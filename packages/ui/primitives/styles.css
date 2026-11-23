@@ -419,4 +419,5 @@ body {
 .uiKeysCaps .uiKbd { min-width: 18px; text-align: center; }
 .uiKeysThen { color: var(--ink-3); font-size: var(--text-xs); }
 /* A tooltip that names a shortcut puts the keys after the label. */
+.uiTooltip { max-width: min(340px, calc(100vw - 32px)); }
 .uiTooltip[data-keys] { display: flex; align-items: center; gap: var(--space-5); }

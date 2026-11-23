@@ -575,3 +575,10 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 @media (prefers-reduced-motion: reduce) { .runChevron { transition: none; } }
 /* Day | Session | Repo, at the end of the filter row. */
 .groupSwitch { margin-left: auto; display: inline-flex; align-items: center; }
+/* A claim chip's hover: the statement, and why it didn't hold. */
+.chipHint { display: inline-flex; }
+.evidenceTip, .evidenceClaim { display: grid; gap: var(--space-3); }
+.evidenceTip { gap: var(--space-6); padding: var(--space-2) 0; }
+.evidenceQuote { color: var(--ink-2); font-style: italic; }
+.evidenceReason { display: flex; align-items: flex-start; gap: var(--space-3); color: var(--ink); font-weight: 500; }
+.evidenceReason svg { flex: none; margin-top: 1px; color: var(--bad); }

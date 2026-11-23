@@ -1,21 +1,30 @@
-import { ActivityRow, Chip } from '@reno/ui';
-import { claimAlarm, claimNotes, displayTitle, plainPreview, serviceOf, slackToMarkdown, type Action, type Session } from '@reno/core';
+import type { ReactElement } from 'react';
+import { ActivityRow, Chip, Hint, Icon } from '@reno/ui';
+import { displayTitle, plainPreview, serviceOf, slackToMarkdown, type Action, type Session } from '@reno/core';
 import { activityTime } from '@/lib/format';
+import { useClaimPreview } from '../hooks/use-claim-preview';
 import { glyph } from '../lib/session';
-import { claimLabel, claimTone } from '../lib/claims';
+import { rowStatus } from '../lib/row-status';
 
-/** The one chip that says most about an item. `quiet` leaves out the chip for an item with nothing to say ("Captured"). */
-export function ActionStatus({ item, quiet = false }: { item: Action; quiet?: boolean }) {
-  const claim = item.claimState && <Chip tone={claimTone[item.claimState]}>{claimLabel(item.claimState)}</Chip>;
-  return item.result === 'error' ? <Chip tone="bad">Failed</Chip>
-    : item.undone ? <Chip tone="mute">Undone</Chip>
-    : claimAlarm(item.claimState) ? claim
-      : item.sentryOutcome && item.sentryOutcome.events > 0 ? <Chip tone="warn">New events</Chip>
-      : item.workflowFlag && !item.reviewed ? <Chip tone="warn">Flagged</Chip>
-        : item.app === 'database' && item.refs.destructive ? <Chip tone="bad">Destructive</Chip>
-          : item.app === 'database' && item.refs.environment === 'production' ? <Chip tone="warn">Production</Chip>
-            : claim || (item.claimNote === claimNotes.checking ? <Chip tone="info">{claimLabel('checking')}</Chip>
-              : quiet ? null : <Chip tone="mute">{item.claimNote === claimNotes.none ? 'No claims' : 'Captured'}</Chip>);
+/** Pointing at a row's claim chip shows why the statement didn't hold, without opening the item. */
+function ClaimEvidence({ item, children }: { item: Action; children: ReactElement }) {
+  const { load, evidence } = useClaimPreview(item);
+  return <Hint onOpenChange={load} label={!evidence ? 'Loading the evidence…' : !evidence.length ? 'Open the item to see the checks.'
+    : <span className="evidenceTip">
+      {evidence.map(({ id, quote, reasons }) => <span key={id} className="evidenceClaim">
+        <span className="evidenceQuote">“{quote}”</span>
+        {reasons.map((reason) => <span key={reason} className="evidenceReason"><Icon name="bad" size={13}/>{reason}</span>)}
+      </span>)}
+    </span>}>
+    <span className="chipHint">{children}</span>
+  </Hint>;
+}
+
+/** An item's problems as chips, most serious first (up to `limit`). Nothing for an everyday action. */
+export function ActionStatus({ item, limit = 2, evidence = false }: { item: Action; limit?: number; evidence?: boolean }) {
+  return <>{rowStatus(item).slice(0, limit).map(({ label, tone, claim }) => claim && evidence && item.claimCount
+    ? <ClaimEvidence key={label} item={item}><Chip tone={tone}>{label}</Chip></ClaimEvidence>
+    : <Chip key={label} tone={tone}>{label}</Chip>)}</>;
 }
 
 /** A note's first line with text, for the list's note mark. */
@@ -30,5 +39,5 @@ export function FeedRow({ item, session, active, selected, onOpen, onSelect }: {
     onClick={(event) => event.ctrlKey || event.metaKey ? onSelect() : onOpen()}
     unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}
     preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination}
-    note={item.note && firstLine(item.note.text)} status={<ActionStatus item={item}/>}/>;
+    note={item.note && firstLine(item.note.text)} status={<ActionStatus item={item} evidence/>}/>;
 }

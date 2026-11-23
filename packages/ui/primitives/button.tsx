@@ -26,10 +26,13 @@ export function IconButton({ icon, label, boxed, keys, ...props }: ButtonProps &
  * and can't be styled. The child must take a ref (a button, or a span). With `keys`, the tooltip shows the shortcut
  * next to the label, and the child announces it through `aria-keyshortcuts`.
  */
-export function Hint({ label, keys, side = 'top', children }: {
-  label: ReactNode; keys?: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactElement;
+export function Hint({ label, keys, side = 'top', onOpenChange, children }: {
+  label: ReactNode; keys?: string; side?: 'top' | 'right' | 'bottom' | 'left';
+  /** For a tooltip that loads what it shows when it first opens. */
+  onOpenChange?: (open: boolean) => void;
+  children: ReactElement;
 }) {
-  return <Tooltip.Root>
+  return <Tooltip.Root onOpenChange={onOpenChange}>
     <Tooltip.Trigger asChild aria-keyshortcuts={ariaKeys(keys)}>{children}</Tooltip.Trigger>
     <Tooltip.Portal><Tooltip.Content className="uiTooltip" data-keys={keys ? '' : undefined} side={side} sideOffset={5}>
       {keys ? <><span>{label}</span><Keys keys={keys}/></> : label}

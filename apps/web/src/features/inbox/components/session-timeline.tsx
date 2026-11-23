@@ -21,7 +21,7 @@ export function SessionTimelineSection({ item, session, workspaceId, openItem, s
     <SessionTimeline earlier={timeline.earlier} later={timeline.later} onEarlier={timeline.showEarlier} onLater={timeline.showLater}
       entries={timeline.visible.map(({ action, current, related, gap }) => ({
         id: action.id, time: activityTime(action.at), service: serviceOf(action), title: displayTitle(action),
-        status: <ActionStatus item={action} quiet/>, current, related, gap,
+        status: <ActionStatus item={action} limit={1}/>, current, related, gap,
         ...(current ? { href: '' } : openItem(action.id)),
       }))}/>
     {timeline.beyond && sessionHref && <Link className="textLink timelineWhole" to={sessionHref}>See every action in this session</Link>}
