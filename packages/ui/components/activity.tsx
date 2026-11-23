@@ -6,14 +6,16 @@ import { Icon, Logo, type IconName } from '../primitives/icon';
 import { RichText } from './markdown';
 
 type ActivityTime = { text: string; dateTime: string };
-type ActivitySource = { href: string; label: string };
+/** Where the action happened, and the shortcut that opens it (shown on hover). */
+type ActivitySource = { href: string; label: string; keys?: string };
 
-export function ActivitySourceLink({ href, label, compact }: ActivitySource & { compact?: boolean }) {
-  return <Button asChild size={compact ? 'md' : 'sm'} variant="ghost" className={compact ? 'openIcon' : undefined}>
+export function ActivitySourceLink({ href, label, keys, compact }: ActivitySource & { compact?: boolean }) {
+  const link = <Button asChild size={compact ? 'md' : 'sm'} variant="ghost" className={compact ? 'openIcon' : undefined}>
     <a href={href} target="_blank" rel="noreferrer" aria-label={compact ? label : undefined}>
       <Icon name="external" size={compact ? 14 : 13}/>{!compact && label}
     </a>
   </Button>;
+  return keys || compact ? <Hint label={label} keys={keys}>{link}</Hint> : link;
 }
 
 export function IdentityTag({ label, initial, asChild, children }: {
@@ -44,8 +46,8 @@ export function ActivityDetail({ title, current, pagination, toolbar, onBack, ch
       <div className="ml-auto flex shrink-0 items-center">
         {pagination && pagination.total > 1 && <div className="pager">
           <span>{pagination.index + 1} / {pagination.total}</span>
-          <IconButton icon="up" label="Previous item" disabled={pagination.index === 0} onClick={() => pagination.onMove(-1)}/>
-          <IconButton icon="down" label="Next item" disabled={pagination.index >= pagination.total - 1} onClick={() => pagination.onMove(1)}/>
+          <IconButton icon="up" label="Previous item" keys="k" disabled={pagination.index === 0} onClick={() => pagination.onMove(-1)}/>
+          <IconButton icon="down" label="Next item" keys="j" disabled={pagination.index >= pagination.total - 1} onClick={() => pagination.onMove(1)}/>
         </div>}
         {toolbar && <div className="detailTools">{toolbar}</div>}
       </div>
@@ -173,14 +175,17 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
   </ol>;
 }
 
-export function ActivityRow({ title, service, preview, initial, time, unread, status, active, note, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
+export function ActivityRow({ title, service, preview, initial, time, unread, status, active, selected, note, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
   title: string; service: string; preview?: string; initial: string; time: ActivityTime;
   unread: boolean; status: ReactNode; active: boolean;
+  /** Picked for a bulk action (X, or Ctrl/⌘+click). */
+  selected?: boolean;
   /** The first line of the person's note, shown when they point at the note mark. */
   note?: string;
 }) {
-  return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active}>
-    <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={18}/>}/>
+  return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined}>
+    {selected ? <span className="rowCheck"><Icon name="check" size={15}/><span className="sr-only">Selected: </span></span>
+      : <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={18}/>}/>}
     <span className="rowTitle">{unread && <i className="unreadDot" aria-hidden="true"/>}<span>{title}</span></span>
     <time dateTime={time.dateTime}>{time.text}</time>
     <span className="rowPreview"><b>{initial}</b><span>{preview}</span></span>

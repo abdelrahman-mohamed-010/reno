@@ -21,8 +21,13 @@ export function ActionStatus({ item, quiet = false }: { item: Action; quiet?: bo
 /** A note's first line with text, for the list's note mark. */
 const firstLine = (text: string) => text.split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, 140);
 
-export function FeedRow({ item, session, active, onClick }: { item: Action; session?: Session; active: boolean; onClick: () => void }) {
-  return <ActivityRow id={`feed-${item.id}`} active={active} onClick={onClick} service={serviceOf(item)} title={displayTitle(item)}
+export function FeedRow({ item, session, active, selected, onOpen, onSelect }: {
+  item: Action; session?: Session; active: boolean; selected: boolean; onOpen: () => void;
+  /** Ctrl+click (⌘+click on a Mac) picks the row for a bulk action, like X. */
+  onSelect: () => void;
+}) {
+  return <ActivityRow id={`feed-${item.id}`} active={active} selected={selected} service={serviceOf(item)} title={displayTitle(item)}
+    onClick={(event) => event.ctrlKey || event.metaKey ? onSelect() : onOpen()}
     unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}
     preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination}
     note={item.note && firstLine(item.note.text)} status={<ActionStatus item={item}/>}/>;

@@ -2,24 +2,27 @@ import { useState, type MouseEvent } from 'react';
 import { usePaginatedQuery, useQuery } from 'convex/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { needsAttention, type Action } from '@reno/core';
+import { useCommandOverlay, useCommands, type Command } from '@/lib/commands';
 import { useShell } from '@/features/app-shell';
 import { api } from '@/lib/convex';
+import { dayTitle } from '@/lib/format';
 import { withQuery, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useSearchTerm } from '@/hooks/use-search-term';
 import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter,
   type AdvancedFilterKey, type DateFilterValue } from '../lib/filters';
 import { useReviewActions } from './use-review-actions';
-import { useInboxShortcuts } from './use-inbox-shortcuts';
 
 export function useInbox(attention: boolean) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { showDetail, closeDetail } = useShell();
-  const { workspaceId } = useWorkspace();
+  const { workspaceId, toast } = useWorkspace();
   const [query, setQuery] = useSearchParams();
-  const [noteRequest, setNoteRequest] = useState(0);
+  // Rows picked for a bulk action, kept only for the filters they were picked under.
+  const [picked, setPicked] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const mark = useReviewActions();
+  const showOverlay = useCommandOverlay((state) => state.show);
   const apps = [...new Set(query.getAll('app').filter(isApp))].sort();
   const sessions = [...new Set(query.getAll('session').filter(Boolean))].sort();
   const search = query.get('q')?.slice(0, 240) ?? '';
@@ -41,6 +44,11 @@ export function useInbox(attention: boolean) {
   const selected = selectedIndex >= 0 ? feed.results[selectedIndex] : loadingSelection ? undefined : matchesFilters ? pinned : feed.results[0];
   const pageIndex = selectedIndex >= 0 ? selectedIndex : matchesFilters ? -1 : 0;
   const filtered = Boolean(apps.length || sessions.length || search || date || advancedFilterKeys.some((key) => advanced[key]));
+  const loaded = new Set(feed.results.map(({ item }) => item.id));
+  const selection = picked.key === filterKey ? picked.ids.filter((id) => loaded.has(id)) : [];
+  // Shift+E without a selection reviews the group the item shown is in.
+  const groupTitle = selected && dayTitle(selected.item.at);
+  const group = selected ? feed.results.filter(({ item }) => dayTitle(item.at) === groupTitle) : [];
 
   function changeFilters(name?: 'app' | 'session' | AdvancedFilterKey, values: string[] = []) {
     const next = new URLSearchParams(query);
@@ -100,10 +108,33 @@ export function useInbox(attention: boolean) {
     if (next) selectItem(next.item, false);
   }
 
-  function markSelected() {
+  /** E: mark the item reviewed and open the next one still to review, for an inbox-zero pass. Again on a reviewed item unmarks it. */
+  function reviewAndNext() {
     if (!selected) return;
-    void mark([selected.item.id], !selected.item.reviewed);
-    if (attention && feed.results.length <= 1) closeDetail();
+    const { item } = selected;
+    void mark([item.id], !item.reviewed);
+    if (item.reviewed) return;
+    const unreviewed = ({ item: row }: { item: Action }) => !row.reviewed && row.id !== item.id;
+    const next = feed.results.slice(pageIndex + 1).find(unreviewed) ?? feed.results.slice(0, Math.max(pageIndex, 0)).find(unreviewed);
+    if (next) selectItem(next.item, false);
+    else if (attention) closeDetail();
+  }
+
+  function toggleSelect(item: Action) {
+    setPicked((current) => {
+      const ids = current.key === filterKey ? current.ids : [];
+      return { key: filterKey, ids: ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id] };
+    });
+  }
+  const clearSelection = () => setPicked({ key: '', ids: [] });
+
+  /** Shift+E: mark the selected rows reviewed, or with none selected, the whole group the item shown is in. */
+  function reviewMany() {
+    const rows = selection.length ? feed.results.filter(({ item }) => selection.includes(item.id)) : group;
+    const ids = rows.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
+    if (!ids.length) { toast(selection.length ? 'The selected items are already reviewed.' : 'Everything in this group is already reviewed.'); return; }
+    void mark(ids, true);
+    clearSelection();
   }
 
   function openSelected() {
@@ -112,18 +143,28 @@ export function useInbox(attention: boolean) {
     document.querySelector<HTMLElement>('.reviewFooter button')?.focus();
   }
 
-  /** N: the note on the item shown, opened in its pane. */
-  function noteSelected() {
-    if (!selected) return;
-    selectItem(selected.item);
-    setNoteRequest((request) => request + 1);
-  }
-
-  useInboxShortcuts({ move, review: markSelected, open: openSelected, note: noteSelected });
-
   const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
+  const markVisibleReviewed = () => void mark(unreviewed, true);
+  const exhausted = feed.status === 'Exhausted';
+  const isPicked = Boolean(selected && selection.includes(selected.item.id));
+  useCommands('inbox', [
+    { id: 'inbox.open', group: 'Inbox', label: 'Open the item', keys: 'enter', hidden: true, run: openSelected },
+    ...selected ? [
+      { id: 'inbox.select', group: 'Inbox', label: isPicked ? 'Deselect this item' : 'Select this item', icon: 'select', keys: 'x',
+        run: () => toggleSelect(selected.item) },
+      { id: 'inbox.reviewMany', group: 'Inbox', icon: 'checks', keys: 'shift+e', keywords: ['bulk', 'group'],
+        label: selection.length ? `Mark ${selection.length} selected reviewed` : `Mark all from ${groupTitle === 'Today' ? 'today' : groupTitle} reviewed`,
+        run: reviewMany },
+    ] satisfies Command[] : [],
+    ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape', run: clearSelection } satisfies Command] : [],
+    ...unreviewed.length ? [{ id: 'inbox.reviewLoaded', group: 'Inbox', label: exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed', icon: 'checks',
+      run: markVisibleReviewed } satisfies Command] : [],
+    ...filtered ? [{ id: 'inbox.clearFilters', group: 'Inbox', label: 'Clear filters', icon: 'filters', run: () => changeFilters() } satisfies Command] : [],
+  ]);
+
   return {
-    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, noteRequest, move, markSelected,
-    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed: () => void mark(unreviewed, true),
+    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
+    reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
+    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed,
   };
 }

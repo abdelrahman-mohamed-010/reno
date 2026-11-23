@@ -1,7 +1,7 @@
 import type { ChangeEventHandler, MouseEvent, Ref } from 'react';
-import { NavLink, useLocation } from 'react-router';
+import { NavLink, useLocation, useMatch, useResolvedPath } from 'react-router';
 import {
-  Button, Disclosure, DisclosureContent, DisclosureTrigger, Icon, IconButton, Logo, SearchInput, StatusDot,
+  Button, Disclosure, DisclosureContent, DisclosureTrigger, Hint, Icon, IconButton, Logo, SearchInput, StatusDot,
   type IconName,
 } from '@reno/ui';
 import type { WorkspaceOption } from '@reno/core';
@@ -20,18 +20,23 @@ const settingsSections = [
   { value: workflowRoutes.settings, label: 'Automation', icon: 'zap' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 
-function NavItem({ href, icon, logo, children, count, hot, trailing, end = true, active }: {
+function NavItem({ href, icon, logo, children, count, hot, trailing, end = true, active, keys }: {
   href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean; trailing?: string[]; end?: boolean;
+  /** The G-sequence that goes here, shown on hover. */
+  keys?: string;
   /** Overrides React Router's own matching, for an item that owns some paths under it but not others. */
   active?: boolean;
 }) {
-  return <NavLink end={end} className={({ isActive }) => `navItem ${hot ? 'hot' : ''} ${active ?? isActive ? 'active' : ''}`}
+  // Matched here rather than through NavLink's className function, so a tooltip can wrap the link.
+  const matched = Boolean(useMatch({ path: useResolvedPath(href).pathname, end }));
+  const link = <NavLink end={end} className={`navItem ${hot ? 'hot' : ''} ${active ?? matched ? 'active' : ''}`}
     aria-current={active === undefined ? undefined : active ? 'page' : 'false'} to={href}>
     {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
     <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
     {/* Logos sit where counts do, so labels stay aligned with every other row. */}
     {trailing && <span className="navLogos" aria-hidden>{trailing.map((name) => <Logo key={name} name={name} size={13}/>)}</span>}
   </NavLink>;
+  return keys ? <Hint label={`Go to ${children}`} keys={keys} side="right">{link}</Hint> : link;
 }
 
 function SettingsMenu({ active }: { active: boolean }) {
@@ -82,12 +87,12 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     </div>
     <nav className="nav" aria-label="Workspace" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.inbox)} icon="attention" count={count(attention)}
-        hot={attention > 0}>Needs attention</NavItem>
-      <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)}>All actions</NavItem>
+        hot={attention > 0} keys="g>i">Needs attention</NavItem>
+      <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)} keys="g>a">All actions</NavItem>
       <div className="navLabel">Automate</div>
-      <NavItem href={pageUrl(routes.workflows)} icon="workflow" end={false} active={inWorkflows}>Workflows</NavItem>
-      <NavItem href={pageUrl(workflowRoutes.allRuns)} icon="history">Runs</NavItem>
-      <NavItem href={pageUrl(workflowRoutes.templates)} icon="templates">Templates</NavItem>
+      <NavItem href={pageUrl(routes.workflows)} icon="workflow" end={false} active={inWorkflows} keys="g>w">Workflows</NavItem>
+      <NavItem href={pageUrl(workflowRoutes.allRuns)} icon="history" keys="g>r">Runs</NavItem>
+      <NavItem href={pageUrl(workflowRoutes.templates)} icon="templates" keys="g>t">Templates</NavItem>
       <div className="navLabel">Setup</div>
       <SettingsMenu active={inSettings}/>
       <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor']}>Link agents</NavItem>

@@ -7,8 +7,8 @@ import { feedPageSize } from '../lib/filters';
 import { FeedRow } from './feed-row';
 
 type Inbox = ReturnType<typeof useInbox>;
-export function ActivityList({ feed, filtered, selected, selectItem, attention }:
-  Pick<Inbox, 'feed' | 'filtered' | 'selected' | 'selectItem'> & { attention: boolean }) {
+export function ActivityList({ feed, filtered, selected, selectItem, selection, toggleSelect, attention }:
+  Pick<Inbox, 'feed' | 'filtered' | 'selected' | 'selectItem' | 'selection' | 'toggleSelect'> & { attention: boolean }) {
   const { groups, empty } = useActivityList({ feed, filtered, attention });
 
   return <div className="feedList">
@@ -17,7 +17,8 @@ export function ActivityList({ feed, filtered, selected, selectItem, attention }
       {empty.description}
     </Empty>}
     {groups.map(({ day, rows, title }) => <ActivityGroup title={title} count={rows.length} key={day}>
-      {rows.map(({ item, session }) => <FeedRow key={item.id} item={item} session={session} active={item.id === selected?.item.id} onClick={() => selectItem(item)}/>)}
+      {rows.map(({ item, session }) => <FeedRow key={item.id} item={item} session={session} active={item.id === selected?.item.id}
+        selected={selection.includes(item.id)} onOpen={() => selectItem(item)} onSelect={() => toggleSelect(item)}/>)}
     </ActivityGroup>)}
     <PaginationTail status={feed.status} loadMore={feed.loadMore} size={feedPageSize}/>
   </div>;

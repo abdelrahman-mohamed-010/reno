@@ -412,3 +412,11 @@ body {
   @apply overflow-hidden;
 }
 }
+/* A shortcut as keycaps: "Shift E", "G then I". */
+.uiKeys { display: inline-flex; flex: none; align-items: center; }
+.uiKeysCaps, .uiKeysStep { display: inline-flex; align-items: center; gap: 3px; }
+.uiKeysCaps { gap: var(--space-2); }
+.uiKeysCaps .uiKbd { min-width: 18px; text-align: center; }
+.uiKeysThen { color: var(--ink-3); font-size: var(--text-xs); }
+/* A tooltip that names a shortcut puts the keys after the label. */
+.uiTooltip[data-keys] { display: flex; align-items: center; gap: var(--space-5); }

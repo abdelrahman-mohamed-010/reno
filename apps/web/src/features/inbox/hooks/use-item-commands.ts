@@ -1,0 +1,40 @@
+import type { Action } from '@reno/core';
+import { useCommands, type Command } from '@/lib/commands';
+import { useWorkspace } from '@/lib/workspace';
+import type { useActionMenu } from './use-action-menu';
+import type { useItemNote } from './use-item-note';
+import type { useUndo } from './use-undo';
+
+/** The keys and commands for the item being reviewed: E, J and K, N, U, O and C. */
+export function useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, source }: {
+  item?: Action;
+  /** E also opens the next item to review, as in the inbox. */
+  advance?: boolean;
+  onReview: () => void; onMove: (amount: number) => void;
+  /** Brings the item into view on a phone, where the list covers it. */
+  onShow?: () => void;
+  note: ReturnType<typeof useItemNote>; undo?: ReturnType<typeof useUndo>; menu?: ReturnType<typeof useActionMenu>;
+  source?: { href: string; label: string };
+}) {
+  const { toast } = useWorkspace();
+  const commands: Command[] = !item ? [] : [
+    { id: 'item.review', group: 'This item', icon: item.reviewed ? 'check' : 'good', keys: 'e', keywords: ['done', 'archive'],
+      label: item.reviewed ? 'Unmark reviewed' : advance ? 'Mark reviewed and open the next' : 'Mark reviewed', run: onReview },
+    { id: 'item.next', group: 'This item', label: 'Next item', icon: 'down', keys: 'j', run: () => onMove(1) },
+    { id: 'item.previous', group: 'This item', label: 'Previous item', icon: 'up', keys: 'k', run: () => onMove(-1) },
+    { id: 'item.note', group: 'This item', label: note.text ? 'Edit your note' : 'Add a note', icon: 'note', keys: 'n',
+      run: () => { onShow?.(); note.edit(); } },
+    ...undo ? [{ id: 'item.undo', group: 'This item', label: undo.plan ? `Undo: ${undo.plan.label.toLowerCase()}` : 'Undo', icon: 'undo', keys: 'u',
+      // U still says why an action can't be undone; the menu lists Undo only when it can run.
+      keywords: ['delete', 'close', 'revert'], hidden: !undo.plan, run: () => { onShow?.(); undo.ask(); } } satisfies Command] : [],
+    { id: 'item.source', group: 'This item', label: source?.label ?? 'Open where it happened', icon: 'external', keys: 'o',
+      keywords: ['github', 'slack', 'linear', 'sentry', 'vercel', 'source'],
+      run: () => source ? void window.open(source.href, '_blank', 'noopener,noreferrer') : toast('Reno has no link to where this happened.') },
+    ...menu ? [
+      { id: 'item.prompt', group: 'This item', label: 'Copy prompt', icon: 'terminal', keys: 'c', keywords: ['claude', 'recheck'],
+        run: () => menu.copyPrompt ? menu.copyPrompt() : toast('The claims are still loading. Try again in a moment.') },
+      { id: 'item.link', group: 'This item', label: 'Copy review link', icon: 'link', run: menu.copyLink },
+    ] satisfies Command[] : [],
+  ];
+  useCommands('item', commands);
+}

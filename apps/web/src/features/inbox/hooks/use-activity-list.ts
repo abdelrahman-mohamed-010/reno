@@ -1,4 +1,4 @@
-import { dateOf } from '@/lib/format';
+import { dayTitle } from '@/lib/format';
 import { routes, settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import type { useInbox } from './use-inbox';
@@ -16,8 +16,7 @@ export function useActivityList({ feed, filtered, attention }: { feed: Feed; fil
     if (rows) rows.push(row);
     else byDay.set(day, [row]);
   }
-  const today = new Date().toDateString();
-  const groups = [...byDay].map(([day, rows]) => ({ day, rows, title: day === today ? 'Today' : dateOf(rows[0].item.at) }));
+  const groups = [...byDay].map(([day, rows]) => ({ day, rows, title: dayTitle(rows[0].item.at) }));
 
   const emptyAction = !filtered && total === 0 && !collectorLinked ? { href: routes.onboarding, label: 'Link agents' }
     : !filtered && total === 0 && !snapshot.folders.length ? { href: settingsRoutes.devices, label: 'Link a folder' }

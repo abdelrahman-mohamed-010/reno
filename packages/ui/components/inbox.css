@@ -534,3 +534,17 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .timelineMore .uiButton { color: var(--ink-3); }
 .timelineWhole { display: inline-block; margin: var(--space-3) 0 0 32px; font-size: var(--text-sm); }
 }
+/* A row picked for a bulk action shows a check where its app icon was. */
+.uiButton.feedRow[data-selected] { background: color-mix(in srgb, var(--brand-soft) 70%, transparent); }
+.uiButton.feedRow[data-selected][aria-pressed="true"] { background: var(--selected); }
+.rowCheck {
+  grid-row: 1 / span 2; align-self: center; display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: var(--radius-frame); background: var(--brand); color: var(--brand-ink);
+}
+/* The bar under the list while rows are selected. */
+.selectionBar {
+  flex: none; display: flex; align-items: center; gap: var(--space-4); min-height: 44px; padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--line); background: var(--brand-soft); color: var(--ink); font-size: var(--text-md);
+}
+.selectionBar strong { margin-right: auto; font-weight: 600; }
+.keyFooter .uiButton { margin-left: auto; }

@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useMutation } from 'convex/react';
 import type { Action } from '@reno/core';
 import { api } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { useWorkspace } from '@/lib/workspace';
 
-/** The note on an item: open it, write, then Save or Cancel. Each new `request` (the N shortcut) opens it. */
-export function useItemNote(item: Action | undefined, request = 0) {
+/** The note on an item: open it, write, then Save or Cancel. */
+export function useItemNote(item: Action | undefined) {
   const { workspaceId, toast } = useWorkspace();
   const saveNote = useMutation(api.inbox.notes.save);
   // What the person is writing, for one item. Another item starts closed.
@@ -17,14 +17,6 @@ export function useItemNote(item: Action | undefined, request = 0) {
 
   const open = () => { if (item) setState({ id: item.id, draft: text }); };
   const close = () => setState({ draft: '' });
-  const openRef = useRef(open);
-  openRef.current = open;
-  const lastRequest = useRef(request);
-  useEffect(() => {
-    if (request === lastRequest.current) return;
-    lastRequest.current = request;
-    openRef.current();
-  }, [request]);
 
   async function write(next: string) {
     if (!item) return false;

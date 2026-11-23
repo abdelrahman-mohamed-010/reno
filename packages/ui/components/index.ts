@@ -2,6 +2,7 @@ import { lazy } from 'react';
 
 export * from './activity';
 export * from './avatar-upload';
+export * from './command-menu';
 export * from './filter-popover';
 export * from './date-range';
 export * from './settings';

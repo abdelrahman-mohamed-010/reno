@@ -30,7 +30,11 @@ export default ts.config(
     files: ['apps/web/src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', {
-        paths: [{ name: 'radix-ui', message: 'Use the Radix-backed primitives in @reno/ui.' }],
+        paths: [
+          { name: 'radix-ui', message: 'Use the Radix-backed primitives in @reno/ui.' },
+          { name: 'cmdk', message: 'Use CommandMenu from @reno/ui.' },
+          { name: 'react-hotkeys-hook', message: 'Register keys with useCommands from @/lib/commands.' },
+        ],
         patterns: [{ group: ['@/features/*/**'], message: 'Import through the feature entry point.' }],
       }],
     },
@@ -41,6 +45,8 @@ export default ts.config(
       'no-restricted-imports': ['error', {
         paths: [
           { name: 'radix-ui', message: 'Use the Radix-backed primitives in @reno/ui.' },
+          { name: 'cmdk', message: 'Use CommandMenu from @reno/ui.' },
+          { name: 'react-hotkeys-hook', message: 'Register keys with useCommands from @/lib/commands.' },
           { name: 'react', importNames: ['useState', 'useEffect', 'useReducer', 'useTransition', 'useActionState', 'useLayoutEffect'], message: 'Keep interaction and effect logic in a hook.' },
           { name: 'convex/react', message: 'Keep Convex data access in a feature hook.' },
           { name: '@tanstack/react-query', importNames: ['useQuery', 'useInfiniteQuery', 'useMutation'], message: 'Keep requests in a feature hook.' },
@@ -49,4 +55,6 @@ export default ts.config(
       }],
     },
   },
+  // The one place keys are bound.
+  { files: ['apps/web/src/lib/commands.ts'], rules: { 'no-restricted-imports': 'off' } },
 );

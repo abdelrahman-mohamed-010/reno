@@ -5,7 +5,7 @@ import { useCompactLayout } from '@/hooks/use-compact-layout';
 import type { Id } from '@/lib/convex';
 import { createQueryClient } from '@/lib/query-client';
 import { routes, settingsRoutes, withQuery, workflowRoutes, workspaceHref } from '@/lib/routing';
-import { isOverlayTarget, isTextEntry } from '@/lib/shortcuts';
+import { isOverlayTarget } from '@/lib/shortcuts';
 
 export function useWorkspaceShell(workspaceId?: Id<'workspaces'>) {
   const [queryClient] = useState(createQueryClient);
@@ -35,19 +35,21 @@ export function useWorkspaceShell(workspaceId?: Id<'workspaces'>) {
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
-      if (isOverlayTarget(event)) return;
-      if (event.key === 'Escape') { setDetailOnMobile(false); setNavOpen(false); return; }
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || isTextEntry(event)) return;
-      event.preventDefault();
-      setHiddenOn(undefined);
-      if (!inbox) void navigate(workspaceHref(routes.inbox, workspaceId));
-      if (compact) setNavOpen(true);
-      window.requestAnimationFrame(() => searchRef.current?.focus());
+      if (isOverlayTarget(event) || event.key !== 'Escape') return;
+      setDetailOnMobile(false);
+      setNavOpen(false);
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [compact, inbox, navigate, workspaceId]);
+  }, []);
 
+  /** The / shortcut: the search box, with the sidebar shown and the inbox behind it. */
+  function focusSearch() {
+    setHiddenOn(undefined);
+    if (!inbox) void navigate(workspaceHref(routes.inbox, workspaceId));
+    if (compact) setNavOpen(true);
+    window.requestAnimationFrame(() => searchRef.current?.focus());
+  }
 
   function changeSearch(event: ChangeEvent<HTMLInputElement>) {
     const next = inbox ? new URLSearchParams(query) : new URLSearchParams();
@@ -57,7 +59,7 @@ export function useWorkspaceShell(workspaceId?: Id<'workspaces'>) {
     void navigate(pageUrl(withQuery(inbox ? path : routes.inbox, next)), { replace: inbox });
     closeDetail();
   }
-  return { queryClient, inbox, detailOnMobile, navOpen, searchRef, inSettings, sidebarHidden,
+  return { queryClient, inbox, detailOnMobile, navOpen, searchRef, inSettings, sidebarHidden, compact, focusSearch, toggleSidebar,
     search: query.get('q')?.slice(0, 240) ?? '', changeSearch, closeNavigation,
     onNavigate: () => { closeNavigation(); closeDetail(); },
     pickWorkspace: (id: string) => void navigate(workspaceHref(inSettings || inDocs ? path : routes.inbox, id)),

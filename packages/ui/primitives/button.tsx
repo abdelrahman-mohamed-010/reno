@@ -1,6 +1,7 @@
 import { forwardRef, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react';
 import { Slot, Tooltip } from 'radix-ui';
 import { Icon, type IconName } from './icon';
+import { ariaKeys, Keys } from './keys';
 
 export type ButtonProps = ComponentPropsWithoutRef<'button'> & {
   variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'brand';
@@ -14,20 +15,25 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return <button ref={ref} type="button" className={classes} {...props}/>;
 });
 
-export function IconButton({ icon, label, boxed, ...props }: ButtonProps & { icon: IconName; label: string; boxed?: boolean }) {
-  return <Hint label={label}>
+export function IconButton({ icon, label, boxed, keys, ...props }: ButtonProps & { icon: IconName; label: string; boxed?: boolean; keys?: string }) {
+  return <Hint label={label} keys={keys}>
     <Button {...props} variant={boxed ? 'default' : 'ghost'} className={`uiIconButton ${props.className ?? ''}`} aria-label={label}><Icon name={icon}/></Button>
   </Hint>;
 }
 
 /**
  * Reno's tooltip, for anything that needs one: never the browser's `title`, which looks different on every system
- * and can't be styled. The child must take a ref (a button, or a span).
+ * and can't be styled. The child must take a ref (a button, or a span). With `keys`, the tooltip shows the shortcut
+ * next to the label, and the child announces it through `aria-keyshortcuts`.
  */
-export function Hint({ label, side = 'top', children }: { label: ReactNode; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactElement }) {
+export function Hint({ label, keys, side = 'top', children }: {
+  label: ReactNode; keys?: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactElement;
+}) {
   return <Tooltip.Root>
-    <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Content className="uiTooltip" side={side} sideOffset={5}>{label}</Tooltip.Content></Tooltip.Portal>
+    <Tooltip.Trigger asChild aria-keyshortcuts={ariaKeys(keys)}>{children}</Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="uiTooltip" data-keys={keys ? '' : undefined} side={side} sideOffset={5}>
+      {keys ? <><span>{label}</span><Keys keys={keys}/></> : label}
+    </Tooltip.Content></Tooltip.Portal>
   </Tooltip.Root>;
 }
 export const TooltipProvider = Tooltip.Provider;

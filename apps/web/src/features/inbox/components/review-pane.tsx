@@ -1,12 +1,15 @@
 import { Link } from 'react-router';
 import {
-  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag, ItemNote,
+  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Hint, Icon, IconButton, IdentityTag, ItemNote,
   MessageBody, MessageSurface,
 } from '@reno/ui';
 import { agentName, displayTitle, flagLabel, flagReasons, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
+import { useActionMenu } from '../hooks/use-action-menu';
+import { useItemCommands } from '../hooks/use-item-commands';
 import { useItemNote } from '../hooks/use-item-note';
 import { useReviewPane } from '../hooks/use-review-pane';
+import { useUndo } from '../hooks/use-undo';
 import { SessionTimelineSection, type OpenItem } from './session-timeline';
 import { CommentCard } from './comment-card';
 import { SlackMessage } from './slack-message';
@@ -14,16 +17,14 @@ import { ActivityActionsMenu } from './action-menu';
 import { SentryCheck } from './sentry-check';
 import { ClaimsSection } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
-import { UndoButton, useUndoStatus } from './undo-button';
-import type { Id } from '@/lib/convex';
+import { UndoButton } from './undo-button';
 import { ActivitySkeleton } from './skeletons';
 
 const authorOf = (item: Action) => ({ name: agentName(item), service: item.agent ?? 'claude' });
 
-function CapturedAction({ item, workspaceId, place, failed, slackLookup }: {
-  item: Action; workspaceId?: Id<'workspaces'>; place: string; failed: boolean; slackLookup?: { message?: string; retry?: () => void };
+function CapturedAction({ item, undone, place, failed, slackLookup }: {
+  item: Action; undone?: string; place: string; failed: boolean; slackLookup?: { message?: string; retry?: () => void };
 }) {
-  const undo = useUndoStatus(item, workspaceId);
   return <ActivitySection title="Captured action">
     <DataList items={[
       { label: 'Tool', value: <Code>{item.tool}</Code> },
@@ -34,7 +35,7 @@ function CapturedAction({ item, workspaceId, place, failed, slackLookup }: {
       </> },
       ...(item.refs.environment ? [{ label: 'Environment', value: item.refs.environment === 'production' ? 'Production' : 'Staging' }] : []),
       { label: 'Result', value: failed ? 'Failed' : 'Succeeded' },
-      ...(undo ? [{ label: 'Undo', value: undo }] : []),
+      ...(undone ? [{ label: 'Undo', value: undone }] : []),
     ]}/>
   </ActivitySection>;
 }
@@ -61,19 +62,24 @@ type ReviewProps = {
   onSessionLink?: () => void;
   /** Opens another item of the same session from its timeline. */
   openItem: OpenItem;
-  /** Each new value opens the note on the item shown (the inbox's N shortcut). */
-  noteRequest?: number;
+  /** E (and the button) also opens the next item to review, as in the inbox. */
+  advance?: boolean;
   onMove: (amount: number) => void;
   onBack: () => void;
   onReview: () => void;
+  /** Brings the pane into view on a phone, for a shortcut that acts on it. */
+  onShow?: () => void;
 };
 
-export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, noteRequest, onMove, onBack, onReview }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, advance, onMove, onBack, onReview, onShow }: ReviewProps) {
   const review = useReviewPane(item, session);
-  const note = useItemNote(item, noteRequest);
+  const note = useItemNote(item);
+  const undo = useUndo(item, review?.workspaceId);
+  const menu = useActionMenu(item, review?.claims, review?.source?.href);
+  useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, source: review?.source });
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
-      author={authorOf(item)} facts={review.facts} date={review.date} time={review.time} source={review.source}
+      author={authorOf(item)} facts={review.facts} date={review.date} time={review.time} source={review.source && { ...review.source, keys: 'o' }}
       identity={sessionHref
         ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}>{review.session.label}</Link></IdentityTag>
         : <IdentityTag {...review.session}/>}
@@ -81,10 +87,12 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
         {item.reviewed ? 'Reviewed' : 'Pending review'}
       </Chip>}
       actions={<>
-        <Button size="sm" variant={item.reviewed ? 'default' : 'primary'} aria-keyshortcuts="E" onClick={onReview}>
-          <Icon name={item.reviewed ? 'check' : 'good'} size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}
-        </Button>
-        <UndoButton item={item} workspaceId={review.workspaceId}/>
+        <Hint label={item.reviewed ? 'Unmark reviewed' : advance ? 'Mark reviewed and open the next' : 'Mark reviewed'} keys="e">
+          <Button size="sm" variant={item.reviewed ? 'default' : 'primary'} onClick={onReview}>
+            <Icon name={item.reviewed ? 'check' : 'good'} size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}
+          </Button>
+        </Hint>
+        <UndoButton undo={undo}/>
       </>}>
       {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
         onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
@@ -108,7 +116,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
           </MessageSurface>
         </ActivitySection>}
       <SessionTimelineSection item={item} session={session} workspaceId={review.workspaceId} openItem={openItem} sessionHref={sessionHref}/>
-      <CapturedAction item={item} workspaceId={review.workspaceId} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>
+      <CapturedAction item={item} undone={undo.undone || undefined} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>
       <ConnectNudge item={item}/>
     </ActivityCard>
     : loading ? <ActivitySkeleton/>
@@ -116,11 +124,11 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
-      {item && <IconButton icon="note" label={note.text ? 'Edit your note (N)' : 'Add a note (N)'} className="noteToggle" aria-keyshortcuts="N"
+      {item && <IconButton icon="note" label={note.text ? 'Edit your note' : 'Add a note'} keys="n" className="noteToggle"
         aria-pressed={note.editing} data-has-note={note.text ? '' : undefined} onClick={note.toggle}/>}
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
-      {item && <ActivityActionsMenu item={item} source={review?.source} claims={review?.claims}/>}
+      {item && <ActivityActionsMenu menu={menu} source={review?.source}/>}
     </>}>
     {body}
   </ActivityDetail>;

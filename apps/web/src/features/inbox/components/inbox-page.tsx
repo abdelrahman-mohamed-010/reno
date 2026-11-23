@@ -1,4 +1,4 @@
-import { ActivitySummary, Button, Icon, IconButton, Kbd } from '@reno/ui';
+import { ActivitySummary, Button, Hint, Icon, IconButton, Keys } from '@reno/ui';
 import { useShell } from '@/features/app-shell';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { sessionUrl, workspaceHref } from '@/lib/routing';
@@ -16,7 +16,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const compact = useCompactLayout();
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
-    openItem, noteRequest, move, markSelected, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
+    openItem, move, reviewAndNext, selection, toggleSelect, clearSelection, reviewMany, showItem, showShortcuts, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -38,12 +38,25 @@ export function InboxPage({ attention }: { attention: boolean }) {
         <AdvancedFilters values={advanced} date={date} onChange={changeFilters} onDateChange={changeDate} onClear={clearAdvancedFilters}/>
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
       </div>
-      <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} attention={attention}/>
-      {count > 0 && <div className="keyFooter"><span><Kbd>J</Kbd><Kbd>K</Kbd> Move</span><span><Kbd>Enter</Kbd> Open</span><span><Kbd>E</Kbd> Review</span><span><Kbd>N</Kbd> Note</span></div>}
+      <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect} attention={attention}/>
+      {selection.length > 0
+        ? <div className="selectionBar" role="region" aria-label="Selection">
+          <strong role="status">{selection.length} selected</strong>
+          <Hint label="Mark the selected items reviewed" keys="shift+e">
+            <Button size="sm" variant="primary" onClick={reviewMany}><Icon name="checks" size={14}/>Mark reviewed</Button>
+          </Hint>
+          <Hint label="Clear the selection" keys="escape"><Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button></Hint>
+        </div>
+        : count > 0 && <div className="keyFooter">
+          <span><Keys keys="j"/><Keys keys="k"/> Move</span><span><Keys keys="e"/> Review</span><span><Keys keys="x"/> Select</span>
+          <Hint label="All keyboard shortcuts" keys="shift+slash">
+            <Button size="sm" variant="ghost" onClick={showShortcuts}><Icon name="keyboard" size={14}/>Shortcuts</Button>
+          </Hint>
+        </div>}
     </section>}
     detail={<ReviewPane item={selected?.item} session={selected?.session} loading={loadingSelection || feed.status === 'LoadingFirstPage'}
       viewTitle={viewTitle} total={pageIndex < 0 ? 1 : count} index={Math.max(0, pageIndex)}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
-      openItem={openItem} noteRequest={noteRequest} onMove={move} onBack={closeDetail} onReview={markSelected}
+      openItem={openItem} advance onMove={move} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem}
       expanded={sidebarHidden} onExpand={compact ? undefined : toggleSidebar}/>}/>;
 }

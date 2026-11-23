@@ -1,0 +1,50 @@
+/* The command menu (Ctrl+K): a search box over grouped commands, each with its icon and shortcut. */
+.commandOverlay { background: color-mix(in srgb, var(--overlay) 80%, transparent); }
+.commandMenu {
+  position: fixed; z-index: 41; top: 14vh; left: 50%; transform: translateX(-50%);
+  width: min(620px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
+}
+.commandMenu [cmdk-root] { display: flex; min-height: 0; flex-direction: column; }
+.commandSearch {
+  display: flex; align-items: center; gap: var(--space-5); padding: 0 var(--space-8);
+  border-bottom: 1px solid var(--line); color: var(--ink-3);
+}
+.commandSearch [cmdk-input] {
+  flex: 1; min-width: 0; height: 52px; border: 0; outline: none; background: transparent; color: var(--ink);
+  font: var(--text-xl)/1 var(--font);
+}
+.commandSearch [cmdk-input]::placeholder { color: var(--ink-3); }
+.commandList { max-height: min(420px, 56vh); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3); scroll-padding: var(--space-3); }
+.commandList [cmdk-group-heading] {
+  padding: var(--space-5) var(--space-4) var(--space-3); color: var(--ink-3); font-size: var(--text-xs); font-weight: 600;
+}
+.commandList [cmdk-group]:not([hidden]) + [cmdk-group] { margin-top: var(--space-3); }
+.commandItem {
+  display: flex; align-items: center; gap: var(--space-5); min-height: 36px; padding: 0 var(--space-4);
+  border-radius: var(--radius-card); color: var(--ink-2); font-size: var(--text-md); cursor: pointer; user-select: none;
+}
+.commandItem[data-selected="true"] { background: var(--selected); color: var(--ink); }
+.commandItem[data-selected="true"] .commandIcon { color: var(--brand); }
+.commandItem[data-disabled="true"] { opacity: .5; cursor: default; }
+.commandIcon { display: inline-flex; flex: none; width: 16px; justify-content: center; color: var(--ink-3); }
+.commandLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commandEmpty { padding: var(--space-10) var(--space-8); color: var(--ink-3); text-align: center; font-size: var(--text-md); }
+.commandFoot {
+  display: flex; gap: var(--space-8); padding: var(--space-4) var(--space-8); border-top: 1px solid var(--line);
+  background: var(--panel-2); color: var(--ink-3); font-size: var(--text-xs);
+}
+.commandFoot span { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+/* The ? sheet: every shortcut that works here, in groups. */
+.uiDialog.shortcutSheet { width: min(720px, calc(100% - 32px)); max-height: calc(100vh - 64px); overflow-y: auto; }
+.shortcutSections { columns: 2 280px; column-gap: var(--space-11); }
+.shortcutSections section { break-inside: avoid; margin-bottom: var(--space-9); }
+.shortcutSections h3 { margin-bottom: var(--space-3); color: var(--ink-3); font-size: var(--text-xs); font-weight: 600; }
+.shortcutSections li {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); min-height: 30px;
+  border-bottom: 1px solid var(--line-2); font-size: var(--text-md);
+}
+.shortcutSections li:last-child { border-bottom: 0; }
+/* A menu entry's shortcut sits at its end. */
+.uiSelectItem .menuKeys { margin-left: auto; padding-left: var(--space-8); }

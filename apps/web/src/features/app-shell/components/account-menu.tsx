@@ -1,4 +1,4 @@
-import { Avatar, Button, Confirm, Icon, Menu, MenuContent, MenuItem, MenuLabel, MenuPortal, MenuSeparator, MenuTrigger, Modal } from '@reno/ui';
+import { ariaKeys, Avatar, Button, Confirm, Icon, Keys, Menu, MenuContent, MenuItem, MenuLabel, MenuPortal, MenuSeparator, MenuTrigger, Modal } from '@reno/ui';
 import type { Snapshot } from '@reno/core';
 import type { Toast } from '@/lib/feedback';
 import { useAccountMenu } from '../hooks/use-account-menu';
@@ -6,7 +6,7 @@ import { useAccountMenu } from '../hooks/use-account-menu';
 export function AccountMenu({ user, toast }: {
   user: Snapshot['user']; toast: Toast;
 }) {
-  const { accountOpen, setAccountOpen, trigger, name, signOut, deleteData } = useAccountMenu(user, toast);
+  const { accountOpen, setAccountOpen, trigger, name, signOut, deleteData, showCommands, showShortcuts } = useAccountMenu(user, toast);
   return <>
     <Menu modal={false}>
       <MenuTrigger asChild>
@@ -21,6 +21,13 @@ export function AccountMenu({ user, toast }: {
           className="z-50 w-(--radix-dropdown-menu-trigger-width) rounded-(--radius-frame) border border-line bg-panel p-1 text-ink shadow-(--shadow)">
           {user?.login && <MenuLabel className="truncate px-2 py-1.5 text-sm text-ink-3">{user.login}</MenuLabel>}
           <MenuItem className="uiSelectItem" onSelect={() => setAccountOpen(true)}><Icon name="user" size={15}/>Account settings</MenuItem>
+          <MenuSeparator className="my-1 border-t border-line"/>
+          <MenuItem className="uiSelectItem" onSelect={showCommands} aria-keyshortcuts={ariaKeys('mod+k')}>
+            <Icon name="command" size={15}/>Command menu<Keys keys="mod+k" className="menuKeys"/>
+          </MenuItem>
+          <MenuItem className="uiSelectItem" onSelect={showShortcuts} aria-keyshortcuts={ariaKeys('shift+slash')}>
+            <Icon name="keyboard" size={15}/>Keyboard shortcuts<Keys keys="shift+slash" className="menuKeys"/>
+          </MenuItem>
           <MenuSeparator className="my-1 border-t border-line"/>
           <MenuItem className="uiSelectItem" onSelect={signOut}><Icon name="logout" size={15}/>Sign out</MenuItem>
         </MenuContent>

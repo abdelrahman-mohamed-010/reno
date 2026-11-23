@@ -3,6 +3,8 @@ const dayFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: '
 
 export const timeOf = (value: number) => clockFormatter.format(value);
 export const dateOf = (value: number) => dayFormatter.format(value);
+/** The inbox's day heading: "Today", or the date. */
+export const dayTitle = (value: number) => new Date(value).toDateString() === new Date().toDateString() ? 'Today' : dateOf(value);
 export const activityTime = (value: number) => ({ text: timeOf(value), dateTime: new Date(value).toISOString() });
 
 /** "14:05" today, "Nov 18, 14:05" on another day. */
