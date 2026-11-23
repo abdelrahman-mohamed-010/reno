@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import {
   ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Icon, IconButton, IdentityTag,
-  MessageBody, MessageSurface, OpenInService,
+  MessageBody, MessageSurface,
 } from '@reno/ui';
 import { agentName, displayTitle, flagLabel, flagReasons, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
@@ -106,7 +106,6 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
-      {item && review?.source && <OpenInService service={review.service} {...review.source}/>}
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
       {item && <ActivityActionsMenu item={item} source={review?.source} claims={review?.claims}/>}
