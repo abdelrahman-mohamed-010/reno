@@ -5,6 +5,7 @@ import type { WorkspaceOption } from '@reno/core';
 import { WorkspaceContext, type WorkspacePageProps } from '@/lib/workspace';
 import { ShellContext } from '../context';
 import { useAppCommands, useCommandMenu } from '../hooks/use-app-commands';
+import { useAttentionAlerts } from '../hooks/use-attention-alerts';
 import { useWorkspaceShell } from '../hooks/use-workspace-shell';
 import { Sidebar } from './sidebar';
 
@@ -17,6 +18,7 @@ export function WorkspaceShell({ scope, workspaces, theme, toggleTheme }: {
   useAppCommands({ workspaceId: scope.workspaceId, current: scope.workspace.id, workspaces, dark: theme === 'dark', toggleTheme, sidebarHidden: compact ? undefined : sidebarHidden,
     toggleSidebar, focusSearch, pickWorkspace });
   const { menu, sheet } = useCommandMenu(scope.workspaceId);
+  useAttentionAlerts(scope.workspaceId);
   return <QueryClientProvider client={queryClient}><WorkspaceContext value={scope}>
     <ShellContext value={shell}>
       <div className={`workspace ${detailOnMobile ? 'showDetail' : ''} ${sidebarHidden ? 'sidebarHidden' : ''}`}>
