@@ -16,7 +16,7 @@ export async function removeAccountBatch(ctx: MutationCtx, userId: string) {
     for (const row of rows) await remove(row);
     if (rows.length === deleteBatch) done = false;
   };
-  for (const table of ['machines', 'pairCodes'] as const) {
+  for (const table of ['machines', 'pairCodes', 'preferences'] as const) {
     await sweep(await ctx.db.query(table).withIndex('by_user', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete(table, row._id));
   }
   await sweep(await ctx.db.query('workspaces').withIndex('by_user_name', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('workspaces', row._id));

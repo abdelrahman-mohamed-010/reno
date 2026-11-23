@@ -9,6 +9,7 @@ import { defaultSettings, integrationProviders, needsAttention, type Snapshot, t
 import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction } from '../model/actions';
 import { sessionData } from '../model/sessions';
+import { preferencesOf } from '../model/preferences';
 import { personalSettings, workspaceRow } from '../model/settings';
 import { checkWorkspaceName } from '../model/workspaces';
 import { workspaceId } from '../validators';
@@ -90,7 +91,7 @@ export const snapshot = query({
     const user = await ctx.db.get('users', userId);
     if (!user || user.isAnonymous || !user.email && user.name === 'Local workspace') return null;
     await assertWorkspace(ctx, userId, workspaceId);
-    const [workspace, actions, sessions, machines, connections, folders, unread] = await Promise.all([
+    const [workspace, actions, sessions, machines, connections, folders, unread, preferences] = await Promise.all([
       workspaceRow(ctx, { userId, workspaceId }),
       ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(overviewOnly ? 51 : 200),
       overviewOnly ? [] : ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(100),
@@ -99,11 +100,13 @@ export const snapshot = query({
       ctx.db.query('folderLinks').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).collect(),
       overviewOnly ? ctx.db.query('actions').withIndex('by_user_workspace_reviewed_at', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).lt('reviewed', true)).take(101) : [],
+      ctx.db.query('preferences').withIndex('by_user', (q) => q.eq('userId', userId)).unique(),
     ]);
     const machineLabels = new Map(machines.map(({ _id, label }) => [_id, label]));
     const recent = overviewOnly ? actions.slice(0, 50) : [];
     return {
       user: { name: user.name ?? 'Reno', login: user.email ?? '' },
+      preferences: preferencesOf(preferences),
       actions: overviewOnly ? [] : actions.map(toAction),
       sessions: sessions.map((session) => sessionData(session, session.machineId ? machineLabels.get(session.machineId) : undefined)),
       machines: machines.map(({ _id, label, createdAt, revokedAt, lastSeenAt, folderRouting }) => ({ id: _id, label, createdAt, revokedAt, lastSeenAt, folderRouting })),

@@ -90,8 +90,28 @@ export type Settings = {
 export const defaultSettings: Settings = {
   summaries: false, quietStart: '', quietEnd: '', slackUser: '', overrides: [], workflowsMigrated: true,
 };
+/** How the app looks and behaves for one person, in every workspace and on every device. */
+export type Preferences = {
+  /** 24-hour (14:05), 12-hour (2:05 PM), or whatever the browser's language uses. */
+  timeFormat: 'system' | '24h' | '12h';
+  /** "Nov 23", "23 Nov", "2026-11-23", or the browser's language. */
+  dateFormat: 'system' | 'month' | 'day' | 'iso';
+  weekStart: 'system' | 'monday' | 'sunday';
+  /** The page Reno opens on. */
+  startPage: 'attention' | 'all';
+  /** After E or Mark reviewed: open the next item to review, or stay. */
+  afterReview: 'next' | 'stay';
+  /** J, K, E and the other one-key shortcuts. Ctrl+K and Esc always work. */
+  shortcuts: boolean;
+  groupBy: 'day' | 'session' | 'repo';
+};
+export const defaultPreferences: Preferences = {
+  timeFormat: '24h', dateFormat: 'system', weekStart: 'system', startPage: 'attention', afterReview: 'next', shortcuts: true, groupBy: 'day',
+};
+
 export type Snapshot = {
   user?: { name: string; login: string };
+  preferences: Preferences;
   actions: Action[]; sessions: Session[]; machines: Machine[];
   integrations: Integration[]; settings: Settings;
   folders: LinkedFolder[];

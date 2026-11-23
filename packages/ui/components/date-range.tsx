@@ -14,10 +14,12 @@ const classNames = {
 };
 
 /** A one-month range calendar in Reno's style. Days after `latest` can't be picked. `onSelect` also gets the day clicked. */
-export function DateRangeCalendar({ selected, onSelect, latest = new Date(), label }: {
+export function DateRangeCalendar({ selected, onSelect, latest = new Date(), label, weekStartsOn }: {
   selected?: DateRange; onSelect: (range?: DateRange, day?: Date) => void; latest?: Date; label: string;
+  /** 0 for Sunday, 1 for Monday; the browser's language when left out. */
+  weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
 }) {
-  return <DayPicker mode="range" selected={selected} onSelect={onSelect} aria-label={label}
+  return <DayPicker mode="range" selected={selected} onSelect={onSelect} aria-label={label} weekStartsOn={weekStartsOn}
     defaultMonth={selected?.to ?? selected?.from ?? latest} endMonth={latest} disabled={{ after: latest }}
     showOutsideDays fixedWeeks classNames={classNames}
     components={{ Chevron: ({ orientation }) => <Icon name={orientation === 'left' ? 'left' : 'right'} size={14}/> }}/>;
@@ -27,8 +29,8 @@ export function DateRangeCalendar({ selected, onSelect, latest = new Date(), lab
  * A date filter in one place: quick ranges on the left, a calendar for any range on the right. The calendar also shows
  * the range a quick choice covers; picking a day from there starts a new range.
  */
-export function DateRangePicker({ presets, preset, selected, onPreset, onRange, latest }: {
-  presets: readonly { value: string; label: string }[]; preset?: string; selected?: DateRange; latest?: Date;
+export function DateRangePicker({ presets, preset, selected, onPreset, onRange, latest, weekStartsOn }: {
+  presets: readonly { value: string; label: string }[]; preset?: string; selected?: DateRange; latest?: Date; weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   onPreset: (preset?: string) => void; onRange: (range?: DateRange) => void;
 }) {
   return <div className="uiDatePicker">
@@ -38,7 +40,7 @@ export function DateRangePicker({ presets, preset, selected, onPreset, onRange, 
         onClick={() => onPreset(option.value)}>{option.label}</Button>)}
     </div>
     <div className="uiDatePickerCalendar">
-      <DateRangeCalendar label="Choose dates" selected={selected} latest={latest}
+      <DateRangeCalendar label="Choose dates" selected={selected} latest={latest} weekStartsOn={weekStartsOn}
         onSelect={(range, day) => onRange(preset && day ? { from: day, to: day } : range)}/>
     </div>
   </div>;

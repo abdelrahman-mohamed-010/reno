@@ -23,6 +23,10 @@ export type Command = {
   run: () => void;
 };
 
+// One-key shortcuts follow the person's preference; Ctrl+K and Esc always work.
+let singleKeys = true;
+export const allowSingleKeys = (on: boolean) => { singleKeys = on; };
+
 // Each screen registers its commands under its own name; the latest version is kept in a ref so menus run fresh code.
 const sources = new Map<string, { current: Command[] }>();
 const listeners = new Set<() => void>();
@@ -42,11 +46,11 @@ const pressesControl = (event: KeyboardEvent) => event.key === 'Enter' && event.
 function useBindings(commands: { current: Command[] }, list: Command[], anywhere: boolean) {
   const bound = list.filter((command) => command.keys && Boolean(command.anywhere) === anywhere);
   useHotkeys(bound.map(({ keys }) => keys).join(','), (event, hotkey) => {
-    if (anywhere ? insideOtherOverlay(event) : insideOverlay(event)) return;
+    if (anywhere ? insideOtherOverlay(event) : !singleKeys || insideOverlay(event)) return;
     commands.current.find((command) => command.keys?.toLowerCase() === hotkey.hotkey && Boolean(command.anywhere) === anywhere)?.run();
   }, {
     enabled: bound.length > 0, preventDefault: true, enableOnFormTags: anywhere, enableOnContentEditable: anywhere,
-    ignoreEventWhen: (event) => event.defaultPrevented || (!anywhere && (insideOverlay(event) || pressesControl(event))),
+    ignoreEventWhen: (event) => event.defaultPrevented || (!anywhere && (!singleKeys || insideOverlay(event) || pressesControl(event))),
   });
 }
 

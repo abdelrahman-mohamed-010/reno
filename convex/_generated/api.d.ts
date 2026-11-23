@@ -9,6 +9,8 @@
  */
 
 import type * as account_data from "../account/data.js";
+import type * as account_preferences from "../account/preferences.js";
+import type * as account_profile from "../account/profile.js";
 import type * as auth from "../auth.js";
 import type * as capture_devices from "../capture/devices.js";
 import type * as capture_folders from "../capture/folders.js";
@@ -54,6 +56,7 @@ import type * as model_ai from "../model/ai.js";
 import type * as model_auth from "../model/auth.js";
 import type * as model_crypto from "../model/crypto.js";
 import type * as model_features from "../model/features.js";
+import type * as model_preferences from "../model/preferences.js";
 import type * as model_search from "../model/search.js";
 import type * as model_sessions from "../model/sessions.js";
 import type * as model_settings from "../model/settings.js";
@@ -103,6 +106,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "account/data": typeof account_data;
+  "account/preferences": typeof account_preferences;
+  "account/profile": typeof account_profile;
   auth: typeof auth;
   "capture/devices": typeof capture_devices;
   "capture/folders": typeof capture_folders;
@@ -148,6 +153,7 @@ declare const fullApi: ApiFromModules<{
   "model/auth": typeof model_auth;
   "model/crypto": typeof model_crypto;
   "model/features": typeof model_features;
+  "model/preferences": typeof model_preferences;
   "model/search": typeof model_search;
   "model/sessions": typeof model_sessions;
   "model/settings": typeof model_settings;

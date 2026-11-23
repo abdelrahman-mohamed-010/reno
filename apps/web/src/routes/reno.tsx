@@ -34,7 +34,8 @@ export function Reno() {
   else if (!snapshot) page = <WorkspaceLoading/>;
   else if (home || authPage) {
     const connected = snapshot.machines.some((machine) => !machine.revokedAt);
-    page = <Navigate replace to={destination ?? workspaceHref(connected ? routes.inbox : routes.onboarding, workspaceId)}/>;
+    const start = snapshot.preferences.startPage === 'all' ? routes.all : routes.inbox;
+    page = <Navigate replace to={destination ?? workspaceHref(connected ? start : routes.onboarding, workspaceId)}/>;
   } else {
     const scope = { snapshot, workspaceId, workspace: active, workspaceName: active.name, toast, siteUrl: config.siteUrl };
     page = <WorkspaceRoutes shell={<WorkspaceShell key={active.id} scope={scope} workspaces={workspaces} theme={theme} toggleTheme={toggleTheme}/>}/>;

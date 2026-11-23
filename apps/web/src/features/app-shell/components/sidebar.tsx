@@ -108,7 +108,7 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <p>Link Claude Code or Cursor to capture activity.</p>
     </div>}
     <div className="mt-(--space-4) shrink-0 border-t border-line pt-(--space-2)">
-      <AccountMenu user={snapshot.user} toast={toast}/>
+      <AccountMenu user={snapshot.user}/>
     </div>
   </aside>;
 }

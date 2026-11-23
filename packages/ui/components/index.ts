@@ -6,6 +6,7 @@ export * from './command-menu';
 export * from './filter-popover';
 export * from './date-range';
 export * from './settings';
+export * from './settings-panel';
 export * from './setup';
 export * from './surfaces';
 export * from './table';

@@ -1,7 +1,7 @@
 import { Avatar, Button, CheckboxOption, DateRangeCalendar, Field, FilterPopover, Icon, Input, Logo, Select } from '@reno/ui';
 import { glyph, sessionLabel, type Action, type Session } from '@reno/core';
 import type { Id } from '@/lib/convex';
-import { dateOf, timeOf } from '@/lib/format';
+import { dateOf, timeOf, weekStartsOn } from '@/lib/format';
 import { PaginationTail } from '@/components/pagination-tail';
 import { advancedFilterKeys, advancedFilters, appName, apps, dateLabel, sessionPageSize,
   type AdvancedFilterKey, type AdvancedFilterValues, type DateFilterValue } from '../lib/filters';
@@ -83,7 +83,7 @@ export function DateField({ value, onChange }: { value?: DateFilterValue; onChan
   return <>
     <Field label="Date"><Select value={choice} options={options} onChange={choose}/></Field>
     {choice === 'custom' && <div className="dateCalendar">
-      <DateRangeCalendar label="Choose dates" selected={custom} onSelect={pick}/>
+      <DateRangeCalendar label="Choose dates" selected={custom} onSelect={pick} weekStartsOn={weekStartsOn()}/>
     </div>}
   </>;
 }

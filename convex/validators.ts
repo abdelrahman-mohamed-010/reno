@@ -92,6 +92,16 @@ export const claimFields = {
 };
 /** A Slack DM or channel a workflow sends to (`slackTarget` in packages/core/workflows/nodes.ts checks the details). */
 export const slackDestination = v.object({ kind: v.union(v.literal('dm'), v.literal('channel')), id: v.string(), name: v.string(), team: v.optional(v.string()) });
+export const preferences = {
+  timeFormat: v.optional(v.union(v.literal('system'), v.literal('24h'), v.literal('12h'))),
+  dateFormat: v.optional(v.union(v.literal('system'), v.literal('month'), v.literal('day'), v.literal('iso'))),
+  weekStart: v.optional(v.union(v.literal('system'), v.literal('monday'), v.literal('sunday'))),
+  startPage: v.optional(v.union(v.literal('attention'), v.literal('all'))),
+  afterReview: v.optional(v.union(v.literal('next'), v.literal('stay'))),
+  shortcuts: v.optional(v.boolean()),
+  groupBy: v.optional(v.union(v.literal('day'), v.literal('session'), v.literal('repo'))),
+};
+
 export const settings = v.object({
   summaries: v.boolean(), quietStart: v.string(),
   quietEnd: v.string(), quietHoursEnabled: v.optional(v.boolean()), timeZone: text, slackUser: v.string(), slackRecipientName: text,

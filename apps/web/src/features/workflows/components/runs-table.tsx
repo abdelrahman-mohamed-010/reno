@@ -4,7 +4,7 @@ import {
   type Column, type RunBadgeState,
 } from '@reno/ui';
 import { dateLabel, datePresets } from '@/features/inbox';
-import { whenOf } from '@/lib/format';
+import { fullWhenOf, weekStartsOn, whenOf } from '@/lib/format';
 import type { useRunsTable } from '../hooks/use-runs-table';
 import { runStatuses } from '../hooks/use-runs-table';
 import { waitingTitle } from './pending-changes';
@@ -57,7 +57,7 @@ export function RunsTable({ table, showWorkflow, empty }: { table: Table; showWo
             <Link className="uiRowLink" to={table.runHref(run)} aria-label={`${run.title}, ${badge.label}`}><CellText main={run.title} sub={detail(run)}/></Link>
           </TableCell>
           <TableCell hideOnMobile>
-            <Hint label={new Date(run.at).toLocaleString()}><time data-raise dateTime={new Date(run.at).toISOString()}>{whenOf(run.at)}</time></Hint>
+            <Hint label={fullWhenOf(run.at)}><time data-raise dateTime={new Date(run.at).toISOString()}>{whenOf(run.at)}</time></Hint>
           </TableCell>
           <TableCell align="end" hideOnMobile>{runTook(run)}</TableCell>
         </TableRow>;
@@ -86,7 +86,8 @@ export function RunsFilters({ table, showWorkflow }: { table: Table; showWorkflo
       </div>
     </FilterPopover>
     <FilterPopover label="Date" triggerIcon="calendar" wide count={filters.date ? 1 : 0} first={filters.date && dateLabel(filters.date)} onClear={() => table.setPreset()}>
-      <DateRangePicker presets={datePresets} preset={table.datePreset} selected={table.dateSelection} onPreset={table.setPreset} onRange={table.setRange}/>
+      <DateRangePicker presets={datePresets} preset={table.datePreset} selected={table.dateSelection} onPreset={table.setPreset} onRange={table.setRange}
+        weekStartsOn={weekStartsOn()}/>
     </FilterPopover>
     {table.filtered && <Button size="sm" variant="ghost" onClick={table.clear}><Icon name="x" size={12}/>Clear filters</Button>}
   </div>;

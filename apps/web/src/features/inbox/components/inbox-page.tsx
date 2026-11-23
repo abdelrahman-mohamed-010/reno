@@ -18,7 +18,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -55,7 +55,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
           <Hint label="Clear the selection" keys="escape"><Button size="sm" variant="ghost" onClick={clearSelection}>Clear</Button></Hint>
         </div>
         : count > 0 && <div className="keyFooter">
-          <span><Keys keys="j"/><Keys keys="k"/> Move</span><span><Keys keys="e"/> Review</span><span><Keys keys="x"/> Select</span>
+          {shortcuts && <><span><Keys keys="j"/><Keys keys="k"/> Move</span><span><Keys keys="e"/> Review</span><span><Keys keys="x"/> Select</span></>}
           <Hint label="All keyboard shortcuts" keys="shift+slash">
             <Button size="sm" variant="ghost" onClick={showShortcuts}><Icon name="keyboard" size={14}/>Shortcuts</Button>
           </Hint>
@@ -64,6 +64,6 @@ export function InboxPage({ attention }: { attention: boolean }) {
     detail={<ReviewPane item={selected?.item} session={selected?.session} loading={loadingSelection || feed.status === 'LoadingFirstPage'}
       viewTitle={viewTitle} total={pageIndex < 0 ? 1 : count} index={Math.max(0, pageIndex)}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
-      openItem={openItem} advance onMove={move} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem}
+      openItem={openItem} advance={advance} onMove={move} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem}
       expanded={sidebarHidden} onExpand={compact ? undefined : toggleSidebar}/>}/>;
 }

@@ -8,8 +8,12 @@ export function PageHeader({ title, description, action }: { title: string; desc
   return <header className="pageHeader"><div><h1>{title}</h1><p>{description}</p></div>{action}</header>;
 }
 
-export function SettingsGroup({ children, title, description }: { children: ReactNode; title?: string; description?: string }) {
-  return <section className="settingsBlock">
+export function SettingsGroup({ children, title, description, danger }: {
+  children: ReactNode; title?: string; description?: string;
+  /** Irreversible actions, such as deleting a workspace: drawn in red. */
+  danger?: boolean;
+}) {
+  return <section className={danger ? 'settingsBlock dangerZone' : 'settingsBlock'}>
     {title && <h2>{title}</h2>}
     {description && <p className="settingsDescription">{description}</p>}
     {children}

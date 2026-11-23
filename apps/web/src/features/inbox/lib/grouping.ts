@@ -4,7 +4,6 @@ export const groupings = [
   { value: 'day', label: 'Day', icon: 'calendar' }, { value: 'session', label: 'Session', icon: 'session' }, { value: 'repo', label: 'Repository', icon: 'github' },
 ] as const;
 export type GroupBy = typeof groupings[number]['value'];
-export const isGroupBy = (value: unknown): value is GroupBy => groupings.some((grouping) => grouping.value === value);
 
 type Row = { item: Action; session?: Session };
 export type Problem = { label: string; tone: 'bad' | 'warn' };

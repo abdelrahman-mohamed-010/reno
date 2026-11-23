@@ -3,13 +3,15 @@ import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
 import {
   action, capture, changeMade, claimFields, folderStatus, githubInstallation, integrationProvider, legacyClaim, slackAccountConnection, pendingChange, provider, runStatus, sentryConnection,
-  settings, workflowDefinition, workflowEvent, workspaceId,
+  preferences, settings, workflowDefinition, workflowEvent, workspaceId,
 } from './validators';
 
 export default defineSchema({
   ...authTables,
   workspaces: defineTable({ userId: v.string(), name: v.string(), nameKey: v.string(), logo: v.optional(v.string()) })
     .index('by_user_name', ['userId', 'nameKey']),
+  // A person's preferences: date and time formats, start page, shortcuts. One row, shared by all their workspaces.
+  preferences: defineTable({ userId: v.string(), ...preferences }).index('by_user', ['userId']),
   workspace: defineTable({ userId: v.string(), workspaceId, settings, personalName: v.optional(v.string()), personalLogo: v.optional(v.string()) })
     .index('by_user_workspace', ['userId', 'workspaceId']),
   machines: defineTable({

@@ -19,7 +19,8 @@ export function useInbox(attention: boolean) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { showDetail, closeDetail } = useShell();
-  const { workspaceId, toast } = useWorkspace();
+  const { workspaceId, toast, snapshot } = useWorkspace();
+  const advance = snapshot.preferences.afterReview === 'next';
   const [query, setQuery] = useSearchParams();
   // Rows picked for a bulk action, kept only for the filters they were picked under.
   const [picked, setPicked] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
@@ -119,12 +120,12 @@ export function useInbox(attention: boolean) {
     if (next) selectItem(next.item, false);
   }
 
-  /** E: mark the item reviewed and open the next one still to review, for an inbox-zero pass. Again on a reviewed item unmarks it. */
+  /** E: mark the item reviewed and, unless the person prefers to stay, open the next one to review. Again on a reviewed item unmarks it. */
   function reviewAndNext() {
     if (!selected) return;
     const { item } = selected;
     void mark([item.id], !item.reviewed);
-    if (item.reviewed) return;
+    if (item.reviewed || !advance) return;
     const next = nextToReview(visible, item.id);
     if (next) selectItem(next.item, false);
     else if (attention) closeDetail();
@@ -185,6 +186,6 @@ export function useInbox(attention: boolean) {
   return {
     feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
     reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
-    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed,
+    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts,
   };
 }

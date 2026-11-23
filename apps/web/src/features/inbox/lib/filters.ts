@@ -1,4 +1,5 @@
 import { providers, providerNames, type Action } from '@reno/core';
+import { dateOf } from '@/lib/format';
 
 export const feedPageSize = 24;
 export const sessionPageSize = 20;
@@ -92,7 +93,7 @@ export function dateRange(value: DateFilterValue | undefined, now = new Date()):
   }
 }
 
-const shortDate = (key: string) => dayFromKey(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const shortDate = (key: string) => dateOf(dayFromKey(key).getTime());
 export function dateLabel(value: DateFilterValue) {
   if ('preset' in value) return datePresets.find(({ value: preset }) => preset === value.preset)!.label;
   return value.from === value.to ? shortDate(value.from) : `${shortDate(value.from)} – ${shortDate(value.to)}`;

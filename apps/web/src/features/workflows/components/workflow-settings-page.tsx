@@ -1,6 +1,5 @@
 import { Button, DataList, PageHeader, SettingRow, SettingsGroup, Switch } from '@reno/ui';
 import { graphLimits } from '@reno/core';
-import { useBrowserAlerts } from '@/hooks/use-browser-alerts';
 import { SlackTargetField } from '../nodes/fields';
 import { useWorkflowSettings } from '../hooks/use-workflow-settings';
 import { QuietHours } from './quiet-hours';
@@ -8,7 +7,6 @@ import { QuietHours } from './quiet-hours';
 /** Settings for every workflow in this workspace. */
 export function WorkflowSettingsPage() {
   const page = useWorkflowSettings();
-  const alerts = useBrowserAlerts();
   return <>
     <PageHeader title="Automation" description="Settings for every workflow in this workspace."/>
     <div className="grid gap-(--space-8)">
@@ -30,17 +28,6 @@ export function WorkflowSettingsPage() {
           <SlackTargetField value={page.slack} context={page.context} onChange={(target) => page.setSlack(target)}/>
           {page.slack && <Button size="sm" variant="ghost" className="justify-self-start" disabled={page.busy} onClick={() => page.setSlack(null)}>Clear</Button>}
         </div>
-      </SettingsGroup>
-
-      <SettingsGroup title="Browser notifications" description="Only in this browser, and only while Reno is open in a tab.">
-        <SettingRow label="Notify me when something needs attention" description={!alerts.supported ? 'This browser can’t show notifications.'
-          : alerts.permission === 'denied' ? 'Your browser blocks notifications from Reno. Allow them in this site’s settings (the icon left of the address), then turn this on.'
-            : alerts.on ? 'On: when a new action lands in Needs attention and this tab isn’t in front, a notification shows it. Click it to open the item.'
-              : 'Off. Turning it on asks your browser for permission.'}>
-          <Switch label="Notify me when something needs attention" checked={alerts.on} disabled={!alerts.supported || alerts.permission === 'denied'}
-            onChange={(next) => void alerts.toggle(next)}/>
-        </SettingRow>
-        {alerts.on && <div className="px-(--space-8) pb-(--space-8)"><Button size="sm" onClick={alerts.test}>Send a test notification</Button></div>}
       </SettingsGroup>
 
       <SettingsGroup title="Quiet hours" description="Slack messages and emails wait until quiet hours end, unless a step says to send right away.">

@@ -68,7 +68,7 @@ export function CommandMenu({ open, onOpenChange, sections, search, onSearch, va
             placeholder={commandsOnly ? 'Search commands…' : 'Search actions, sessions and commands…'}/>
           {searching && <span className="commandBusy" role="status">Searching…</span>}
         </div>
-        <Command.List className="commandList">
+        <Command.List className="commandList uiScroll">
           {!shown.length && <div className="commandEmpty">{searching ? 'Searching your activity…' : `Nothing matches “${search.replace(/^>/, '').trim()}”.`}</div>}
           {shown.map(({ heading, entries }) => <Command.Group key={heading} heading={heading}>
             {entries.map((entry) => <Command.Item key={entry.id} className="commandItem" value={entry.id} data-two-line={entry.detail ? '' : undefined}
