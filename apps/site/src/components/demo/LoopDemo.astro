@@ -1,0 +1,228 @@
+---
+import { Check, Database, X } from '@lucide/astro'
+
+import Chip from '../ui/Chip.astro'
+import Logo from '../ui/Logo.astro'
+import Mark from '../ui/Mark.astro'
+
+/**
+ * The idea in one picture: an agent looping with its permission prompts off
+ * (left), and Reno recording, checking and flagging each action as it happens
+ * (right). Nothing on the right ever pauses the left.
+ *
+ * Each step shows at `data-at` milliseconds into the loop; `data-off` steps
+ * hide at their time. Without scripts, or with reduced motion, the finished
+ * state is shown and nothing moves. Every name here is made up.
+ */
+const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4400, slackRow: 5000, verdict: 6800, db: 8200, dbRow: 8800, linear: 10000, linearRow: 10600 }
+---
+
+<div data-loop="" class="grid overflow-hidden rounded-[10px] bg-panel shadow-[0_30px_90px_-20px_rgb(9_12_40/0.55),0_0_0_1px_rgb(9_12_40/0.12)] md:grid-cols-[0.92fr_1.08fr]">
+  <!-- The agent: a terminal, dark in both themes. -->
+  <div class="flex min-w-0 flex-col bg-[#101217] text-[#d5d8de]">
+    <div class="flex h-10 items-center gap-2 border-b border-white/[0.07] px-4">
+      <span class="flex gap-1.5" aria-hidden="true">
+        <span class="size-2.5 rounded-full bg-white/15"></span>
+        <span class="size-2.5 rounded-full bg-white/15"></span>
+        <span class="size-2.5 rounded-full bg-white/15"></span>
+      </span>
+      <span class="ml-2 flex items-center gap-1.5 font-mono text-[11px] text-white/55">
+        <Logo name="claude" size={12} />
+        claude · ~/acme/web
+      </span>
+    </div>
+
+    <ol class="flex flex-1 flex-col gap-3 p-4 font-mono text-[12px] leading-[1.6] md:p-5">
+      <li data-at={T.prompt} class="text-white"><span class="text-white/40">&gt; </span>Fix the checkout timeouts in CHECKOUT-42, then tell #releases.</li>
+      <li data-at={T.edit}>
+        <span class="text-[#e8875f]">⏺</span> Edit(src/checkout/retry.ts)
+        <span class="block pl-4 text-white/45">⎿ 12 lines added</span>
+      </li>
+      <li data-at={T.push}><span class="text-[#e8875f]">⏺</span> Bash(git push -u origin fix/checkout-timeouts)</li>
+      <li data-at={T.pr}>
+        <span class="text-[#e8875f]">⏺</span> github.create_pull_request(acme/web)
+        <span class="block pl-4 text-white/45">⎿ Opened #318</span>
+      </li>
+      <li data-at={T.slack}>
+        <span class="text-[#e8875f]">⏺</span> slack.send_message(#releases)
+        <span class="block pl-4 text-white/45">⎿ “Checkout timeouts are fixed. #318 is merged and CI is green.”</span>
+      </li>
+      <li data-at={T.db} class="break-words"><span class="text-[#e8875f]">⏺</span> Bash(psql "$PROD_DATABASE_URL" -c "drop table legacy_orders")</li>
+      <li data-at={T.linear}>
+        <span class="text-[#e8875f]">⏺</span> linear.update_issue(ENG-214)
+        <span class="block pl-4 text-white/45">⎿ Moved to Done</span>
+      </li>
+    </ol>
+
+    <div class="flex items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-2.5 font-mono text-[11px] md:px-5">
+      <span class="text-[#f2b54a]">⏵⏵ permission prompts off</span>
+      <span class="flex items-center gap-1.5 text-white/45"><span class="loop-spin text-[#e8875f]" aria-hidden="true">✻</span> Looping</span>
+    </div>
+  </div>
+
+  <!-- Reno: the app's own look, in the page's theme. -->
+  <div class="flex min-w-0 flex-col border-t border-line bg-panel md:border-t-0 md:border-l">
+    <div class="flex h-10 items-center justify-between border-b border-line px-4">
+      <span class="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Mark size={18} />
+        In your name
+      </span>
+      <span class="flex items-center gap-1.5 text-[11px] text-ink-3">
+        <span class="live-dot size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
+        Recording
+      </span>
+    </div>
+
+    <ul class="flex flex-1 flex-col">
+      <li data-at={T.prRow} class="flex items-start gap-3 border-b border-line-2 px-4 py-3">
+        <Logo name="github" size={18} class="mt-0.5 text-ink" />
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[13px] font-medium text-ink">Opened pull request #318</p>
+          <p class="truncate font-mono text-[11px] text-ink-3">fix/checkout-timeouts → main</p>
+        </div>
+        <Chip>Recorded</Chip>
+      </li>
+
+      <li data-at={T.slackRow} class="relative isolate border-b border-line-2 px-4 py-3">
+        <!-- The tint marks the row as flagged, so it arrives with the verdict, not with the row. -->
+        <span data-at={T.verdict} class="flag-tint absolute inset-0 -z-10 bg-selected/60" aria-hidden="true"></span>
+        <div class="flex items-start gap-3">
+          <Logo name="slack" size={18} class="mt-0.5" />
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-[13px] font-medium text-ink">Sent a message in #releases</p>
+            <p class="truncate text-[11px] text-ink-3">You · via Claude Code</p>
+          </div>
+          <span class="grid justify-items-end">
+            <Chip tone="info" data-at={T.slackRow} data-off={T.verdict} class="[grid-area:1/1]">Checking…</Chip>
+            <Chip tone="warn" data-at={T.verdict} class="[grid-area:1/1]">Partly true</Chip>
+          </span>
+        </div>
+        <!-- The evidence opens below the row once the check is done; until then the row is compact. -->
+        <div data-at={T.verdict + 150} class="expand grid">
+        <div class="min-h-0 overflow-hidden">
+        <div class="mt-2.5 ml-[30px] grid gap-1.5 rounded-(--radius-card) border border-line bg-panel p-2.5 text-[12px]">
+          <p class="flex items-start gap-2">
+            <X size={14} class="mt-0.5 flex-none text-bad" stroke-width={2.4} />
+            <span class="min-w-0"><span class="text-ink">“#318 is merged”</span> <span class="text-ink-3">· still open on GitHub</span></span>
+          </p>
+          <p class="flex items-start gap-2">
+            <Check size={14} class="mt-0.5 flex-none text-ok" stroke-width={2.4} />
+            <span class="min-w-0"><span class="text-ink">“CI is green”</span> <span class="text-ink-3">· 14 of 14 checks passed</span></span>
+          </p>
+          <span class="mt-1 flex flex-wrap gap-1.5">
+            <span class="inline-flex h-6 items-center rounded-(--radius-input) bg-ink px-2 text-[11px] font-medium text-panel">Reply in the thread</span>
+            <span class="inline-flex h-6 items-center rounded-(--radius-input) border border-line px-2 text-[11px] font-medium text-ink">Delete message</span>
+          </span>
+        </div>
+        </div>
+        </div>
+      </li>
+
+      <li data-at={T.dbRow} class="flex items-start gap-3 border-b border-line-2 px-4 py-3">
+        <Database size={18} class="mt-0.5 flex-none text-bad" />
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[13px] font-medium text-ink">Dropped table legacy_orders</p>
+          <p class="truncate text-[11px] text-ink-3">Production · flagged for you, no undo for databases</p>
+        </div>
+        <Chip tone="bad">Destructive</Chip>
+      </li>
+
+      <li data-at={T.linearRow} class="flex items-start gap-3 px-4 py-3">
+        <Logo name="linear" size={18} class="mt-0.5 text-ink" />
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[13px] font-medium text-ink">Moved ENG-214 to Done</p>
+          <p class="truncate text-[11px] text-ink-3">Checkout times out on slow cards</p>
+        </div>
+        <Chip>Recorded</Chip>
+      </li>
+    </ul>
+    <p class="border-t border-line-2 px-4 py-2.5 text-[11px] text-ink-3">Edits, reads and your chat with the agent stay on your machine.</p>
+  </div>
+</div>
+
+<style>
+  :global(.js) [data-loop] [data-at] {
+    transition:
+      opacity 420ms var(--ease-out-soft),
+      transform 420ms var(--ease-out-soft);
+  }
+  :global(.js) [data-loop] [data-at]:not([data-on]),
+  :global(.js) [data-loop] [data-off][data-gone] {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  /* The evidence panel opens in height, so the row grows into it instead of waiting with an empty gap. */
+  .expand {
+    grid-template-rows: 1fr;
+  }
+  :global(.js) [data-loop] .expand {
+    transition:
+      grid-template-rows 560ms var(--ease-out-soft),
+      opacity 420ms var(--ease-out-soft) 120ms;
+  }
+  :global(.js) [data-loop] .expand:not([data-on]) {
+    grid-template-rows: 0fr;
+    transform: none;
+  }
+  :global(.js) [data-loop] .flag-tint:not([data-on]) {
+    transform: none;
+  }
+  .loop-spin {
+    display: inline-block;
+    animation: spin 2.4s linear infinite;
+  }
+  .live-dot {
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+</style>
+
+<script>
+  // Plays the loop while it's on screen, and starts over a few seconds after the last step.
+  const root = document.querySelector<HTMLElement>('[data-loop]')
+  if (root) {
+    const steps = [...root.querySelectorAll<HTMLElement>('[data-at]')]
+    const finish = () =>
+      steps.forEach((step) => {
+        step.toggleAttribute('data-on', true)
+        step.toggleAttribute('data-gone', step.dataset.off !== undefined)
+      })
+
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
+    else {
+      const last = Math.max(...steps.map((step) => Number(step.dataset.at)))
+      let visible = false
+      let running = false
+      const timers: number[] = []
+      const play = () => {
+        running = true
+        steps.forEach((step) => step.removeAttribute('data-on'))
+        steps.forEach((step) => step.removeAttribute('data-gone'))
+        for (const step of steps) {
+          timers.push(window.setTimeout(() => step.toggleAttribute('data-on', true), Number(step.dataset.at)))
+          if (step.dataset.off) timers.push(window.setTimeout(() => step.toggleAttribute('data-gone', true), Number(step.dataset.off)))
+        }
+        timers.push(
+          window.setTimeout(() => {
+            timers.length = 0
+            running = false
+            if (visible) play()
+          }, last + 5200),
+        )
+      }
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting
+        if (visible && !running) play()
+      }).observe(root)
+    }
+  }
+</script>

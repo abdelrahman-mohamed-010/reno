@@ -4,7 +4,7 @@ import hooks from 'eslint-plugin-react-hooks';
 import convexPlugin from '@convex-dev/eslint-plugin';
 
 export default ts.config(
-  { ignores: ['**/dist/**', 'convex/_generated/**', '.reno/**', '.convex/**', 'storybook-static/**'] },
+  { ignores: ['**/dist/**', 'convex/_generated/**', '.reno/**', '.convex/**', 'storybook-static/**', 'apps/site/.astro/**'] },
   { files: ['**/*.ts', '**/*.tsx'], extends: [js.configs.recommended, ...ts.configs.recommended] },
   { files: ['**/*.tsx'], plugins: { 'react-hooks': hooks }, rules: hooks.configs.recommended.rules },
   // toAction strips storage fields by destructuring them away.

@@ -12,6 +12,9 @@
     "collect": "pnpm --silent build:cli && node packages/cli/dist/cli.mjs",
     "build:cli": "esbuild packages/cli/cli.ts --bundle --platform=node --main-fields=module,main --target=node22 --format=esm --outfile=packages/cli/dist/cli.mjs",
     "build": "vite build --config apps/web/vite.config.ts",
+    "site:dev": "pnpm --filter @reno/site dev",
+    "site:build": "pnpm --filter @reno/site build",
+    "site:check": "pnpm --filter @reno/site check",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
@@ -22,6 +25,7 @@
     "github-app:create": "tsx scripts/github-app-create.ts",
     "deploy:convex": "tsx scripts/deploy.ts",
     "brand:assets": "tsx scripts/brand-assets.ts",
+    "screenshots": "tsx scripts/screenshots.ts",
     "eval:claims": "tsx evals/claims/run.ts"
   },
   "dependencies": {

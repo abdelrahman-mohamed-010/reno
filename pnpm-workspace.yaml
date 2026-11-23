@@ -1,3 +1,10 @@
 packages:
   - apps/*
   - packages/*
+
+# `astro check` loads @napi-rs/wasm-runtime through @astrojs/astro2tsx, which doesn't provide its @emnapi peers.
+packageExtensions:
+  '@astrojs/astro2tsx@0':
+    dependencies:
+      '@emnapi/core': ^1.7.1
+      '@emnapi/runtime': ^1.7.1

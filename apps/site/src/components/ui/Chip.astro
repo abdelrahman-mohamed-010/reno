@@ -1,0 +1,28 @@
+---
+/** The app's status chip (packages/ui `.uiChip`): the same tones, sizes and borders. */
+export type Tone = 'ok' | 'bad' | 'warn' | 'info' | 'merge' | 'brand' | 'mute'
+interface Props {
+  tone?: Tone
+  class?: string
+  [key: `data-${string}`]: string | number | undefined
+}
+const { tone = 'mute', class: className, ...rest } = Astro.props
+const tones: Record<Tone, string> = {
+  ok: 'text-ok bg-ok-bg border-(--ok-line)',
+  bad: 'text-bad bg-bad-bg border-(--bad-line)',
+  warn: 'text-warn bg-warn-bg border-(--warn-line)',
+  info: 'text-info bg-info-bg border-(--info-line)',
+  merge: 'text-merge bg-merge-bg border-(--merge-line)',
+  brand: 'text-brand bg-brand-soft border-transparent',
+  mute: 'text-ink-2 bg-mute-bg border-line',
+}
+---
+
+<span
+  {...rest}
+  class:list={[
+    'inline-flex min-h-5 items-center gap-1 rounded-(--radius-input) border px-1.5 py-px text-[0.71875rem] leading-tight font-medium whitespace-nowrap',
+    tones[tone],
+    className,
+  ]}><slot /></span
+>

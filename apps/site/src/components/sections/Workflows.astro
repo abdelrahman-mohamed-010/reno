@@ -1,0 +1,54 @@
+---
+import { Bell, GitPullRequest, Mail, RefreshCw } from '@lucide/astro'
+
+import canvasDark from '../../../../../docs/images/reno-workflows-dark.png'
+import canvas from '../../../../../docs/images/reno-workflows-light.png'
+import Container from '../ui/Container.astro'
+import ProductShot from '../ui/ProductShot.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import SectionHeading from '../ui/SectionHeading.astro'
+
+/** What Reno does next, on its own: templates, the canvas, and Ask Reno. */
+const templates = [
+  { icon: Bell, title: 'Message me when a claim is false', text: 'In Slack or by email, the moment Reno confirms it.' },
+  { icon: RefreshCw, title: 'Check again an hour later', text: 'For claims that were still settling, like a deploy or an error rate.' },
+  { icon: GitPullRequest, title: 'Watch pull requests agents open', text: 'Flag the ones whose CI fails before anyone reviews them.' },
+  { icon: Mail, title: 'A daily digest', text: 'What your agents did yesterday, in one email.' },
+]
+---
+
+<Section id="workflows" rule>
+  <Container>
+    <SectionHeading
+      eyebrow="Workflows"
+      title="Decide what happens next."
+      description="Start from a template, edit it on the canvas, or describe what you want and let Ask Reno draft it. Anything that posts, deletes or closes waits for your opt-in and gives you time to cancel."
+    />
+
+    <ul class="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {
+        templates.map((item, index) => (
+          <Reveal as="li" delay={index * 60} class="flex flex-col gap-3 rounded-(--radius-frame) border border-line bg-panel p-4">
+            <span class="grid size-8 place-items-center rounded-(--radius-card) bg-brand-soft text-brand">
+              <item.icon size={15} />
+            </span>
+            <span>
+              <span class="block text-small font-medium text-ink">{item.title}</span>
+              <span class="mt-0.5 block text-small text-ink-3">{item.text}</span>
+            </span>
+          </Reveal>
+        ))
+      }
+    </ul>
+
+    <Reveal delay={120} class="mt-4">
+      <ProductShot
+        tone="dusk"
+        image={canvas}
+        dark={canvasDark}
+        alt="A Reno workflow on the canvas: when a claim couldn’t be fully checked, wait an hour and check it again. If the result changed, send a Slack message to #agent-alerts; if not, and you haven’t reviewed it, mark the item as needing attention."
+      />
+    </Reveal>
+  </Container>
+</Section>

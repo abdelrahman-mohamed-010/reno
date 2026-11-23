@@ -1,0 +1,17 @@
+/** The product logos in packages/ui/branding that the site shows. */
+export type LogoName =
+  | 'claude'
+  | 'cursor'
+  | 'github'
+  | 'linear'
+  | 'slack'
+  | 'sentry'
+  | 'vercel'
+  | 'supabase'
+  | 'neon'
+  | 'planetscale'
+  | 'postgres'
+  | 'mysql'
+  | 'mongodb'
+  | 'redis'
+  | 'resend'

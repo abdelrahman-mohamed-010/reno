@@ -1,0 +1,48 @@
+---
+import type { ImageMetadata } from 'astro'
+import { Picture } from 'astro:assets'
+
+/**
+ * A real product screenshot, whole and uncropped, floating on a painted
+ * backdrop. Served as AVIF/WebP at the widths phones and retina laptops need.
+ * With a dark image, each theme shows the app in that theme; both load lazily,
+ * so the hidden one isn't downloaded.
+ */
+interface Props {
+  image: ImageMetadata
+  dark?: ImageMetadata
+  alt: string
+  tone?: 'brand' | 'dusk'
+  class?: string
+}
+const { image, dark, alt, tone = 'brand', class: className } = Astro.props
+const shots = dark ? [{ src: image, theme: 'light' }, { src: dark, theme: 'dark' }] : [{ src: image, theme: 'any' }]
+---
+
+<div class:list={['relative isolate overflow-hidden rounded-[14px] p-3 sm:p-6 md:p-12', tone === 'brand' ? 'backdrop-brand' : 'backdrop-dusk', className]}>
+  <div class="grain absolute inset-0 -z-10 opacity-[0.22] mix-blend-overlay" aria-hidden="true"></div>
+  <div class="overflow-hidden rounded-[8px] bg-panel shadow-[0_30px_90px_-20px_rgb(9_12_40/0.6),0_0_0_1px_rgb(9_12_40/0.12)]">
+    {
+      shots.map((shot) => (
+        <Picture
+          src={shot.src}
+          alt={alt}
+          formats={['avif', 'webp']}
+          widths={[640, 960, 1280, 2004]}
+          sizes="(min-width: 1160px) 1040px, 92vw"
+          loading="lazy"
+          decoding="async"
+          pictureAttributes={{ class: `block shot-${shot.theme}` }}
+          class="block h-auto w-full"
+        />
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  :global([data-theme='dark']) .shot-light,
+  :global(html:not([data-theme='dark'])) .shot-dark {
+    display: none;
+  }
+</style>

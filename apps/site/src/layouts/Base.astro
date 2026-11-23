@@ -1,0 +1,71 @@
+---
+import Footer from '../components/site/Footer.astro'
+import Nav from '../components/site/Nav.astro'
+import { site } from '../data/site'
+import '../styles/global.css'
+
+/** Every page: the head, the bar, the page and the footer. */
+interface Props {
+  title?: string
+  description?: string
+}
+const { title = site.title, description = site.description } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f8f9fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121419" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/reno.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!-- Theme before first paint (the saved choice, else the system's), and reveal motion only when scripts run. -->
+    <script is:inline>
+      ;(() => {
+        let saved = null
+        try {
+          saved = localStorage.getItem('reno-site-theme')
+        } catch {}
+        const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.documentElement.classList.add('js')
+      })()
+    </script>
+  </head>
+  <body class="min-h-svh">
+    <a href="#main" class="sr-only rounded-(--radius-card) bg-ink px-3 py-2 text-small text-panel focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">Skip to content</a>
+    <Nav />
+    <main id="main"><slot /></main>
+    <Footer />
+    <script>
+      // Content rises into place the first time it scrolls into view.
+      const show = (element: Element) => ((element as HTMLElement).dataset.reveal = 'in')
+      const elements = document.querySelectorAll('[data-reveal]')
+      if (!('IntersectionObserver' in window)) elements.forEach(show)
+      else {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue
+              show(entry.target)
+              observer.unobserve(entry.target)
+            }
+          },
+          { rootMargin: '0px 0px -8% 0px' },
+        )
+        elements.forEach((element) => observer.observe(element))
+      }
+    </script>
+  </body>
+</html>

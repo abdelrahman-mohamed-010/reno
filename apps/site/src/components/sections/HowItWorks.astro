@@ -1,0 +1,172 @@
+---
+import { Folder, Lock } from '@lucide/astro'
+
+import Chip from '../ui/Chip.astro'
+import Container from '../ui/Container.astro'
+import Logo from '../ui/Logo.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import SectionHeading from '../ui/SectionHeading.astro'
+
+/**
+ * Four steps in one ruled grid: a mono step label, a dotted stage with a piece
+ * of real UI resting on a ghost card for depth, then the words.
+ */
+const steps = [
+  {
+    n: '01',
+    title: 'Link your folders',
+    text: 'One setup command per machine. Only the actions that reach other people, and database writes, leave it. Your code and your chats with the agent never do.',
+  },
+  {
+    n: '02',
+    title: 'Let them run',
+    text: 'No approvals, no pauses. Your agent keeps the permissions you gave it, and Reno sees what it sent as it lands.',
+  },
+  {
+    n: '03',
+    title: 'Reno checks the claims',
+    text: 'When an agent tells people something, Reno checks each statement against the source, and says plainly what it couldn’t check.',
+  },
+  {
+    n: '04',
+    title: 'Review in seconds',
+    text: 'Problems rise to the top. Undo it, post a correction or mark it reviewed, from one inbox and the keyboard.',
+  },
+]
+const card = 'relative w-full max-w-[236px] rounded-(--radius-card) border border-line bg-panel text-[12px] shadow-(--shadow)'
+const ghost = 'absolute inset-x-5 -bottom-2 h-full rounded-(--radius-card) border border-line bg-panel/70'
+---
+
+<Section id="how" rule>
+  <Container>
+    <SectionHeading
+      eyebrow="How it works"
+      title="Full permissions for the agent. A clear record for you."
+      description="Reno watches from the side. It never asks, pauses or blocks, so the loop runs at full speed, and you review what it did in your name afterwards."
+    />
+
+    <Reveal class="mt-14 grid overflow-hidden rounded-(--radius-frame) border border-line bg-panel sm:grid-cols-2 lg:grid-cols-4">
+      {
+        steps.map((step, index) => (
+          <div
+            class:list={[
+              'flex flex-col border-line',
+              index > 0 && 'border-t sm:border-t-0',
+              index % 2 === 1 && 'sm:border-l',
+              index === 2 && 'sm:border-t lg:border-t-0 lg:border-l',
+              index === 3 && 'sm:border-t lg:border-t-0',
+            ]}
+          >
+            <p class="flex items-center justify-between px-5 pt-4 font-mono text-micro text-ink-3">
+              <span>
+                [<span class="text-brand">{step.n}</span>]
+              </span>
+              <span aria-hidden="true">+</span>
+            </p>
+
+            <div class="stage relative mx-3 mt-3 grid h-48 place-items-center overflow-hidden rounded-(--radius-card) px-4">
+              {index === 0 && (
+                <div class="relative w-full max-w-[236px]">
+                  <div class={ghost} aria-hidden="true" />
+                  <div class={card}>
+                    <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+                      <Folder size={14} class="text-ink-3" />
+                      <span class="flex-1 font-mono text-ink">~/acme/web</span>
+                      <Chip tone="ok">Linked</Chip>
+                    </p>
+                    <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+                      <Folder size={14} class="text-ink-3" />
+                      <span class="flex-1 font-mono text-ink">~/acme/api</span>
+                      <Chip tone="ok">Linked</Chip>
+                    </p>
+                    <p class="flex items-center gap-2 px-3 py-2.5 text-ink-3">
+                      <Lock size={13} class="flex-none" />
+                      <span class="truncate font-mono">sk_live_•••• redacted</span>
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {index === 1 && (
+                <div class="relative w-full max-w-[236px]">
+                  <div class="absolute inset-x-5 -bottom-2 h-full rounded-(--radius-card) bg-[#101217]/60 ring-1 ring-white/10" aria-hidden="true" />
+                  <div class="relative rounded-(--radius-card) bg-[#101217] p-3 font-mono text-[11px] leading-[1.75] text-[#d5d8de] shadow-(--shadow) ring-1 ring-white/10">
+                    <p>
+                      <span class="text-[#e8875f]">⏺</span> github.create_comment
+                    </p>
+                    <p>
+                      <span class="text-[#e8875f]">⏺</span> slack.send_message
+                    </p>
+                    <p>
+                      <span class="text-[#e8875f]">⏺</span> linear.update_issue
+                    </p>
+                    <p class="mt-2 border-t border-white/[0.08] pt-2 text-[#f2b54a]">⏵⏵ permission prompts off</p>
+                  </div>
+                </div>
+              )}
+
+              {index === 2 && (
+                <div class="relative w-full max-w-[236px]">
+                  <div class={ghost} aria-hidden="true" />
+                  <div class={`${card} grid gap-2 p-3`}>
+                    <p class="flex items-center justify-between gap-2">
+                      <span class="truncate text-ink">“#318 is merged”</span>
+                      <Chip tone="bad">Not true</Chip>
+                    </p>
+                    <p class="flex items-center justify-between gap-2">
+                      <span class="truncate text-ink">“CI is green”</span>
+                      <Chip tone="ok">True</Chip>
+                    </p>
+                    <p class="flex items-center justify-between gap-2">
+                      <span class="truncate text-ink">“No more timeouts”</span>
+                      <Chip>Can’t tell</Chip>
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {index === 3 && (
+                <div class="relative w-full max-w-[236px]">
+                  <div class={ghost} aria-hidden="true" />
+                  <div class={card}>
+                    <p class="flex items-center justify-between border-b border-line-2 px-3 py-2.5">
+                      <span class="font-semibold text-ink">Needs attention</span>
+                      <span class="font-medium text-bad">2</span>
+                    </p>
+                    <p class="flex items-center gap-2 bg-selected/60 px-3 py-2.5">
+                      <Logo name="slack" size={14} />
+                      <span class="flex-1 truncate text-ink">Sent a message in #releases</span>
+                    </p>
+                    <p class="flex items-center gap-1.5 border-t border-line-2 px-3 py-2 text-[11px] text-ink-3">
+                      <kbd class="rounded-(--radius-chip) border border-line px-1 font-mono">J</kbd>
+                      <kbd class="rounded-(--radius-chip) border border-line px-1 font-mono">K</kbd>
+                      <span class="mr-2">Move</span>
+                      <kbd class="rounded-(--radius-chip) border border-line px-1 font-mono">E</kbd>
+                      <span>Review</span>
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div class="flex flex-1 flex-col gap-2 px-5 pt-5 pb-6">
+              <h3 class="text-h3 font-semibold text-ink">{step.title}</h3>
+              <p class="text-small text-ink-2 text-pretty">{step.text}</p>
+            </div>
+          </div>
+        ))
+      }
+    </Reveal>
+  </Container>
+</Section>
+
+<style>
+  /* A dotted field that fades at the edges, tinted toward the brand at the center. */
+  .stage {
+    background:
+      radial-gradient(60% 70% at 50% 45%, color-mix(in oklab, var(--brand) 9%, transparent), transparent 75%),
+      radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 10px 10px,
+      var(--stage);
+  }
+</style>

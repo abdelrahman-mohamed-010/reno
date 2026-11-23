@@ -1,0 +1,11 @@
+---
+/** A page section: generous vertical rhythm, an anchor target, and an optional top rule. */
+interface Props {
+  id?: string
+  class?: string
+  rule?: boolean
+}
+const { id, class: className, rule = false } = Astro.props
+---
+
+<section id={id} class:list={['relative py-16 md:py-24', rule && 'border-t border-line-2', className]}><slot /></section>

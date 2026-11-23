@@ -1,0 +1,50 @@
+---
+import { ArrowUpRight, BookOpen } from '@lucide/astro'
+
+import Container from '../ui/Container.astro'
+import CopyCommand from '../ui/CopyCommand.astro'
+import Logo from '../ui/Logo.astro'
+import Mark from '../ui/Mark.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import { links } from '../../data/site'
+
+/** The close: run it locally in a minute, or deploy your own. Inverse, so it reads as the end of the page. */
+const action = 'inline-flex h-11 items-center justify-center gap-2 rounded-(--radius-card) px-5 text-[0.9375rem] font-medium whitespace-nowrap transition-colors'
+---
+
+<Section id="start" class="!pt-8">
+  <Container>
+    <Reveal class="relative isolate overflow-hidden rounded-[14px] bg-[#0e1014] px-6 py-14 text-white sm:px-12 md:py-20">
+      <div class="backdrop-brand absolute -top-1/2 left-1/2 -z-10 h-[140%] w-[110%] -translate-x-1/2 rounded-full opacity-30 blur-3xl" aria-hidden="true"></div>
+      <div class="grid items-center gap-12 lg:grid-cols-[1fr_1.05fr]">
+        <div class="flex flex-col gap-5">
+          <Mark size={36} class="text-white" />
+          <h2 class="max-w-[21ch] text-h2 font-semibold text-balance">Turn your agents loose. Keep the receipts.</h2>
+          <p class="max-w-[46ch] text-lead text-white/70">
+            Reno is free and open source. Try it on your machine with no cloud accounts, or deploy your own copy to Vercel and Convex in about ten minutes.
+          </p>
+          <div class="mt-2 flex flex-wrap gap-2.5">
+            <a href={links.repo} target="_blank" rel="noreferrer" class={`${action} bg-white text-[#15171c] hover:bg-white/90`}>
+              <Logo name="github" size={17} /> Star on GitHub
+            </a>
+            <a href={links.selfHosting} target="_blank" rel="noreferrer" class={`${action} border border-white/15 text-white hover:bg-white/10`}>
+              <BookOpen size={16} /> Self-hosting guide
+            </a>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          <p class="text-small text-white/60">Run it locally, with Node.js 22.18+ and pnpm 10:</p>
+          <CopyCommand lines={['git clone https://github.com/abdelrahman-mohamed-010/reno', 'cd reno && pnpm install && pnpm dev']} />
+          <p class="text-small text-white/60">
+            Open <span class="font-mono text-white/85">127.0.0.1:5173</span>, create an account and choose <span class="text-white/85">Link agents</span>.
+          </p>
+          <a href={links.deploy} target="_blank" rel="noreferrer" class="mt-2 inline-flex w-fit items-center gap-1.5 text-small font-medium text-white hover:underline">
+            <Logo name="vercel" size={13} /> Deploy your own with Vercel <ArrowUpRight size={14} />
+          </a>
+        </div>
+      </div>
+    </Reveal>
+  </Container>
+</Section>

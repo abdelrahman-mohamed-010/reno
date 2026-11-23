@@ -18,5 +18,6 @@
       "@reno/ui/canvas": ["./packages/ui/canvas.tsx"]
     }
   },
-  "include": ["apps", "packages", "scripts", "evals", "e2e", ".storybook", "*.ts"]
+  "include": ["apps", "packages", "scripts", "evals", "e2e", ".storybook", "*.ts"],
+  "exclude": ["apps/site"]
 }

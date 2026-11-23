@@ -1,0 +1,41 @@
+---
+import { Check, Copy } from '@lucide/astro'
+
+/** Shell commands with a copy button. Each line copies; the prompt sign doesn't. */
+interface Props {
+  lines: string[]
+  class?: string
+}
+const { lines, class: className } = Astro.props
+---
+
+<div data-copy-block="" class:list={['relative rounded-(--radius-frame) border border-white/10 bg-[#0c0e12] font-mono text-[13px] leading-[1.8] text-[#e4e6eb]', className]}>
+  <pre class="overflow-x-auto py-4 pr-14 pl-4"><code>{lines.map((line) => <span class="block"><span class="text-white/35 select-none">$ </span>{line}</span>)}</code></pre>
+  <button
+    type="button"
+    data-copy={lines.join('\n')}
+    aria-label="Copy commands"
+    class="group absolute top-2.5 right-2.5 grid size-8 place-items-center rounded-(--radius-card) text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+  >
+    <Copy size={15} class="group-data-[copied]:hidden" />
+    <Check size={15} class="hidden text-[#4cc38a] group-data-[copied]:block" />
+  </button>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy ?? '')
+        button.toggleAttribute('data-copied', true)
+        button.setAttribute('aria-label', 'Copied')
+        setTimeout(() => {
+          button.removeAttribute('data-copied')
+          button.setAttribute('aria-label', 'Copy commands')
+        }, 1600)
+      } catch {
+        // Clipboard access can be refused; the text is still there to select.
+      }
+    })
+  }
+</script>
