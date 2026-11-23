@@ -1,5 +1,4 @@
-import { claimAlarm, needsAttention, type Action, type Session } from '@reno/core';
-import { sessionLabel } from './session';
+import { claimAlarm, needsAttention, sessionLabel, type Action, type Session } from '@reno/core';
 
 export const groupings = [
   { value: 'day', label: 'Day', icon: 'calendar' }, { value: 'session', label: 'Session', icon: 'session' }, { value: 'repo', label: 'Repository', icon: 'github' },

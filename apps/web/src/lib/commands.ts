@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { create } from 'zustand';
-import type { CommandSection, IconName } from '@reno/ui';
+import type { IconName } from '@reno/ui';
 
 export const commandGroups = ['This item', 'Inbox', 'Search', 'Go to', 'Workspaces', 'App'] as const;
 export type CommandGroup = typeof commandGroups[number];
@@ -70,7 +70,7 @@ export function runCommand(id: string) {
 }
 
 /** The registered commands in menu order, while `active` (so a closed menu doesn't re-render on every change). */
-export function useCommandSections(active: boolean, filter: (command: Command) => boolean = () => true): CommandSection[] {
+export function useCommandSections(active: boolean, filter: (command: Command) => boolean = () => true): { heading: CommandGroup; commands: Command[] }[] {
   useSyncExternalStore(active ? subscribe : noSubscription, () => active ? version : 0);
   if (!active) return [];
   const all = [...sources.values()].flatMap(({ current }) => current).filter(filter);

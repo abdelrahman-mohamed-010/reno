@@ -61,7 +61,7 @@ export function useInbox(attention: boolean) {
   const groupLabel = !current ? '' : groupBy === 'session' ? `Mark the run ${current.title} reviewed` : groupBy === 'repo' ? `Mark all in ${current.title} reviewed`
     : `Mark all from ${current.title === 'Today' ? 'today' : current.title} reviewed`;
 
-  function changeFilters(name?: 'app' | 'session' | AdvancedFilterKey, values: string[] = []) {
+  function changeFilters(name?: 'q' | 'app' | 'session' | AdvancedFilterKey, values: string[] = []) {
     const next = new URLSearchParams(query);
     next.delete('item');
     for (const key of name ? [name] : ['q', 'app', 'session', ...advancedFilterKeys, ...dateFilterKeys]) next.delete(key);
@@ -183,7 +183,7 @@ export function useInbox(attention: boolean) {
   ]);
 
   return {
-    feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
+    feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
     reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed,
   };

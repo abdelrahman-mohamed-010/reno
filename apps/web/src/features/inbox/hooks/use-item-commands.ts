@@ -1,5 +1,7 @@
-import type { Action } from '@reno/core';
+import { useEffect } from 'react';
+import { displayTitle, serviceOf, type Action } from '@reno/core';
 import { useCommands, type Command } from '@/lib/commands';
+import { rememberItem } from '@/lib/recent-items';
 import { useWorkspace } from '@/lib/workspace';
 import type { useActionMenu } from './use-action-menu';
 import type { useItemNote } from './use-item-note';
@@ -16,7 +18,10 @@ export function useItemCommands({ item, advance, onReview, onMove, onShow, note,
   note: ReturnType<typeof useItemNote>; undo?: ReturnType<typeof useUndo>; menu?: ReturnType<typeof useActionMenu>;
   source?: { href: string; label: string };
 }) {
-  const { toast } = useWorkspace();
+  const { toast, workspaceId } = useWorkspace();
+  // What you look at shows under Recent in the command menu.
+  const recent = item && { id: item.id, title: displayTitle(item), service: serviceOf(item), at: item.at };
+  useEffect(() => { if (recent) rememberItem(workspaceId, recent); }, [workspaceId, recent?.id, recent?.title]);
   const commands: Command[] = !item ? [] : [
     { id: 'item.review', group: 'This item', icon: item.reviewed ? 'check' : 'good', keys: 'e', keywords: ['done', 'archive'],
       label: item.reviewed ? 'Unmark reviewed' : advance ? 'Mark reviewed and open the next' : 'Mark reviewed', run: onReview },

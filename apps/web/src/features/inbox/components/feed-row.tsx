@@ -1,9 +1,8 @@
 import type { ReactElement } from 'react';
 import { ActivityRow, Chip, Hint, Icon } from '@reno/ui';
-import { displayTitle, plainPreview, serviceOf, slackToMarkdown, type Action, type Session } from '@reno/core';
+import { displayTitle, glyph, plainPreview, serviceOf, slackToMarkdown, type Action, type Session } from '@reno/core';
 import { activityTime } from '@/lib/format';
 import { useClaimPreview } from '../hooks/use-claim-preview';
-import { glyph } from '../lib/session';
 import { rowStatus } from '../lib/row-status';
 
 /** Pointing at a row's claim chip shows why the statement didn't hold, without opening the item. */

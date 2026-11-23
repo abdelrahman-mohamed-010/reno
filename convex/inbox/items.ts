@@ -69,6 +69,51 @@ export const item = query({
   },
 });
 
+/** How far back the command menu searches as you type; older actions are one Enter away, in the inbox's search. */
+export const quickSearchReach = 500;
+
+/** A few words around where `term` appears in `text`, for a result's second line. */
+function snippet(text: string, term: string) {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = flat.toLowerCase().indexOf(term);
+  if (at < 0) return flat.slice(0, 90);
+  const start = Math.max(0, at - 30);
+  return `${start ? '…' : ''}${flat.slice(start, start + 90)}${start + 90 < flat.length ? '…' : ''}`;
+}
+
+/**
+ * The command menu's live search: recent actions and sessions whose text has the term, titles that start with it
+ * first, then newest first. Short terms return nothing, so a single letter doesn't scan.
+ */
+export const quickSearch = query({
+  args: { workspaceId, term: v.string() },
+  handler: async (ctx, { workspaceId, term: raw }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    const term = raw.trim().toLowerCase().slice(0, 120);
+    if (term.length < 2) return { actions: [], sessions: [], more: false };
+    const [rows, sessions] = await Promise.all([
+      ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(quickSearchReach),
+      ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(100),
+    ]);
+    const branches = new Map(sessions.map(({ id, branch }) => [id, branch]));
+    const rank = (title: string) => title.startsWith(term) ? 0 : title.includes(term) ? 1 : 2;
+    const found = rows
+      .filter((row) => contains(term, [row.title, row.destination, row.content, row.tool, row.error, branches.get(row.sessionId), row.note?.text]))
+      .map((row, order) => ({ row, order, rank: rank(row.title.toLowerCase()) }))
+      .sort((a, b) => a.rank - b.rank || a.order - b.order);
+    return {
+      actions: found.slice(0, 6).map(({ row }) => {
+        const text = [row.content, row.error, row.note?.text].find((value) => value?.toLowerCase().includes(term));
+        return { ...toAction(row), content: undefined, error: undefined, commentEdit: undefined, snippet: text && snippet(text, term) };
+      }),
+      more: found.length > 6,
+      sessions: sessions.filter(({ branch, repo, folder }) => contains(term, [branch, repo, folder])).slice(0, 4)
+        .map(({ id, branch, repo, folder, startedAt }) => ({ id, branch, repo, folder, startedAt })),
+    };
+  },
+});
+
 /** Actions loaded on each side of an item in its session's timeline; the rest is a link to the whole session. */
 export const timelineReach = 40;
 

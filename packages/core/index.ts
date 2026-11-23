@@ -51,6 +51,11 @@ export type ClaimRules = { others?: CaptureMode; you?: CaptureMode };
 export type Session = {
   id: string; repo?: string; branch?: string; folder?: string; machineLabel?: string; startedAt: number; endedAt?: number;
 };
+/** What a session is called: its branch, else its repository or folder. */
+export const sessionLabel = (session?: Pick<Session, 'branch' | 'repo' | 'folder'>) =>
+  session?.branch || session?.repo?.split('/').at(-1) || session?.folder || 'Claude Code';
+/** The letter on a session's badge, without a fix/ or feat/ prefix. */
+export const glyph = (session?: Pick<Session, 'branch' | 'repo' | 'folder'>) => sessionLabel(session).replace(/^(?:fix|feat|chore)[/-]/, '').charAt(0).toUpperCase();
 export type Machine = { id: string; label: string; createdAt: number; lastSeenAt?: number; revokedAt?: number; folderRouting?: boolean };
 export type WorkspaceOption = { id: string; name: string; logo?: string };
 export type LinkedFolder = { id: string; machineId: string; path: string; status: FolderStatus; checkedAt?: number };

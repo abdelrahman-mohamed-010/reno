@@ -1,7 +1,7 @@
-import type { ChangeEventHandler, MouseEvent, Ref } from 'react';
+import type { MouseEvent } from 'react';
 import { NavLink, useLocation, useMatch, useResolvedPath } from 'react-router';
 import {
-  Button, Disclosure, DisclosureContent, DisclosureTrigger, Hint, Icon, IconButton, Logo, SearchInput, StatusDot,
+  ariaKeys, Button, Disclosure, DisclosureContent, DisclosureTrigger, Hint, Icon, IconButton, Keys, Logo, StatusDot,
   type IconName,
 } from '@reno/ui';
 import type { WorkspaceOption } from '@reno/core';
@@ -56,10 +56,11 @@ function SettingsMenu({ active }: { active: boolean }) {
   </Disclosure>;
 }
 
-export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, workspaces, search, onSearch, searchRef,
-  inSettings, dark, toggleTheme }: {
+export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, workspaces, onSearch, inSettings, dark, toggleTheme }: {
   open: boolean; onClose: () => void; onNavigate: () => void; onPickWorkspace: (id: string) => void; onCreate: (id: string) => void;
-  workspaces: WorkspaceOption[]; search: string; onSearch: ChangeEventHandler<HTMLInputElement>; searchRef: Ref<HTMLInputElement>;
+  workspaces: WorkspaceOption[];
+  /** Opens the command menu, which searches activity, sessions and commands. */
+  onSearch: () => void;
   inSettings: boolean; dark: boolean; toggleTheme: () => void;
 }) {
   const { snapshot, workspace, workspaceId, toast } = useWorkspace();
@@ -82,7 +83,9 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <IconButton className="mobileOnly" icon="x" label="Close navigation" onClick={onClose}/>
     </div>
     <div className="sidebarActions">
-      <SearchInput ref={searchRef} label="Search activity" value={search} placeholder="Search activity" shortcut="/" maxLength={240} onChange={onSearch}/>
+      <Button variant="ghost" className="searchTrigger" aria-keyshortcuts={ariaKeys('mod+k')} onClick={onSearch}>
+        <Icon name="search" size={15}/><span>Search</span><Keys keys="mod+k"/>
+      </Button>
       <IconButton boxed icon={dark ? 'sun' : 'moon'} label="Dark mode" aria-pressed={dark} onClick={toggleTheme}/>
     </div>
     <nav className="nav" aria-label="Workspace" onClick={closeOnLink}>

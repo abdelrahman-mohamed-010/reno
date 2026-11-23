@@ -16,7 +16,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const { openNavigation, closeDetail, sidebarHidden, toggleSidebar } = useShell();
   const compact = useCompactLayout();
   const layout = useReviewLayout();
-  const { feed, filterKey, apps, sessions, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
+  const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
     showItem, showShortcuts, hasUnreviewed, markVisibleReviewed } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
@@ -35,6 +35,9 @@ export function InboxPage({ attention }: { attention: boolean }) {
       </header>
       {summary && summary.total > 0 && <ActivitySummary {...summary}/>}
       <div className="filters">
+        {search && <Hint label="Clear the search"><Button size="sm" className="searchChip" aria-label={`Clear the search for ${search}`} onClick={() => changeFilters('q')}>
+          <Icon name="search" size={13}/><span>{search}</span><Icon name="x" size={12}/>
+        </Button></Hint>}
         <AppFilter selected={apps} onChange={(next) => changeFilters('app', next)}/>
         <SessionFilter selected={sessions} onChange={(next) => changeFilters('session', next)} workspaceId={workspaceId}/>
         <AdvancedFilters values={advanced} date={date} onChange={changeFilters} onDateChange={changeDate} onClear={clearAdvancedFilters}/>

@@ -1,5 +1,5 @@
 import { Avatar, Button, CheckboxOption, DateRangeCalendar, Field, FilterPopover, Icon, Input, Logo, Select } from '@reno/ui';
-import type { Action, Session } from '@reno/core';
+import { glyph, sessionLabel, type Action, type Session } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { dateOf, timeOf } from '@/lib/format';
 import { PaginationTail } from '@/components/pagination-tail';
@@ -7,7 +7,6 @@ import { advancedFilterKeys, advancedFilters, appName, apps, dateLabel, sessionP
   type AdvancedFilterKey, type AdvancedFilterValues, type DateFilterValue } from '../lib/filters';
 import { useDateField } from '../hooks/use-date-field';
 import { useFirstSelectedSession, useSessionOptions } from '../hooks/use-session-options';
-import { glyph, sessionLabel } from '../lib/session';
 
 const toggle = <T extends string>(current: T[], value: T) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
 

@@ -15,7 +15,7 @@ export function useAccountMenu(user: Snapshot['user'], toast: Toast) {
   const showOverlay = useCommandOverlay((state) => state.show);
   return {
     accountOpen, setAccountOpen, trigger, name, signOut: () => void signOut(),
-    showCommands: () => showOverlay('menu'), showShortcuts: () => showOverlay('shortcuts'),
+    showShortcuts: () => showOverlay('shortcuts'),
     deleteData: () => void remove({}).then(() => toast('Account data deleted'), (error) => toast(readableError(error))),
   };
 }

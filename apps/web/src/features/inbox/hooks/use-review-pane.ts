@@ -1,7 +1,6 @@
-import { agentName, databaseLabel, serviceOf, commentLocation, commentOperation, providerNames, sentryIssueLocation, slackId, slackToMarkdown, type Action, type Session } from '@reno/core';
+import { agentName, databaseLabel, glyph, serviceOf, sessionLabel, commentLocation, commentOperation, providerNames, sentryIssueLocation, slackId, slackToMarkdown, type Action, type Session } from '@reno/core';
 import { activityTime, dateOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
-import { glyph, sessionLabel } from '../lib/session';
 import { useActionClaims } from './use-claims';
 import { useSlackNames } from './use-source-checks';
 

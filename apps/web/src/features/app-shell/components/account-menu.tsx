@@ -6,7 +6,7 @@ import { useAccountMenu } from '../hooks/use-account-menu';
 export function AccountMenu({ user, toast }: {
   user: Snapshot['user']; toast: Toast;
 }) {
-  const { accountOpen, setAccountOpen, trigger, name, signOut, deleteData, showCommands, showShortcuts } = useAccountMenu(user, toast);
+  const { accountOpen, setAccountOpen, trigger, name, signOut, deleteData, showShortcuts } = useAccountMenu(user, toast);
   return <>
     <Menu modal={false}>
       <MenuTrigger asChild>
@@ -22,9 +22,6 @@ export function AccountMenu({ user, toast }: {
           {user?.login && <MenuLabel className="truncate px-2 py-1.5 text-sm text-ink-3">{user.login}</MenuLabel>}
           <MenuItem className="uiSelectItem" onSelect={() => setAccountOpen(true)}><Icon name="user" size={15}/>Account settings</MenuItem>
           <MenuSeparator className="my-1 border-t border-line"/>
-          <MenuItem className="uiSelectItem" onSelect={showCommands} aria-keyshortcuts={ariaKeys('mod+k')}>
-            <Icon name="command" size={15}/>Command menu<Keys keys="mod+k" className="menuKeys"/>
-          </MenuItem>
           <MenuItem className="uiSelectItem" onSelect={showShortcuts} aria-keyshortcuts={ariaKeys('shift+slash')}>
             <Icon name="keyboard" size={15}/>Keyboard shortcuts<Keys keys="shift+slash" className="menuKeys"/>
           </MenuItem>

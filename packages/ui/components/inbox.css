@@ -598,3 +598,6 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .swipeRow[data-armed][data-swipe="right"] .swipeUnder { background: var(--ok); color: var(--panel); }
 .swipeRow[data-armed][data-swipe="left"] .swipeUnder { background: var(--brand); color: var(--brand-ink); }
 @media (prefers-reduced-motion: reduce) { .swipeRow[data-settling] > .feedRow, .swipeUnder { transition: none; } }
+/* The search the inbox is filtered by (set from the command menu), with a way to clear it. */
+.uiButton.searchChip { max-width: 100%; gap: var(--space-2); background: var(--brand-soft); color: var(--brand); }
+.searchChip span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

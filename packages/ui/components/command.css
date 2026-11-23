@@ -28,13 +28,22 @@
 .commandItem[data-selected="true"] .commandIcon { color: var(--brand); }
 .commandItem[data-disabled="true"] { opacity: .5; cursor: default; }
 .commandIcon { display: inline-flex; flex: none; width: 16px; justify-content: center; color: var(--ink-3); }
-.commandLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commandText { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.commandLabel, .commandDetail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commandDetail { color: var(--ink-3); font-size: var(--text-xs); }
+.commandItem[data-two-line] { min-height: 46px; padding-block: var(--space-3); }
+.commandMeta { flex: none; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
+.commandInitial { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--radius-input); background: var(--brand); color: var(--brand-ink); font: 600 var(--text-xs)/1 var(--mono); }
+.commandItem mark { background: none; color: var(--brand); font-weight: 600; }
+.commandBusy { flex: none; color: var(--ink-3); font-size: var(--text-xs); }
 .commandEmpty { padding: var(--space-10) var(--space-8); color: var(--ink-3); text-align: center; font-size: var(--text-md); }
 .commandFoot {
   display: flex; gap: var(--space-8); padding: var(--space-4) var(--space-8); border-top: 1px solid var(--line);
   background: var(--panel-2); color: var(--ink-3); font-size: var(--text-xs);
 }
 .commandFoot span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.commandFoot .commandFootEnd { margin-left: auto; }
+@media (max-width: 740px) { .commandFoot { display: none; } }
 
 /* The ? sheet: every shortcut that works here, in groups. */
 .uiDialog.shortcutSheet { width: min(720px, calc(100% - 32px)); max-height: calc(100vh - 64px); overflow-y: auto; }
