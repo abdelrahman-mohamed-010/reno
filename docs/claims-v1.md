@@ -15,7 +15,7 @@
 
 ## Reading a message
 
-- **Model:** `claude-haiku-5-5` when `ANTHROPIC_API_KEY` is set, otherwise Gemini. `RENO_CLAIMS_MODEL` picks another model. Both use a strict JSON schema; the instructions are cached between calls on Claude.
+- **Model:** the server's AI (`RENO_AI_PROVIDER`: Anthropic, Google, OpenAI or an OpenAI-compatible server), or `claude-haiku-5-5` with `ANTHROPIC_API_KEY` and otherwise Gemini on servers set up earlier. Every provider gets the same JSON schema; the instructions are cached between calls on Claude.
 - **Every statement, with its kind:** claim (true now), local (only the agent's machine knows, such as "tests pass locally"), condition, plan, reference, progress or question. Only claims are checked. A local result is shown as not checkable, and the rest are skipped: checking "the gap is ENG-41" as "ENG-41 is done" is how false alarms happen.
 - **Long messages** (up to 20,000 characters) are read in parts split between paragraphs, so nothing after the first few thousand characters is lost.
 - **Context:** the message it replies to (a Slack thread's earlier message, the Linear comment a reply is under), the pull request the agent opened in the session, and where the agent posted before.

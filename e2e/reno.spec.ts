@@ -685,7 +685,7 @@ test('builds a workflow from a template, saves it, and sees it run on a captured
   // Ask Reno opens beside the canvas, with ideas to start from (or what it needs on a server without AI).
   await page.getByRole('button', { name: 'Ask Reno' }).click();
   const builderPanel = page.getByRole('complementary', { name: 'Ask Reno' });
-  await expect(builderPanel.getByText(/What should this workflow do\?|Ask Reno needs an AI key/)).toBeVisible();
+  await expect(builderPanel.getByText(/What should this workflow do\?|Ask Reno needs an AI/)).toBeVisible();
   await builderPanel.getByRole('button', { name: 'Close' }).click();
   await expect(builderPanel).toHaveCount(0);
   // Dry run, at the bottom of the canvas, opens its panel and closes it again.

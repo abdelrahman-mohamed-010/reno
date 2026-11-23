@@ -49,6 +49,7 @@ import type * as integrations_sentry from "../integrations/sentry.js";
 import type * as integrations_slackDirectory from "../integrations/slackDirectory.js";
 import type * as model_account from "../model/account.js";
 import type * as model_actions from "../model/actions.js";
+import type * as model_ai from "../model/ai.js";
 import type * as model_auth from "../model/auth.js";
 import type * as model_crypto from "../model/crypto.js";
 import type * as model_features from "../model/features.js";
@@ -141,6 +142,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/slackDirectory": typeof integrations_slackDirectory;
   "model/account": typeof model_account;
   "model/actions": typeof model_actions;
+  "model/ai": typeof model_ai;
   "model/auth": typeof model_auth;
   "model/crypto": typeof model_crypto;
   "model/features": typeof model_features;

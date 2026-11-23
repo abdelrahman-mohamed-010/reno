@@ -5,14 +5,17 @@ import { readableError } from '@/lib/feedback';
 import type { WorkspacePageProps } from '@/lib/workspace';
 
 export function useClaimRules({ snapshot, workspaceId, toast }: WorkspacePageProps) {
-  const config = useQuery(api.system.config.config);
+  const ai = useQuery(api.system.config.ai);
   const updateSettings = useMutation(api.workspaces.settings.update);
   const updateRule = useMutation(api.workspaces.settings.updateClaimRule);
   const { settings } = snapshot;
   const save = (value: { claimChecks?: boolean }, message: string) =>
     void updateSettings({ value, workspaceId }).then(() => toast(message), (error) => toast(readableError(error)));
   return {
-    available: config?.claimChecks ?? false,
+    available: Boolean(ai?.claims),
+    /** Which AI reads the messages, such as "Anthropic (claude-haiku-5-5)". */
+    model: ai?.claims ?? undefined,
+    problem: ai?.problem ?? undefined,
     enabled: Boolean(settings.claimChecks),
     mode: claimMode({ ...settings, claimChecks: true }),
     setEnabled: (claimChecks: boolean) => save({ claimChecks }, claimChecks ? 'Claim checks on' : 'Claim checks off'),

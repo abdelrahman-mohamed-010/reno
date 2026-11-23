@@ -7,18 +7,18 @@ import {
   Agent, abortStream, createThread, createTool, listStreams, listUIMessages, saveMessage, stepCountIs, syncStreams, vStreamArgs,
   type ToolCtx,
 } from '@convex-dev/agent';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createAnthropic } from '@ai-sdk/anthropic';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { z } from 'zod';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { components, internal } from '../_generated/api';
-import { env, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from '../_generated/server';
+import { internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import {
   applyDraftOp, checkWorkflow, describeDraft, emptyDefinition, nodeCatalog, parseDefinition, sameDefinition, type DraftOp, type WorkflowDefinition,
 } from '../../packages/core/index';
-import { aiConfigured } from '../claims/lib/reader';
+import { aiSetup, languageModel, limitReached, type AiConfig } from '../model/ai';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { loadSettings } from '../model/settings';
 import { workflowDefinition, workspaceId } from '../validators';
@@ -54,16 +54,14 @@ Rules:
 Steps you can use (type: what it does; outputs; settings as JSON Schema):
 ${nodeCatalog()}`;
 
-function builderAgent() {
-  const model = env.RENO_BUILDER_MODEL || env.RENO_GEMINI_MODEL || 'gemini-3.1-flash-lite';
-  if (!builderModel.override && !/^[\w.-]{1,80}$/.test(model)) throw new ConvexError('The workflow builder’s model name isn’t valid. Check RENO_BUILDER_MODEL.');
+function builderAgent(config: AiConfig, workspaceId?: Id<'workspaces'>) {
   return new Agent(components.agent, {
     name: 'Workflow builder',
-    languageModel: builderModel.override ?? createGoogleGenerativeAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY })(model),
+    languageModel: builderModel.override ?? languageModel(config),
     instructions: instructions(),
     stopWhen: stepCountIs(maxSteps),
     usageHandler: async (ctx, { userId, usage }) => {
-      if (userId) await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 });
+      if (userId) await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, workspaceId, inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 });
     },
   });
 }
@@ -143,6 +141,8 @@ async function ownedWorkflow(ctx: QueryCtx, workspaceId: Id<'workspaces'> | unde
 
 export type BuildState = {
   available: boolean;
+  /** Why the builder can't run on this server, naming the setting to fix. */
+  problem?: string;
   build: Pick<Doc<'workflowBuilds'>, 'threadId' | 'status' | 'draft' | 'base' | 'name' | 'error' | 'updatedAt'> | null;
 };
 
@@ -152,8 +152,9 @@ export const state = query({
   handler: async (ctx, { workspaceId, workflowId }): Promise<BuildState> => {
     await ownedWorkflow(ctx, workspaceId, workflowId);
     const build = await openChatOf(ctx, workflowId);
+    const setup = aiSetup('builder');
     return {
-      available: aiConfigured(),
+      available: setup.ok, ...(!setup.ok && { problem: setup.problem }),
       build: build && { threadId: build.threadId, status: build.status, draft: build.draft, base: build.base, name: build.name, error: build.error, updatedAt: build.updatedAt },
     };
   },
@@ -181,7 +182,8 @@ export const send = mutation({
   args: { workspaceId, workflowId: v.id('workflows'), prompt: v.string(), base: workflowDefinition },
   handler: async (ctx, { workspaceId, workflowId, prompt: raw, base: rawBase }) => {
     const { userId, workflow } = await ownedWorkflow(ctx, workspaceId, workflowId);
-    if (!aiConfigured()) throw new ConvexError('Ask Reno needs an AI key on this Reno server. Set GOOGLE_GENERATIVE_AI_API_KEY.');
+    const setup = aiSetup('builder');
+    if (!setup.ok) throw new ConvexError(`Ask Reno can’t run: ${setup.problem}`);
     const prompt = raw.trim();
     if (!prompt) throw new ConvexError('Describe what the workflow should do.');
     if (prompt.length > maxPrompt) throw new ConvexError(`Keep it under ${maxPrompt} characters.`);
@@ -223,15 +225,21 @@ export const generate = internalAction({
   args: { threadId: v.string(), generation: v.number(), userId: v.string(), promptMessageId: v.string() },
   handler: async (ctx, { threadId, generation, userId, promptMessageId }) => {
     // Stopped, replaced or deleted before it began: don't spend a model call on it.
-    if (!await ctx.runQuery(internal.workflows.builder.current, { threadId, generation })) return;
+    const running = await ctx.runQuery(internal.workflows.builder.current, { threadId, generation });
+    if (!running) return;
+    const { workspaceId } = running;
     let error: string | undefined;
-    if (!await ctx.runMutation(internal.claims.reading.reserveAi, { userId })) {
-      error = 'You’ve used this month’s AI calls on this Reno server. The builder works again next month, or raise RENO_AI_MONTHLY_CALLS.';
+    const setup = aiSetup('builder');
+    const reserved = setup.ok ? await ctx.runMutation(internal.claims.reading.reserveAi, { userId, workspaceId }) : undefined;
+    if (!setup.ok) {
+      error = `Ask Reno can’t run: ${setup.problem}`;
+    } else if (!reserved?.ok) {
+      error = `Ask Reno is paused until next month: ${limitReached(reserved?.limit ?? 0)}.`;
     } else {
       // A failed model call doesn't throw: the stream ends and the error arrives here.
       let failure: unknown;
       try {
-        const result = await builderAgent().streamText(ctx, { threadId, userId }, {
+        const result = await builderAgent(setup.config, workspaceId).streamText(ctx, { threadId, userId }, {
           promptMessageId, tools: builderTools(threadId, generation),
           onError: ({ error: streamed }) => { failure ??= streamed; },
         }, { saveStreamDeltas: { chunking: 'word', throttleMs: 80 } });
@@ -239,29 +247,33 @@ export const generate = internalAction({
       } catch (thrown) {
         failure ??= thrown;
       }
-      if (failure !== undefined) error = readableModelError(failure);
+      if (failure !== undefined) error = readableModelError(failure, setup.config);
     }
     await ctx.runMutation(internal.workflows.builder.finished, { threadId, generation, error });
   },
 });
 
 /** What went wrong with the model, in words that say how to fix it. */
-function readableModelError(thrown: unknown) {
+function readableModelError(thrown: unknown, config: AiConfig) {
   if (thrown instanceof ConvexError && typeof thrown.data === 'string') return thrown.data;
-  const text = thrown instanceof Error ? thrown.message : String(thrown);
+  const raw = thrown instanceof Error ? thrown.message : String(thrown);
+  const text = config.key ? raw.replaceAll(config.key, '…') : raw;
   console.error(`Workflow builder failed: ${text.slice(0, 500)}`);
-  if (/401|403|API key|permission/i.test(text)) return 'The AI key was rejected. Check GOOGLE_GENERATIVE_AI_API_KEY on this Reno server.';
-  if (/404|not found/i.test(text)) return 'The AI model wasn’t found. Check RENO_BUILDER_MODEL or RENO_GEMINI_MODEL.';
+  if (/\btools?\b.*(?:not supported|unsupported|does not support)|(?:not support|unsupported).*\btools?\b/i.test(text)) {
+    return `The model ${config.model} can’t use tools, which Ask Reno needs. Choose one that can in ${config.modelSetting}.`;
+  }
+  if (/401|403|API key|permission|unauthori[sz]ed/i.test(text)) return `The AI key was rejected. Check ${config.keySetting} on this Reno server.`;
+  if (/404|not found/i.test(text)) return `The AI model ${config.model} wasn’t found. Check ${config.modelSetting} on this Reno server.`;
   if (/429|quota|rate/i.test(text)) return 'The AI service is busy or over its quota. Try again in a minute.';
   return 'The builder stopped unexpectedly. What it built so far is kept; send your message again to continue.';
 }
 
-/** Whether this reply is still the one building: not stopped, replaced, or deleted with its workflow. */
+/** The workspace of the reply that is still building, or null once it's stopped, replaced, or deleted with its workflow. */
 export const current = internalQuery({
   args: { threadId: v.string(), generation: v.number() },
   handler: async (ctx, { threadId, generation }) => {
     const build = await buildByThread(ctx, threadId);
-    return build?.status === 'building' && build.generation === generation;
+    return build?.status === 'building' && build.generation === generation ? { workspaceId: build.workspaceId } : null;
   },
 });
 
@@ -419,4 +431,4 @@ export async function removeBuild(ctx: MutationCtx, build: Doc<'workflowBuilds'>
 }
 
 /** Deleting a thread needs an Agent but never calls its model, so no key is needed. */
-const builderAgentForCleanup = () => new Agent(components.agent, { name: 'Workflow builder', languageModel: builderModel.override ?? createGoogleGenerativeAI({ apiKey: 'unused' })('unused') });
+const builderAgentForCleanup = () => new Agent(components.agent, { name: 'Workflow builder', languageModel: builderModel.override ?? createAnthropic({ apiKey: 'unused' })('unused') });

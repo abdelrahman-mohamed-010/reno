@@ -1330,7 +1330,9 @@ describe('the AI builder', () => {
     const id = await account.mutation(api.workflows.manage.create, { workspaceId });
     const empty = { version: 1 as const, nodes: [], edges: [] };
     await expect(account.mutation(api.workflows.builder.send, { workspaceId, workflowId: id, prompt: 'Hi', base: empty }))
-      .rejects.toThrow('Ask Reno needs an AI key on this Reno server.');
+      .rejects.toThrow('Ask Reno can’t run: This Reno server has no AI key. Set RENO_AI_PROVIDER and RENO_AI_KEY on it');
+    expect(await account.query(api.workflows.builder.state, { workspaceId, workflowId: id }))
+      .toMatchObject({ available: false, problem: expect.stringContaining('RENO_AI_KEY') });
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'fixture-key');
     builderModel.override = mockModel({ fail: { probability: 1, error: '429 Resource exhausted' } });
     try {

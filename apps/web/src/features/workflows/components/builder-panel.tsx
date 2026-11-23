@@ -155,7 +155,7 @@ export function BuilderPanel({ workflowId, onClose }: { workflowId: Id<'workflow
     </div>
 
     {builder.available === false ? <div className="p-(--space-6)">
-      <Callout tone="warn" title="Ask Reno needs an AI key">Set GOOGLE_GENERATIVE_AI_API_KEY on this Reno server, the same key claim checks use.</Callout>
+      <Callout tone="warn" title="Ask Reno needs an AI">{builder.unavailable ?? 'This Reno server has no AI key.'} The same AI reads claims.</Callout>
     </div> : history ? <History builder={builder}/> : <>
       <div ref={body} className="wfBuilderBody uiScroll" aria-live="polite">
         {builder.canLoadOlder && <Button size="sm" variant="ghost" className="self-center" onClick={builder.loadOlder}>Show earlier messages</Button>}

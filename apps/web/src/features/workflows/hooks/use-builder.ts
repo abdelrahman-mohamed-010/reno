@@ -87,7 +87,7 @@ export function useBuilder(workflowId: Id<'workflows'>) {
     void guard(() => settle({ workspaceId, workflowId }), 'Applied. Undo puts the workflow back as it was.');
   };
   return {
-    available: state?.available, status: build?.status, error: build?.error, draft, problems, name: build?.name,
+    available: state?.available, unavailable: state?.problem, status: build?.status, error: build?.error, draft, problems, name: build?.name,
     // Before the first message there's no conversation to load (the query is skipped, which reads as "loading").
     loading: state === undefined || (Boolean(build) && messages.status === 'LoadingFirstPage'),
     messages: build ? messages.results : [], canLoadOlder: Boolean(build) && messages.status === 'CanLoadMore',

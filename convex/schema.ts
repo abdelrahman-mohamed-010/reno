@@ -65,7 +65,8 @@ export default defineSchema({
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at'])
     .index('by_user_action_archive', ['userId', 'actionId', 'archivedAt'])
     .index('by_user_id', ['userId', 'id']).index('by_user_share', ['userId', 'shareKey']).index('by_at', ['at']),
-  aiUsage: defineTable({ userId: v.string(), month: v.string(), calls: v.number(), inputTokens: v.number(), outputTokens: v.number() })
+  // AI calls and tokens per person, workspace and month (UTC). Rows from before workspaces were counted have none.
+  aiUsage: defineTable({ userId: v.string(), workspaceId, month: v.string(), calls: v.number(), inputTokens: v.number(), outputTokens: v.number() })
     .index('by_user_month', ['userId', 'month']),
   deliveries: defineTable({ provider, id: v.string(), at: v.number() })
     .index('by_provider_id', ['provider', 'id']).index('by_at', ['at']),

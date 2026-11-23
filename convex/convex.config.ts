@@ -13,14 +13,21 @@ const app = defineApp({
     // Required on every deployment; `pnpm deploy:convex` and `pnpm dev` create them.
     RENO_ENCRYPTION_KEY: v.optional(v.string()),
     SITE_URL: v.optional(v.string()),
-    // Claim checks.
+    // The AI that reads claims and builds workflows (model/ai.ts). RENO_AI_PROVIDER is anthropic, google, openai or
+    // compatible (any OpenAI-compatible server at RENO_AI_BASE_URL: DeepSeek, OpenRouter, Groq, Ollama, ...).
+    RENO_AI_PROVIDER: v.optional(v.string()),
+    RENO_AI_KEY: v.optional(v.string()),
+    RENO_AI_MODEL: v.optional(v.string()),
+    RENO_AI_BASE_URL: v.optional(v.string()),
+    // AI calls per person per month: a number, or "unlimited". Default 5000.
+    RENO_AI_MONTHLY_CALLS: v.optional(v.string()),
+    // Without RENO_AI_PROVIDER: Claude reads claims when ANTHROPIC_API_KEY is set (RENO_CLAIMS_MODEL picks another
+    // claude-* or gemini-* model), otherwise Gemini with GOOGLE_GENERATIVE_AI_API_KEY and RENO_GEMINI_MODEL.
     GOOGLE_GENERATIVE_AI_API_KEY: v.optional(v.string()),
     RENO_GEMINI_MODEL: v.optional(v.string()),
-    RENO_AI_MONTHLY_CALLS: v.optional(v.string()),
-    // Claims are read with claude-haiku-5-5 when this is set. RENO_CLAIMS_MODEL picks another claude-* or gemini-* model.
     ANTHROPIC_API_KEY: v.optional(v.string()),
     RENO_CLAIMS_MODEL: v.optional(v.string()),
-    // The workflow builder's model. Defaults to RENO_GEMINI_MODEL; uses the same key and monthly budget.
+    // The workflow builder's model, if it should differ from the one that reads claims.
     RENO_BUILDER_MODEL: v.optional(v.string()),
     // Sign-in with GitHub, and email codes.
     AUTH_GITHUB_ID: v.optional(v.string()),

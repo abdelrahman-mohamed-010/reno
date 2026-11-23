@@ -6,6 +6,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { createServer } from 'vite';
 import { api } from '../convex/_generated/api';
 import { authKeys, encryptionKey, envFile } from './secrets';
+import { aiHelp, askForAi, hasAi } from './ai-setup';
 
 const convexCli = resolve('node_modules/convex/bin/main.js');
 const env = { ...process.env, CONVEX_AGENT_MODE: 'anonymous' };
@@ -34,6 +35,38 @@ const backend = reuse ? null : spawn(process.execPath, [convexCli, 'dev', '--typ
 let backendExited = false;
 backend?.on('exit', () => { backendExited = true; });
 process.on('exit', () => backend?.kill());
+
+function output(args: string[]) {
+  return new Promise<string>((done, reject) => {
+    const child = spawn(process.execPath, [convexCli, ...args], { env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    let text = '';
+    child.stdout.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+    child.once('error', reject);
+    child.once('exit', (code) => code === 0 ? done(text) : reject(new Error(`Convex ${args[0]} failed (${code}).`)));
+  });
+}
+
+/**
+ * Asks once, in a terminal, which AI reads claims and runs Ask Reno, unless one is set. Skipping is remembered, so
+ * later starts don't ask again; delete .reno/ai-skipped to be asked again.
+ */
+async function offerAi() {
+  const skipped = resolve('.reno/ai-skipped');
+  if (existsSync(skipped) || !process.stdin.isTTY || !process.stdout.isTTY) return;
+  const existing = new Set((await output(['env', 'list', '--names-only'])).split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+  if (hasAi(existing)) return;
+  const settings = await askForAi();
+  if (!settings) {
+    writeFileSync(skipped, '');
+    console.log(`Reno: no AI set, so claim checks and Ask Reno stay off. ${aiHelp}`);
+    return;
+  }
+  const file = resolve(`.reno/convex-ai-${process.pid}.env`);
+  writeFileSync(file, envFile(settings), { mode: 0o600, flag: 'wx' });
+  try { await run(['env', 'set', '--force', '--from-file', file]); }
+  finally { unlinkSync(file); }
+  console.log('Reno: AI saved. Turn claim checks on in Settings → Claim rules.');
+}
 
 async function waitUntilReady() {
   for (let attempt = 0; attempt < 75; attempt += 1) {
@@ -66,6 +99,7 @@ try {
   writeFileSync(privateEnv, envFile(values), { mode: 0o600, flag: 'wx' });
   try { await run(['env', 'set', '--force', '--from-file', privateEnv]); }
   finally { unlinkSync(privateEnv); }
+  await offerAi();
   process.env.VITE_CONVEX_URL = convexUrl;
   const web = await createServer({
     configFile: resolve('apps/web/vite.config.ts'),

@@ -1,7 +1,8 @@
 // Reads every case with the configured model and scores what Reno would check. Spends real API calls.
 // pnpm eval:claims [--only <id>] [--json]
 import { groundStatements, type ClaimCheck, type Statement } from '../../packages/core/claims';
-import { claimsConfigured, claimsModel, extractionRequest, extractStatements } from '../../convex/claims/lib/reader';
+import { extractionRequest, extractStatements } from '../../convex/claims/lib/reader';
+import { aiLabel, aiSetup } from '../../convex/model/ai';
 import { cases, type EvalCase, type Expected } from './cases';
 
 const plain = (value: string) => value.toLowerCase().replace(/[’‘]/g, '\'').replace(/\s+/g, ' ').trim();
@@ -43,15 +44,17 @@ function score(item: EvalCase, statements: Statement[]): Score {
 async function main() {
   const args = process.argv.slice(2);
   const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : undefined;
-  if (!claimsConfigured()) {
-    console.error('Set ANTHROPIC_API_KEY (or GOOGLE_GENERATIVE_AI_API_KEY) to run the claims eval.');
+  const setup = aiSetup('claims');
+  if (!setup.ok) {
+    console.error(`${setup.problem} The eval reads the same settings as the server.`);
     process.exit(2);
   }
+  const model = aiLabel(setup.config);
   const selected = cases.filter((item) => !only || item.id === only);
   const scores: Score[] = [];
   for (const item of selected) {
     try {
-      const { statements } = await extractStatements(extractionRequest(item.message));
+      const { statements } = await extractStatements(extractionRequest(item.message), setup.config);
       scores.push(score(item, groundStatements(statements, item.message.context)));
     } catch (error) {
       scores.push({ id: item.id, found: 0, expected: item.checked.reduce((sum, claim) => sum + claim.checks.length, 0), missed: [], wrong: [], extra: [], statements: [],
@@ -59,9 +62,9 @@ async function main() {
     }
   }
   if (args.includes('--json')) {
-    console.log(JSON.stringify({ model: claimsModel(), scores }, null, 2));
+    console.log(JSON.stringify({ model, scores }, null, 2));
   } else {
-    console.log(`Claims eval with ${claimsModel()}: ${selected.length} cases\n`);
+    console.log(`Claims eval with ${model}: ${selected.length} cases\n`);
     for (const result of scores) {
       const mark = result.error ? 'ERROR' : result.wrong.length ? 'FALSE ALARM' : result.missed.length ? 'MISSED' : 'OK';
       console.log(`${mark.padEnd(11)} ${result.id} (${result.found}/${result.expected})${result.error ? `: ${result.error}` : ''}`);

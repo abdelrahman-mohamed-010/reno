@@ -1,10 +1,12 @@
 // Reading claims: the AI lists the statements in a message the agent sent, and Reno keeps only what the text supports.
 // See docs/claims.md.
 import { v } from 'convex/values';
-import { internalAction, internalMutation, internalQuery, env } from '../_generated/server';
+import { internalAction, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { checkable, claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
 import { githubCommentLocation, linearReviewLocation } from '../../packages/core/comments';
+import { aiMonth } from '../../packages/core/index';
+import { aiMonthlyLimit, aiSetup, limitReached } from '../model/ai';
 import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { AiError, aiFailure, extractionRequest, extractStatements } from './lib/reader';
@@ -12,8 +14,6 @@ import { currentClaims, queueClaims, refreshAction, schedule, scope } from './li
 import { claimCheck } from '../validators';
 import { readLinearIssueLinks } from '../integrations/providers/linear';
 import { queueWorkflowEvent } from '../workflows/lib/events';
-
-const monthlyCalls = () => Math.max(1, Number(env.RENO_AI_MONTHLY_CALLS) || 1_000);
 
 const sessionActions = 50;
 
@@ -86,23 +86,30 @@ export const extractionInput = internalQuery({
   },
 });
 
+/**
+ * Counts one AI call, or refuses it when the person used this month's calls. Usage is kept per workspace, so a team can
+ * see its own later; the limit counts all of a person's workspaces together.
+ */
 export const reserveAi = internalMutation({
-  args: { userId: v.string() },
-  handler: async (ctx, { userId }) => {
-    const month = new Date().toISOString().slice(0, 7);
-    const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
-    if ((row?.calls ?? 0) >= monthlyCalls()) return false;
+  args: scope,
+  handler: async (ctx, { userId, workspaceId }): Promise<{ ok: true } | { ok: false; limit: number }> => {
+    const month = aiMonth(Date.now());
+    const rows = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).take(500);
+    const limit = aiMonthlyLimit();
+    if (limit !== null && rows.reduce((sum, row) => sum + row.calls, 0) >= limit) return { ok: false, limit };
+    const row = rows.find((item) => item.workspaceId === workspaceId);
     if (row) await ctx.db.patch('aiUsage', row._id, { calls: row.calls + 1 });
-    else await ctx.db.insert('aiUsage', { userId, month, calls: 1, inputTokens: 0, outputTokens: 0 });
-    return true;
+    else await ctx.db.insert('aiUsage', { userId, workspaceId, month, calls: 1, inputTokens: 0, outputTokens: 0 });
+    return { ok: true };
   },
 });
 
 export const recordAiUsage = internalMutation({
-  args: { userId: v.string(), inputTokens: v.number(), outputTokens: v.number() },
-  handler: async (ctx, { userId, inputTokens, outputTokens }) => {
-    const month = new Date().toISOString().slice(0, 7);
-    const row = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).unique();
+  args: { ...scope, inputTokens: v.number(), outputTokens: v.number() },
+  handler: async (ctx, { userId, workspaceId, inputTokens, outputTokens }) => {
+    const month = aiMonth(Date.now());
+    const rows = await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId).eq('month', month)).take(500);
+    const row = rows.find((item) => item.workspaceId === workspaceId);
     if (row) await ctx.db.patch('aiUsage', row._id, { inputTokens: row.inputTokens + inputTokens, outputTokens: row.outputTokens + outputTokens });
   },
 });
@@ -134,8 +141,12 @@ export const extract = internalAction({
     // Nothing to do (checks turned off meanwhile, or already checked): don't leave it saying “Checking…”.
     if (!input) { await ctx.runMutation(internal.claims.reading.clearChecking, target); return; }
     const note = (text?: string) => ctx.runMutation(internal.claims.reading.noteAction, { ...target, note: text });
-    if (!await ctx.runMutation(internal.claims.reading.reserveAi, { userId })) {
-      await note('Claim checks are paused for this month.');
+    // The key may have been removed or changed since the message was queued.
+    const setup = aiSetup('claims');
+    if (!setup.ok) { await note(`Reno couldn’t read the claims: ${setup.problem}`); return; }
+    const reserved = await ctx.runMutation(internal.claims.reading.reserveAi, { userId, workspaceId });
+    if (!reserved.ok) {
+      await note(`Claim checks are paused until next month: ${limitReached(reserved.limit)}.`);
       return;
     }
     let raw: unknown;
@@ -154,9 +165,9 @@ export const extract = internalAction({
       } catch { /* Unavailable attachments leave the pull request unresolved. */ }
     }
     try {
-      const result = await extractStatements(extractionRequest(input));
+      const result = await extractStatements(extractionRequest(input), setup.config);
       raw = result.statements;
-      await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+      await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, workspaceId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
     } catch (error) {
       if (!(error instanceof AiError)) console.error(`Claim extraction failed: ${error instanceof Error ? error.message : String(error)}`);
       const retryable = !(error instanceof AiError) || error.status === 0 || error.status === 429 || error.status >= 500;
@@ -164,7 +175,7 @@ export const extract = internalAction({
         await ctx.scheduler.runAfter(60_000 * 2 ** attempt, internal.claims.reading.extract, { ...args, attempt: attempt + 1 });
         return;
       }
-      await note(aiFailure(error));
+      await note(aiFailure(error, setup.config));
       return;
     }
     const statements = groundStatements(raw, input.context);
@@ -220,14 +231,18 @@ export const sweep = internalMutation({
     const stuckSince = now - 40 * 60_000;
     const recent = await ctx.db.query('actions').withIndex('by_at', (q) => q.gte('at', stuckSince - 10 * 60_000).lt('at', stuckSince)).take(500);
     const settings = new Map<string, Awaited<ReturnType<typeof loadSettings>>>();
+    const setup = aiSetup('claims');
     let queued = 0;
     for (const item of recent) {
       if (queued >= 25) break;
       if (item.claimNote !== claimNotes.checking || (item.agentEdit?.at ?? item.at) > stuckSince) continue;
       if (await currentClaims(ctx, item.userId, item.id).first()) continue;
+      // Without an AI key, or with claim checks turned off since, it won't be read: say why instead of "Checking…".
+      if (!setup.ok) { await ctx.db.patch('actions', item._id, { claimNote: `Reno couldn’t read the claims: ${setup.problem}` }); continue; }
       const key = `${item.userId}:${item.workspaceId ?? ''}`;
       if (!settings.has(key)) settings.set(key, await loadSettings(ctx, { userId: item.userId, workspaceId: item.workspaceId }));
       if (await queueClaims(ctx, settings.get(key)!, { userId: item.userId, workspaceId: item.workspaceId, actionId: item.id, item })) queued += 1;
+      else await ctx.db.patch('actions', item._id, { claimNote: undefined });
     }
   },
 });

@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { envFile, missingSecrets, siteUrl } from './secrets';
+import { aiHelp, hasAi } from './ai-setup';
 
 const convexCli = resolve('node_modules/convex/bin/main.js');
 const key = process.env.CONVEX_DEPLOY_KEY ?? '';
@@ -23,6 +24,7 @@ function bootstrap() {
   const missing = missingSecrets(existing, url);
   // An explicit RENO_SITE_URL (a custom domain, for example) also updates an existing SITE_URL.
   if (process.env.RENO_SITE_URL && existing.has('SITE_URL') && url) convex(['env', 'set', 'SITE_URL', '--', url]);
+  if (!hasAi(existing)) console.log(`Reno: no AI is set on your Convex deployment, so claim checks and Ask Reno stay off. ${aiHelp}`);
   const names = Object.keys(missing);
   if (!names.length) return console.log('Reno: server secrets are already set.');
   const folder = mkdtempSync(join(tmpdir(), 'reno-env-'));
