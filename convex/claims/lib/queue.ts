@@ -4,7 +4,7 @@ import { v } from 'convex/values';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { checkable, claimAlarm, claimMode, claimNotes, claimSource, worstClaimState, type Settings } from '../../../packages/core/index';
+import { checkable, claimAlarm, claimMode, claimNotes, claimSource, claimsSettled, worstClaimState, type Settings } from '../../../packages/core/index';
 import { aiSetup } from '../../model/ai';
 import { workspaceId } from '../../validators';
 import { wakeAfterChecks } from '../../model/snooze';
@@ -49,8 +49,8 @@ export async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, sett
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
   const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
-  // Snoozed until its checks finish: back in Needs attention once none is still running.
-  const settled = scoped.every((claim) => claim.checks.every((check) => check.done));
+  // Snoozed until its checks finish: back once every claim has a result, or one already doesn't hold.
+  const settled = claimsSettled(scoped.map((claim) => claim.state));
   await ctx.db.patch('actions', item._id, {
     claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none, claimRetry: undefined,
     ...settled ? await wakeAfterChecks(ctx, item) : {},

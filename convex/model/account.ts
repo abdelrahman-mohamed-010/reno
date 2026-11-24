@@ -2,6 +2,7 @@
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { removeBuild } from '../workflows/builder';
+import { cancelSnooze } from './snooze';
 import { cancelEngine, cleanupEngine } from '../workflows/engine';
 import { deleteWorkflow } from '../workflows/manage';
 
@@ -26,7 +27,10 @@ export async function removeAccountBatch(ctx: MutationCtx, userId: string) {
   await sweep(await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('integrations', row._id));
   await sweep(await ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('sessions', row._id));
   await sweep(await ctx.db.query('events').withIndex('by_user_id', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('events', row._id));
-  await sweep(await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('actions', row._id));
+  await sweep(await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
+    await cancelSnooze(ctx, row);
+    await ctx.db.delete('actions', row._id);
+  });
   await sweep(await ctx.db.query('claims').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
     for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
     await ctx.db.delete('claims', row._id);
@@ -77,7 +81,10 @@ export async function removeWorkspaceBatch(ctx: MutationCtx, userId: string, wor
   await sweep(await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('integrations', row._id));
   await sweep(await ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('sessions', row._id));
   await sweep(await ctx.db.query('events').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('events', row._id));
-  await sweep(await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('actions', row._id));
+  await sweep(await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, async (row) => {
+    await cancelSnooze(ctx, row);
+    await ctx.db.delete('actions', row._id);
+  });
   await sweep(await ctx.db.query('claims').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, async (row) => {
     for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
     await ctx.db.delete('claims', row._id);

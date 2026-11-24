@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation } from 'convex/react';
 import { useLocation, useSearchParams } from 'react-router';
+import { viewQuery } from '@reno/core';
 import { api } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
-import { currentView, viewQuery } from '@/lib/views';
+import { currentView } from '@/lib/views';
 import { useWorkspace } from '@/lib/workspace';
 
 /** Saving the inbox's filters as a view in the sidebar, under a name that starts from `suggestion`. */

@@ -8,7 +8,8 @@ import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
 import type { Id } from '../convex/_generated/dataModel';
 import { viewName } from '../apps/web/src/features/inbox/lib/filters';
-import { currentView, viewQuery } from '../apps/web/src/lib/views';
+import { currentView } from '../apps/web/src/lib/views';
+import { viewQuery } from '../packages/core/index';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -53,10 +54,14 @@ describe('saved views', () => {
     expect(await views()).toHaveLength(30);
   });
 
-  it('go with the workspace when it is deleted', async () => {
-    const { t, account, workspaceId } = await setup();
+  it('go with the workspace or the account when it is deleted', async () => {
+    const { t, account, stranger, workspaceId } = await setup();
     await account.mutation(api.inbox.views.save, { workspaceId, name: 'Failed writes', path: 'inbox', query: 'result=error' });
     await account.mutation(api.workspaces.manage.remove, { workspaceId });
+    await t.finishAllScheduledFunctions(() => {});
+    expect(await t.run((ctx) => ctx.db.query('views').collect())).toEqual([]);
+    await stranger.mutation(api.inbox.views.save, { name: 'Mine', path: 'all', query: '' });
+    await stranger.mutation(api.account.data.deleteData, {});
     await t.finishAllScheduledFunctions(() => {});
     expect(await t.run((ctx) => ctx.db.query('views').collect())).toEqual([]);
   });
@@ -66,6 +71,7 @@ describe('views in the app', () => {
   it('match a page by its filters, whatever their order or the open item', () => {
     const views = [{ id: 'v1', name: 'Slack lies', path: 'all' as const, query: 'app=slack&claims=false' }];
     expect(viewQuery(new URLSearchParams('claims=false&app=slack&item=a1&workspace=w'))).toBe('app=slack&claims=false');
+    expect(viewQuery('app=slack&app=github')).toBe(viewQuery('app=github&app=slack'));
     expect(currentView(views, '/all', new URLSearchParams('claims=false&item=a9&app=slack'))?.id).toBe('v1');
     expect(currentView(views, '/inbox', new URLSearchParams('claims=false&app=slack'))).toBeUndefined();
   });

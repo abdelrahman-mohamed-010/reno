@@ -3,9 +3,8 @@ import { ConvexError, v } from 'convex/values';
 import { mutation, type MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { assertWorkspace, requireUser } from '../model/auth';
+import { viewLimit, viewQuery } from '../../packages/core/index';
 import { workspaceId } from '../validators';
-
-export const viewLimit = 30;
 
 function checkName(raw: string) {
   const name = raw.trim().replace(/\s+/g, ' ');
@@ -25,12 +24,7 @@ export const save = mutation({
   handler: async (ctx, { workspaceId, name, path, query: raw }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
-    // The filters only: never the item that was open or the workspace, which the sidebar adds itself.
-    const params = new URLSearchParams(raw);
-    params.delete('item');
-    params.delete('workspace');
-    params.sort();
-    const query = params.toString();
+    const query = viewQuery(raw);
     if (query.length > 1000) throw new ConvexError('These filters are too long to save.');
     const views = await ctx.db.query('views').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(viewLimit + 1);
     if (views.length >= viewLimit) throw new ConvexError(`Keep up to ${viewLimit} views in a workspace.`);

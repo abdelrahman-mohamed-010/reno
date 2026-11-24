@@ -5,8 +5,14 @@ import type { Action, Session } from '../../packages/core/index';
 import { assertWorkspace } from './auth';
 import { sessionsWithDevices } from './sessions';
 
-export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, commentEditLease: _editLease, ...row }: Doc<'actions'>) {
-  return row;
+export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, commentEditLease: _editLease, snoozed, ...row }: Doc<'actions'>): Action {
+  return { ...row, ...snoozed && { snoozed: { until: snoozed.until, untilChecks: snoozed.untilChecks } } };
+}
+
+/** An action without its long text, for lists that show titles only: the session timeline and the command menu. */
+export function toBrief(row: Doc<'actions'>): Action {
+  const { content: _content, error: _error, commentEdit: _edit, note: _note, agentEdit: _agentEdit, ...brief } = toAction(row);
+  return brief;
 }
 
 /** One action with its session, as the inbox shows it. Null when it isn't in this workspace. */

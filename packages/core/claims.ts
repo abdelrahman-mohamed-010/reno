@@ -152,6 +152,8 @@ export function worstClaimState(states: ClaimState[]): ClaimState | undefined {
 export const checkable = ({ checks }: { checks: readonly { name: string }[] }) => checks.some(({ name }) => name !== 'unsupported');
 
 export const claimAlarm = (state?: ClaimState) => state === 'false' || state === 'broke_later';
+/** Every claim has a result, or one already doesn't hold: what an item snoozed "until its checks finish" waits for. */
+export const claimsSettled = (states: ClaimState[]) => states.some(claimAlarm) || states.every((state) => state !== 'checking');
 
 export const claimStateLabels: Record<ClaimState, string> = {
   checking: 'Checking', true: 'Verified', partly: 'Partly verified', false: 'Not true', broke_later: 'Stopped holding', cant_tell: 'Can’t tell',

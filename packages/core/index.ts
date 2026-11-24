@@ -117,6 +117,16 @@ export const defaultPreferences: Preferences = {
 
 /** An inbox page and its filters, saved under a name in the sidebar. `query` is the filters' query string. */
 export type SavedView = { id: string; name: string; path: 'inbox' | 'all'; query: string };
+export const viewLimit = 30;
+/** The filters in an address as a view keeps them: no open item or workspace, in a stable order. */
+export function viewQuery(search: URLSearchParams | string) {
+  const entries = [...new URLSearchParams(search)].filter(([key]) => key !== 'item' && key !== 'workspace');
+  entries.sort((a, b) => { const [x, y] = [a.join('='), b.join('=')]; return x < y ? -1 : x > y ? 1 : 0; });
+  return new URLSearchParams(entries).toString();
+}
+
+/** How long Reno keeps captured activity, then deletes it. */
+export const activityRetention = 7 * 24 * 60 * 60 * 1000;
 
 export type Snapshot = {
   user?: { name: string; login: string };

@@ -1,5 +1,7 @@
 // Scheduled housekeeping: removing activity past its retention period.
 import { internalMutation } from '../_generated/server';
+import { activityRetention } from '../../packages/core/index';
+import { cancelSnooze } from '../model/snooze';
 import { cancelEngine, cleanupEngine } from '../workflows/engine';
 
 const day = 24 * 60 * 60 * 1000;
@@ -7,12 +9,13 @@ const day = 24 * 60 * 60 * 1000;
 export const retention = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const cutoff = Date.now() - 7 * day;
+    const cutoff = Date.now() - activityRetention;
     for (const table of ['actions', 'claims', 'statements', 'notifications', 'deliveries'] as const) {
       const rows = await ctx.db.query(table).withIndex('by_at', (q) => q.lt('at', cutoff)).take(200);
       for (const row of rows) {
         if ('rechecks' in row) for (const job of row.rechecks ?? []) await ctx.scheduler.cancel(job);
         if ('job' in row && row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
+        if ('snoozed' in row) await cancelSnooze(ctx, row);
         await ctx.db.delete(table, row._id);
       }
     }

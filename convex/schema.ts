@@ -14,7 +14,8 @@ export default defineSchema({
   views: defineTable({ userId: v.string(), workspaceId, name: v.string(), path: v.union(v.literal('inbox'), v.literal('all')), query: v.string(), at: v.number() })
     .index('by_user_workspace', ['userId', 'workspaceId']),
   // A person's preferences: date and time formats, start page, shortcuts. One row, shared by all their workspaces.
-  preferences: defineTable({ userId: v.string(), ...preferences }).index('by_user', ['userId']),
+  // `name`: the name the person chose in Reno, which a GitHub sign-in doesn't overwrite as it does the user's own.
+  preferences: defineTable({ userId: v.string(), ...preferences, name: v.optional(v.string()) }).index('by_user', ['userId']),
   workspace: defineTable({ userId: v.string(), workspaceId, settings, personalName: v.optional(v.string()), personalLogo: v.optional(v.string()) })
     .index('by_user_workspace', ['userId', 'workspaceId']),
   machines: defineTable({

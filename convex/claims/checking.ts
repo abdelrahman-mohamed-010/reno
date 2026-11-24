@@ -4,6 +4,7 @@ import { internalAction, internalMutation, internalQuery } from '../_generated/s
 import { internal } from '../_generated/api';
 import { applyResult, claimAlarm, combine, type ClaimCheck } from '../../packages/core/index';
 import { queueWorkflowEvent } from '../workflows/lib/events';
+import { cancelSnooze } from '../model/snooze';
 import { decrypt } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { githubAccess } from '../integrations/providers/githubApp';
@@ -95,8 +96,11 @@ export const record = internalMutation({
     if (!item || item.workspaceId !== claim.workspaceId) return;
     const settings = await loadSettings(ctx, { userId: claim.userId, workspaceId: claim.workspaceId });
     const raised = claimAlarm(state) && state !== claim.state;
-    // A new problem needs a fresh look, even if the item was reviewed before.
-    if (raised && item.reviewed) await ctx.db.patch('actions', item._id, { reviewed: false });
+    // A new problem needs a fresh look, even if the item was reviewed or snoozed before.
+    if (raised && (item.reviewed || item.snoozed)) {
+      await cancelSnooze(ctx, item);
+      await ctx.db.patch('actions', item._id, { reviewed: false, snoozed: undefined });
+    }
     await refreshAction(ctx, item, settings);
     if (settled && state !== claim.state) {
       await queueWorkflowEvent(ctx, { userId: claim.userId, workspaceId: claim.workspaceId }, {

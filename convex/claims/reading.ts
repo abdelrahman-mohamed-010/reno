@@ -10,6 +10,7 @@ import { aiMonthlyLimit, aiSetup, limitReached } from '../model/ai';
 import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
 import { AiError, aiFailure, aiWait, extractionRequest, extractStatements, passingFailure } from './lib/reader';
+import { wakeAfterChecks } from '../model/snooze';
 import { currentClaims, queueClaims, refreshAction, schedule, scope } from './lib/queue';
 import { claimCheck } from '../validators';
 import { readLinearIssueLinks } from '../integrations/providers/linear';
@@ -119,7 +120,7 @@ export const clearChecking = internalMutation({
   handler: async (ctx, { userId, workspaceId, actionId, revision }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision && item.claimNote === claimNotes.checking) {
-      await ctx.db.patch('actions', item._id, { claimNote: undefined, claimRetry: undefined });
+      await ctx.db.patch('actions', item._id, { claimNote: undefined, claimRetry: undefined, ...await wakeAfterChecks(ctx, item) });
     }
   },
 });
@@ -128,7 +129,9 @@ export const noteAction = internalMutation({
   args: { ...scope, actionId: v.string(), revision: v.optional(v.string()), note: v.optional(v.string()) },
   handler: async (ctx, { userId, workspaceId, actionId, revision, note }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision) await ctx.db.patch('actions', item._id, { claimNote: note, claimRetry: undefined });
+    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision) {
+      await ctx.db.patch('actions', item._id, { claimNote: note, claimRetry: undefined, ...await wakeAfterChecks(ctx, item) });
+    }
   },
 });
 
@@ -253,11 +256,14 @@ export const sweep = internalMutation({
       if (item.claimNote !== claimNotes.checking || item.claimRetry || (item.agentEdit?.at ?? item.at) > stuckSince) continue;
       if (await currentClaims(ctx, item.userId, item.id).first()) continue;
       // Without an AI key, or with claim checks turned off since, it won't be read: say why instead of "Checking…".
-      if (!setup.ok) { await ctx.db.patch('actions', item._id, { claimNote: `Reno couldn’t read the claims: ${setup.problem}` }); continue; }
+      if (!setup.ok) {
+        await ctx.db.patch('actions', item._id, { claimNote: `Reno couldn’t read the claims: ${setup.problem}`, ...await wakeAfterChecks(ctx, item) });
+        continue;
+      }
       const key = `${item.userId}:${item.workspaceId ?? ''}`;
       if (!settings.has(key)) settings.set(key, await loadSettings(ctx, { userId: item.userId, workspaceId: item.workspaceId }));
       if (await queueClaims(ctx, settings.get(key)!, { userId: item.userId, workspaceId: item.workspaceId, actionId: item.id, item })) queued += 1;
-      else await ctx.db.patch('actions', item._id, { claimNote: undefined });
+      else await ctx.db.patch('actions', item._id, { claimNote: undefined, ...await wakeAfterChecks(ctx, item) });
     }
   },
 });

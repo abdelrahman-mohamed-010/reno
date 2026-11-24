@@ -5,7 +5,7 @@ import { query, mutation, internalMutation, internalQuery, type MutationCtx } fr
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { removeWorkspaceBatch } from '../model/account';
-import { defaultSettings, integrationProviders, needsAttention, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
+import { defaultSettings, integrationProviders, needsAttention, viewLimit, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction } from '../model/actions';
 import { sessionData } from '../model/sessions';
@@ -101,12 +101,12 @@ export const snapshot = query({
       overviewOnly ? ctx.db.query('actions').withIndex('by_user_workspace_reviewed_at', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).lt('reviewed', true)).take(101) : [],
       ctx.db.query('preferences').withIndex('by_user', (q) => q.eq('userId', userId)).unique(),
-      ctx.db.query('views').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(30),
+      ctx.db.query('views').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(viewLimit),
     ]);
     const machineLabels = new Map(machines.map(({ _id, label }) => [_id, label]));
     const recent = overviewOnly ? actions.slice(0, 50) : [];
     return {
-      user: { name: user.name ?? 'Reno', login: user.email ?? '' },
+      user: { name: preferences?.name ?? user.name ?? 'Reno', login: user.email ?? '' },
       preferences: preferencesOf(preferences),
       views: views.map(({ _id, name, path, query }) => ({ id: _id, name, path, query })),
       actions: overviewOnly ? [] : actions.map(toAction),

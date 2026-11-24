@@ -13,13 +13,13 @@ file's path is its API path: `inbox/items.ts` → `api.inbox.items.list`.
 | Domain | Functions | Does |
 | --- | --- | --- |
 | `capture/` | `ingest`, `folders`, `devices` | Takes in what the collector sends: pairing devices, linked folders, actions and sessions. |
-| `inbox/` | `items`, `sessions`, `comments`, `commentEdits`, `undo` | What the app lists and opens, loading and editing comment text, and reversing what the agent did. |
+| `inbox/` | `items`, `sessions`, `comments`, `commentEdits`, `undo`, `notes`, `snooze`, `views` | What the app lists and opens, loading and editing comment text, reversing what the agent did, the person's notes, snoozes and saved views. |
 | `claims/` | `reading`, `checking`, `review` | Reads what an agent told people (AI), checks it against providers, and shows results and corrections. |
 | `integrations/` | `connections`, `githubApp`, `slackDirectory`, `sentry` | Connecting providers, the GitHub App install, Slack pickers, Sentry checks. Clients live in `providers/`. |
 | `notifications/` | `delivery` | What Reno's messages say (`lib/messages.ts`), rendering them with links, sending each once and replying in an item's thread, through a channel (`lib/channels.ts`). Workflow steps decide what to send and where. |
 | `workflows/` | `manage`, `runs`, `dispatch`, `steps`, `engine`, `test`, `builder`, `migration` | What Reno does when something happens. `engine.ts` is the only module that touches `@convex-dev/workflow`, and `builder.ts` the only one that uses the Agent component; see [Workflows](#workflows). |
 | `workspaces/` | `manage`, `settings` | Workspaces and their settings. |
-| `account/` | `data` | Deleting a person's data. |
+| `account/` | `data`, `preferences`, `profile` | Deleting a person's data, their preferences and the name Reno shows for them. |
 | `system/` | `config`, `maintenance` | Which optional features this server offers, and retention. |
 
 | Shared | What lives there |

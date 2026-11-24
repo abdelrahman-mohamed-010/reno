@@ -4,7 +4,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { query, mutation, internalQuery } from '../_generated/server';
 import type { Action, Session } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
-import { toAction, loadItemDetail } from '../model/actions';
+import { toAction, toBrief, loadItemDetail } from '../model/actions';
 import { sessionsWithDevices } from '../model/sessions';
 import { contains } from '../model/search';
 import { action, workspaceId } from '../validators';
@@ -42,8 +42,8 @@ export const list = query({
           : claims ? q.eq(q.field('claimState'), claims) : true,
       note === 'with' ? q.neq(q.field('note'), undefined) : true,
       snooze === 'only' ? q.neq(q.field('snoozed'), undefined) : true,
-      // Snoozed items are out of Needs attention until they wake.
-      attention ? q.and(q.neq(q.field('reviewed'), true), q.eq(q.field('snoozed'), undefined),
+      // Snoozed items are out of Needs attention until they wake, unless asked for.
+      attention ? q.and(q.neq(q.field('reviewed'), true), snooze === 'only' ? true : q.eq(q.field('snoozed'), undefined),
         q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true),
           q.neq(q.field('workflowFlag'), undefined))) : true,
     )).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 100), maximumRowsRead: 512 });
@@ -107,7 +107,7 @@ export const quickSearch = query({
     return {
       actions: found.slice(0, 6).map(({ row }) => {
         const text = [row.content, row.error, row.note?.text].find((value) => value?.toLowerCase().includes(term));
-        return { ...toAction(row), content: undefined, error: undefined, commentEdit: undefined, snippet: text && snippet(text, term) };
+        return { ...toBrief(row), snippet: text && snippet(text, term) };
       }),
       more: found.length > 6,
       sessions: sessions.filter(({ branch, repo, folder }) => contains(term, [branch, repo, folder])).slice(0, 4)
@@ -137,9 +137,8 @@ export const sessionTimeline = query({
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', item.sessionId).gte('at', item.at)).take(timelineReach + 2),
     ]);
     const later = after.filter((row) => row.id !== item.id);
-    const brief = (row: typeof item): Action => ({ ...toAction(row), content: undefined, error: undefined, commentEdit: undefined });
     return {
-      actions: [...before.slice(0, timelineReach).reverse(), item, ...later.slice(0, timelineReach)].map(brief),
+      actions: [...before.slice(0, timelineReach).reverse(), item, ...later.slice(0, timelineReach)].map(toBrief),
       moreBefore: before.length > timelineReach,
       moreAfter: later.length > timelineReach,
     };
