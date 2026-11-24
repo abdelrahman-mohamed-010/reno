@@ -72,9 +72,17 @@
 .markdown blockquote {
   @apply m-0;
   @apply [border-left:3px_solid_var(--line)];
-  @apply pl-(--space-4);
+  @apply [padding:0_var(--space-8)];
   @apply text-ink-2;
 }
+/* GitHub's alerts: a colored bar, then the kind with its icon, then the text. */
+.markdown .mdAlert { margin: 0; padding: var(--space-2) var(--space-8); border-left: 3px solid var(--alert); color: var(--ink); }
+.markdown .mdAlertTitle { display: flex; align-items: center; gap: var(--space-3); color: var(--alert); font-weight: 600; }
+.mdAlert[data-alert="note"] { --alert: var(--info); }
+.mdAlert[data-alert="tip"] { --alert: var(--ok); }
+.mdAlert[data-alert="important"] { --alert: var(--merge); }
+.mdAlert[data-alert="warning"] { --alert: var(--warn); }
+.mdAlert[data-alert="caution"] { --alert: var(--bad); }
 .markdown hr {
   @apply border-0;
   @apply [border-top:1px_solid_var(--line)];

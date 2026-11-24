@@ -1,7 +1,33 @@
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
-import { Textarea } from '../primitives';
+import { Icon, Textarea, type IconName } from '../primitives';
+
+// GitHub's alerts: a quote that starts with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION].
+const alerts: Record<string, { title: string; icon: IconName }> = {
+  note: { title: 'Note', icon: 'info' }, tip: { title: 'Tip', icon: 'tip' }, important: { title: 'Important', icon: 'alert' },
+  warning: { title: 'Warning', icon: 'attention' }, caution: { title: 'Caution', icon: 'bad' },
+};
+type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[]; data?: { hProperties?: Record<string, unknown> } };
+
+/** Marks such quotes with their kind and removes the marker, so they show as GitHub shows them. */
+function remarkAlerts() {
+  const walk = (node: MarkdownNode) => {
+    for (const child of node.children ?? []) {
+      const text = child.type === 'blockquote' && child.children?.[0]?.type === 'paragraph' ? child.children[0].children?.[0] : undefined;
+      const marker = text?.type === 'text' ? /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\r?\n|$)/i.exec(text.value ?? '') : null;
+      if (text && marker) {
+        text.value = text.value!.slice(marker[0].length);
+        const first = child.children![0];
+        if (!text.value) first.children!.shift();
+        if (!first.children!.length) child.children!.shift();
+        child.data = { ...child.data, hProperties: { ...child.data?.hProperties, dataAlert: marker[1].toLowerCase() } };
+      }
+      walk(child);
+    }
+  };
+  return walk;
+}
 
 // Agent-written text is untrusted: raw HTML is never rendered (react-markdown escapes it), only safe link
 // protocols are kept (react-markdown's default), and remote images are never loaded, so a comment can't track readers.
@@ -18,8 +44,17 @@ const components: Components = {
   h6: ({ children }) => <p className="mdHeading">{children}</p>,
   table: ({ children }) => <div className="mdTable"><table>{children}</table></div>,
   input: ({ checked }) => <input type="checkbox" checked={Boolean(checked)} disabled readOnly aria-label={checked ? 'Done' : 'Not done'}/>,
+  blockquote: ({ node, children }) => {
+    const alert = alerts[String(node?.properties?.dataAlert ?? '')];
+    if (!alert) return <blockquote>{children}</blockquote>;
+    return <div className="mdAlert" data-alert={String(node?.properties?.dataAlert)} role="note">
+      <p className="mdAlertTitle"><Icon name={alert.icon} size={15}/>{alert.title}</p>
+      {children}
+    </div>;
+  },
 };
-const plugins = [remarkGfm, remarkBreaks];
+// Alerts are read before remark-breaks turns the line break after the marker into its own node.
+const plugins = [remarkGfm, remarkAlerts, remarkBreaks];
 
 /** Renders Markdown written by an agent (comments, messages, pull request descriptions) in Reno's design. */
 export function RichText({ children }: { children: string }) {
