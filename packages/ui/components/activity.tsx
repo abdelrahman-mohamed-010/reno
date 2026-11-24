@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef, CSSProperties, MouseEvent, ReactNode } from 'react';
-import { Slot } from 'radix-ui';
+import { Popover, Slot } from 'radix-ui';
 import { Avatar } from '../primitives/avatar';
 import { Button, Hint, IconButton } from '../primitives/button';
 import { Icon, Logo, type IconName } from '../primitives/icon';
@@ -134,11 +134,36 @@ export type TimelineEntry = {
   /** A long pause before this action, such as "40 min later". */
   gap?: string;
   href?: string; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** What the step said, shown in the card it opens. */
+  preview?: string;
 };
+
+/** Pressing a step shows what it said in a card, with Open to go to it. */
+function StepPeek({ entry, children }: { entry: TimelineEntry; children: ReactNode }) {
+  return <Popover.Root>
+    <Popover.Trigger asChild><button type="button" className="timelineRow">{children}</button></Popover.Trigger>
+    <Popover.Portal>
+      {/* Focus goes to Open, so Enter twice opens the step from the keyboard. */}
+      <Popover.Content className="stepPeek" side="bottom" align="start" sideOffset={4} collisionPadding={12}
+        onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("a")?.focus(); }}>
+        <div className="stepPeekHead">
+          <Logo name={entry.service} size={16}/>
+          <strong>{entry.title}</strong>
+          <time dateTime={entry.time.dateTime}>{entry.time.text}</time>
+        </div>
+        {entry.preview && <p className="stepPeekText">{entry.preview}</p>}
+        <div className="stepPeekFoot">
+          {entry.status}
+          <Button asChild size="sm" variant="ghost"><a href={entry.href} onClick={entry.onOpen}>Open<Icon name="right" size={13}/></a></Button>
+        </div>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
+}
 
 /**
  * What the same agent run did around an item, in order, on a rail: the item ringed in the brand color, actions about
- * the same thing marked, long pauses noted. Each other action opens with a click.
+ * the same thing marked, long pauses noted. Pressing another action shows what it said, with Open to go to it.
  */
 export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }: {
   entries: TimelineEntry[]; earlier: number; later: number; onEarlier: () => void; onLater: () => void;
@@ -166,7 +191,7 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
         {entry.gap && <span className="timelineGap">{entry.gap}</span>}
         {entry.current || !entry.href
           ? <div className="timelineRow" aria-current={entry.current || undefined}>{row}</div>
-          : <a className="timelineRow" href={entry.href} onClick={entry.onOpen}>{row}</a>}
+          : <StepPeek entry={entry}>{row}</StepPeek>}
       </li>;
     })}
     {more(later, 'later', onLater)}

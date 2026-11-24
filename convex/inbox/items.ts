@@ -4,7 +4,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { query, mutation, internalQuery } from '../_generated/server';
 import type { Action, Session } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
-import { toAction, toBrief, loadItemDetail } from '../model/actions';
+import { toAction, toBrief, toStep, loadItemDetail } from '../model/actions';
 import { sessionsWithDevices } from '../model/sessions';
 import { contains } from '../model/search';
 import { action, workspaceId } from '../validators';
@@ -138,7 +138,7 @@ export const sessionTimeline = query({
     ]);
     const later = after.filter((row) => row.id !== item.id);
     return {
-      actions: [...before.slice(0, timelineReach).reverse(), item, ...later.slice(0, timelineReach)].map(toBrief),
+      actions: [...before.slice(0, timelineReach).reverse(), item, ...later.slice(0, timelineReach)].map(toStep),
       moreBefore: before.length > timelineReach,
       moreAfter: later.length > timelineReach,
     };

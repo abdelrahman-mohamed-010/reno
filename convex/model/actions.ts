@@ -9,10 +9,15 @@ export function toAction({ _id, _creationTime, userId: _user, workspaceId: _work
   return { ...row, ...snoozed && { snoozed: { until: snoozed.until, untilChecks: snoozed.untilChecks } } };
 }
 
-/** An action without its long text, for lists that show titles only: the session timeline and the command menu. */
+/** An action without its long text, for lists that show titles only, such as the command menu. */
 export function toBrief(row: Doc<'actions'>): Action {
   const { content: _content, error: _error, commentEdit: _edit, note: _note, agentEdit: _agentEdit, ...brief } = toAction(row);
   return brief;
+}
+
+/** A session timeline step: a brief with the start of its text, for the card that previews it. */
+export function toStep(row: Doc<'actions'>): Action {
+  return { ...toBrief(row), content: row.content?.slice(0, 600), error: row.error?.slice(0, 300) };
 }
 
 /** One action with its session, as the inbox shows it. Null when it isn't in this workspace. */

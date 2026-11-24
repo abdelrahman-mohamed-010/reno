@@ -5,6 +5,7 @@ import { displayTitle, serviceOf, type Action, type Session } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { activityTime } from '@/lib/format';
 import { useSessionTimeline } from '../hooks/use-session-timeline';
+import { previewOf } from '../lib/row-status';
 import { ActionStatus } from './feed-row';
 
 /** Where another item of the session opens: its address, and the click that opens it without reloading the app. */
@@ -22,7 +23,7 @@ export function SessionTimelineSection({ item, session, workspaceId, openItem, s
       entries={timeline.visible.map(({ action, current, related, gap }) => ({
         id: action.id, time: activityTime(action.at), service: serviceOf(action), title: displayTitle(action),
         status: <ActionStatus item={action} limit={1}/>, current, related, gap,
-        ...current ? {} : openItem(action.id),
+        ...current ? {} : { ...openItem(action.id), preview: previewOf(action) },
       }))}/>
     {timeline.beyond && sessionHref && <Link className="textLink timelineWhole" to={sessionHref}>See every action in this session</Link>}
   </ActivitySection>;

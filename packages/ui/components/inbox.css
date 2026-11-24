@@ -518,9 +518,9 @@ a.sessionTag:hover {
   position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 32px;
   padding: 0 var(--space-3) 0 32px; border-radius: var(--radius-input); color: var(--ink-2); font-size: var(--text-sm);
 }
-a.timelineRow { text-decoration: none; }
-a.timelineRow:hover { background: var(--panel-2); color: var(--ink); }
-a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+button.timelineRow { width: 100%; text-align: left; cursor: pointer; }
+button.timelineRow:hover, button.timelineRow[data-state="open"] { background: var(--panel-2); color: var(--ink); }
+button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .timelineDot {
   position: absolute; left: 11px; width: 9px; height: 9px; border: 1.5px solid var(--ink-4); border-radius: 50%; background: var(--panel);
 }
@@ -540,6 +540,22 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .timelineMore { padding-left: 24px; }
 .timelineMore .uiButton { color: var(--ink-3); }
 .timelineWhole { display: inline-block; margin: var(--space-3) 0 0 32px; font-size: var(--text-sm); }
+/* The card a timeline step opens: its text, its status, and Open. */
+.stepPeek {
+  z-index: 50; display: grid; gap: var(--space-4); width: min(380px, calc(100vw - 24px)); padding: var(--space-5) var(--space-6) var(--space-4);
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
+  font-size: var(--text-md);
+}
+.stepPeek[data-state="open"] { animation: step-peek-in 120ms ease-out; }
+@keyframes step-peek-in { from { opacity: 0; transform: translateY(-3px); } }
+.stepPeekHead { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.stepPeekHead > img, .stepPeekHead > svg { flex: none; }
+.stepPeekHead strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.stepPeekHead time { flex: none; margin-left: auto; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
+.stepPeekText { display: -webkit-box; overflow: hidden; color: var(--ink-2); line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow-wrap: anywhere; }
+.stepPeekFoot { display: flex; align-items: center; gap: var(--space-3); min-height: 28px; }
+.stepPeekFoot .uiButton { gap: var(--space-2); margin-left: auto; margin-right: calc(var(--space-3) * -1); }
+@media (prefers-reduced-motion: reduce) { .stepPeek[data-state="open"] { animation: none; } }
 /* A row picked for a bulk action shows a check where its app icon was. */
 .uiButton.feedRow[data-selected] { background: color-mix(in srgb, var(--brand-soft) 70%, transparent); }
 .uiButton.feedRow[data-selected][aria-pressed="true"] { background: var(--selected); }

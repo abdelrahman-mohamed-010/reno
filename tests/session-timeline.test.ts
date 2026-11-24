@@ -56,7 +56,7 @@ describe('the session timeline query', () => {
     await t.run(async (ctx) => {
       for (let n = 0; n < 90; n += 1) {
         await ctx.db.insert('actions', { userId: user, workspaceId, id: `a${n}`, sessionId: 'run', at: 1_000 + n, app: 'github', type: 'comment',
-          title: `Action ${n}`, destination: '', tool: 'x', result: n === 1 ? 'error' : 'ok', refs: {}, content: `secret text ${n}`, error: n === 1 ? 'boom' : undefined });
+          title: `Action ${n}`, destination: '', tool: 'x', result: n === 1 ? 'error' : 'ok', refs: {}, content: n === 3 ? 'x'.repeat(900) : `secret text ${n}`, error: n === 1 ? 'boom' : undefined });
       }
       await ctx.db.insert('actions', { userId: user, workspaceId, id: 'other-run', sessionId: 'another', at: 1_050, app: 'slack', type: 'message', title: 'x', destination: '', tool: 'x', result: 'ok', refs: {} });
       await ctx.db.insert('actions', { userId: user, workspaceId: elsewhere, id: 'elsewhere', sessionId: 'run', at: 1_050, app: 'slack', type: 'message', title: 'x', destination: '', tool: 'x', result: 'ok', refs: {} });
@@ -75,11 +75,12 @@ describe('the session timeline query', () => {
     expect(start).toMatchObject({ moreBefore: false, moreAfter: true });
   });
 
-  it('leaves out the text, other sessions, other workspaces and other people', async () => {
+  it('keeps the start of each text for its card, and leaves out other sessions, other workspaces and other people', async () => {
     const { account, workspaceId, elsewhere } = await setup();
     const timeline = await account.query(api.inbox.items.sessionTimeline, { id: 'a2', workspaceId });
-    expect(timeline?.actions.some(({ content, error }) => content !== undefined || error !== undefined)).toBe(false);
-    expect(timeline?.actions.find(({ id }) => id === 'a1')).toMatchObject({ result: 'error', title: 'Action 1' });
+    expect(timeline?.actions.find(({ id }) => id === 'a3')?.content).toHaveLength(600);
+    expect(timeline?.actions.find(({ id }) => id === 'a4')?.content).toBe('secret text 4');
+    expect(timeline?.actions.find(({ id }) => id === 'a1')).toMatchObject({ result: 'error', title: 'Action 1', error: 'boom' });
     expect(timeline?.actions.map(({ id }) => id)).not.toContain('other-run');
     expect(timeline?.actions.map(({ id }) => id)).not.toContain('elsewhere');
     expect(await account.query(api.inbox.items.sessionTimeline, { id: 'a2', workspaceId: elsewhere })).toBeNull();

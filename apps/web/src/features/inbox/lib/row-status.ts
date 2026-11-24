@@ -1,4 +1,4 @@
-import { checkLabel, claimAlarm, claimNotes, claimStateLabels, type Action, type ClaimCheck, type ClaimState } from '@reno/core';
+import { checkLabel, claimAlarm, claimNotes, claimStateLabels, plainPreview, slackToMarkdown, type Action, type ClaimCheck, type ClaimState } from '@reno/core';
 import type { Tone } from '@reno/ui';
 
 export type StatusChip = { label: string; tone: Tone; claim?: boolean };
@@ -42,4 +42,10 @@ export function claimEvidence(claims: ClaimForPreview[], limit = 2) {
       });
       return { id: claim.id, quote: claim.quote, reasons: reasons.length ? reasons : [claim.meaning] };
     });
+}
+
+/** What a row or a timeline step previews: what the agent wrote, else its error, else where it went. */
+export function previewOf(item: Pick<Action, 'app' | 'content' | 'error' | 'destination' | 'slackNames'>) {
+  const text = item.content && plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content);
+  return text || item.error || item.destination;
 }
