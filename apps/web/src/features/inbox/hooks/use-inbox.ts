@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { usePaginatedQuery, useQuery } from 'convex/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { needsAttention, type Action } from '@reno/core';
@@ -38,11 +38,21 @@ export function useInbox(attention: boolean) {
   const range = dateRange(date);
   const feed = usePaginatedQuery(api.inbox.items.list, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
   const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced, range]);
-  const groups = groupRows(feed.results, groupBy).map((group) => groupBy === 'day' ? { ...group, title: dayTitle(group.latest) } : group);
+  const selectedKey = query.get('item');
+  // Actions that arrive while you review wait behind a "new" pill, so rows don't move under you.
+  const [shownUntil, setShownUntil] = useState<{ key: string; at: number }>();
+  const anchor = shownUntil?.key === filterKey ? shownUntil.at : undefined;
+  const newest = feed.results[0]?.item.at;
+  const held = anchor === undefined ? [] : feed.results.filter(({ item }) => item.at > anchor);
+  const results = held.length ? feed.results.filter(({ item }) => item.at <= anchor!) : feed.results;
+  const showNew = () => setShownUntil({ key: filterKey, at: newest ?? Date.now() });
+  // Starts once the first page is in. New items show at once when nothing else is listed, or when one is opened.
+  const reveal = feed.status !== 'LoadingFirstPage' && (anchor === undefined || (held.length > 0 && (!results.length || held.some(({ item }) => item.id === selectedKey))));
+  useEffect(() => { if (reveal) setShownUntil({ key: filterKey, at: newest ?? Date.now() }); }, [reveal, filterKey, newest]);
+  const groups = groupRows(results, groupBy).map((group) => groupBy === 'day' ? { ...group, title: dayTitle(group.latest) } : group);
   const isCollapsed = (group: FeedGroup) => groupBy !== 'day' && collapsed.includes(`${groupBy}:${group.key}`);
   // The rows in the order they're shown, without collapsed runs: what J, K and E move through.
   const visible = groups.flatMap((group) => isCollapsed(group) ? [] : group.rows);
-  const selectedKey = query.get('item');
   const listed = feed.results.find(({ item }) => item.id === selectedKey);
   const selectedIndex = visible.findIndex(({ item }) => item.id === selectedKey);
   const pinnedId = listed ? null : selectedKey;
@@ -52,7 +62,7 @@ export function useInbox(attention: boolean) {
     (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||
       [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch, pinned.item.note?.text]
         .some((value) => value?.toLowerCase().includes(term.toLowerCase())));
-  const selected = listed ?? (loadingSelection ? undefined : matchesFilters ? pinned : visible[0] ?? feed.results[0]);
+  const selected = listed ?? (loadingSelection ? undefined : matchesFilters ? pinned : visible[0] ?? results[0]);
   const pageIndex = selectedIndex >= 0 ? selectedIndex : listed || matchesFilters ? -1 : 0;
   const filtered = Boolean(apps.length || sessions.length || search || date || advancedFilterKeys.some((key) => advanced[key]));
   const loaded = new Set(feed.results.map(({ item }) => item.id));
@@ -124,7 +134,8 @@ export function useInbox(attention: boolean) {
   function reviewAndNext() {
     if (!selected) return;
     const { item } = selected;
-    void mark([item.id], !item.reviewed);
+    // Undo in the toast also brings the item back.
+    void mark([item.id], !item.reviewed, () => selectItem(item, false));
     if (item.reviewed || !advance) return;
     const next = nextToReview(visible, item.id);
     if (next) selectItem(next.item, false);
@@ -141,7 +152,7 @@ export function useInbox(attention: boolean) {
 
   /** Shift+E: mark the selected rows reviewed, or with none selected, the whole group the item shown is in. */
   function reviewMany() {
-    const rows = selection.length ? feed.results.filter(({ item }) => selection.includes(item.id)) : current?.rows ?? [];
+    const rows = selection.length ? results.filter(({ item }) => selection.includes(item.id)) : current?.rows ?? [];
     const ids = rows.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
     if (!ids.length) { toast(selection.length ? 'The selected items are already reviewed.' : 'Everything in this group is already reviewed.'); return; }
     void mark(ids, true);
@@ -161,7 +172,7 @@ export function useInbox(attention: boolean) {
     document.querySelector<HTMLElement>('.reviewFooter button')?.focus();
   }
 
-  const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
+  const unreviewed = results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
   const markVisibleReviewed = () => void mark(unreviewed, true);
   const exhausted = feed.status === 'Exhausted';
   const isPicked = Boolean(selected && selection.includes(selected.item.id));
@@ -185,7 +196,7 @@ export function useInbox(attention: boolean) {
 
   return {
     feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
-    reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
+    held: held.length, showNew, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts,
   };
 }

@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { NavLink, useLocation, useMatch, useResolvedPath } from 'react-router';
+import { Link, NavLink, useLocation, useMatch, useResolvedPath } from 'react-router';
 import {
   ariaKeys, Button, Disclosure, DisclosureContent, DisclosureTrigger, Hint, Icon, IconButton, Keys, Logo, StatusDot,
   type IconName,
@@ -80,6 +80,9 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <div className="flex items-center gap-(--space-2)">
       <WorkspacePicker workspaces={workspaces} active={workspace} onSelect={onPickWorkspace} onCreate={onCreate}
         onError={(error) => toast(readableError(error))}/>
+      {!collectorLinked && <Hint label="No agent linked: link Claude Code or Cursor to capture activity" side="right">
+        <Link className="collectorDot" to={pageUrl(routes.onboarding)} aria-label="No agent linked. Link Claude Code or Cursor"><StatusDot/></Link>
+      </Hint>}
       <IconButton className="mobileOnly" icon="x" label="Close navigation" onClick={onClose}/>
     </div>
     <div className="sidebarActions">
@@ -103,10 +106,6 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <nav className="shrink-0 pt-(--space-2)" aria-label="Help" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.docs)} icon="book" end={false}>Docs</NavItem>
     </nav>
-    {!collectorLinked && <div className="collectorCard">
-      <div><StatusDot/><strong>Collector disconnected</strong></div>
-      <p>Link Claude Code or Cursor to capture activity.</p>
-    </div>}
     <div className="mt-(--space-4) shrink-0 border-t border-line pt-(--space-2)">
       <AccountMenu user={snapshot.user}/>
     </div>

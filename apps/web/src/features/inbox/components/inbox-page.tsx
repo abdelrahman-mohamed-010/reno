@@ -18,7 +18,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, held, showNew } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -44,6 +44,9 @@ export function InboxPage({ attention }: { attention: boolean }) {
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
         <span className="groupSwitch"><GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/></span>
       </div>
+      {held > 0 && <div className="newPillSpot"><Button size="sm" variant="primary" className="newPill" onClick={showNew}>
+        <Icon name="arrowUp" size={13}/>{held} new {held === 1 ? 'action' : 'actions'}
+      </Button></div>}
       <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect}
         groups={groups} groupBy={groupBy} isCollapsed={isCollapsed} toggleGroup={toggleGroup} reviewGroup={reviewGroup} toggleReviewed={toggleReviewed} attention={attention}/>
       {selection.length > 0

@@ -1,4 +1,6 @@
-export type Toast = (text: string) => void;
+/** A button in the toast, such as Undo. */
+export type ToastAction = { label: string; run: () => void };
+export type Toast = (text: string, action?: ToastAction) => void;
 
 export function errorData(error: unknown) {
   return error && typeof error === 'object' && 'data' in error ? error.data : undefined;

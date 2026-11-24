@@ -151,25 +151,6 @@
   @apply bg-merge;
   @apply text-panel;
 }
-.collectorCard {
-  @apply shrink-0;
-  @apply [border:1px_solid_var(--line)];
-  @apply bg-panel;
-  @apply rounded-(--radius-card);
-  @apply p-(--space-5);
-  @apply mt-(--space-4);
-}
-.collectorCard > div:first-child {
-  @apply flex;
-  @apply items-center;
-  @apply gap-(--space-4);
-  @apply text-[length:var(--text-sm)];
-}
-.collectorCard p {
-  @apply mt-(--space-2);
-  @apply text-[length:var(--text-xs)];
-  @apply text-ink-3;
-}
 .liveDot {
   @apply w-[6px];
   @apply h-[6px];
@@ -187,3 +168,7 @@
 .uiButton.searchTrigger:hover { border-color: var(--ink-4); color: var(--ink-2); background: var(--panel); }
 .searchTrigger > span:not(.uiKeys) { flex: 1; text-align: left; }
 .searchTrigger .uiKbd { padding: 1px var(--space-2); }
+/* No agent linked yet: a small dot beside the workspace name, linking to setup. */
+.collectorDot { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-card); }
+.collectorDot:hover { background: var(--hover); }
+.collectorDot .liveDot { background: var(--warn-mark); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn-mark) 22%, transparent); }

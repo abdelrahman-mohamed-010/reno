@@ -15,7 +15,11 @@
 }
 .snackbar.show {
   @apply opacity-100;
+  @apply pointer-events-auto;
 }
+.snackbar { @apply flex items-center gap-(--space-6); }
+.uiButton.snackbarAction { margin: calc(var(--space-2) * -1) calc(var(--space-3) * -1) calc(var(--space-2) * -1) 0; color: var(--brand-soft); font-weight: 600; }
+.uiButton.snackbarAction:hover { background: color-mix(in srgb, var(--panel) 14%, transparent); color: var(--panel); }
 .mobileOnly.uiButton, .mobileTop, .navShade.uiButton {
   @apply hidden;
 }

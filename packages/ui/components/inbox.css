@@ -605,3 +605,17 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 /* The search the inbox is filtered by (set from the command menu), with a way to clear it. */
 .uiButton.searchChip { max-width: 100%; gap: var(--space-2); background: var(--brand-soft); color: var(--brand); }
 .searchChip span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* New actions that arrived while reviewing wait behind this pill, at the top of the list. */
+.newPillSpot { position: relative; z-index: 3; height: 0; display: flex; justify-content: center; }
+.uiButton.newPill { position: absolute; top: var(--space-4); gap: var(--space-2); border-radius: 999px; box-shadow: var(--shadow); }
+/* The item's main buttons stay in view at the bottom of the pane, however long the item. */
+.reviewCard .reviewFooter {
+  position: sticky; bottom: 0; z-index: 2; margin-top: var(--space-8); padding-top: var(--space-6);
+  border-top: 1px solid var(--line-2); background: var(--panel);
+}
+/* The one-line Connect hint at the end of an item. */
+.connectNudge {
+  display: flex; align-items: center; gap: var(--space-5); margin-top: var(--space-8); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel-2); color: var(--ink-2); font-size: var(--text-md);
+}
+.connectNudge > span { flex: 1; min-width: 0; }
