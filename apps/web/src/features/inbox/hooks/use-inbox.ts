@@ -159,6 +159,14 @@ export function useInbox(attention: boolean) {
     clearSelection();
   }
 
+  /** Snoozed in Needs attention: it leaves the list, so the next item to review opens. */
+  function afterSnooze(item: Action) {
+    if (!attention) return;
+    const next = nextToReview(visible, item.id);
+    if (next) selectItem(next.item, false);
+    else closeDetail();
+  }
+
   /** The check on a run's header: everything loaded in it, reviewed. */
   const reviewGroup = (group: FeedGroup) => void mark(group.rows.filter(({ item }) => !item.reviewed).map(({ item }) => item.id), true);
   const toggleGroup = (group: FeedGroup) => {
@@ -196,7 +204,7 @@ export function useInbox(attention: boolean) {
 
   return {
     feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
-    held: held.length, showNew, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
+    held: held.length, showNew, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
   };
 }

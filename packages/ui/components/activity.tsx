@@ -175,13 +175,15 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
   </ol>;
 }
 
-export function ActivityRow({ title, service, preview, initial, time, unread, status, active, selected, note, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
+export function ActivityRow({ title, service, preview, initial, time, unread, status, active, selected, note, snoozed, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
   title: string; service: string; preview?: string; initial: string; time: ActivityTime;
   unread: boolean; status: ReactNode; active: boolean;
   /** Picked for a bulk action (X, or Ctrl/⌘+click). */
   selected?: boolean;
   /** The first line of the person's note, shown when they point at the note mark. */
   note?: string;
+  /** When a snoozed item comes back, shown on its clock mark. */
+  snoozed?: string;
 }) {
   return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined}>
     {selected ? <span className="rowCheck"><Icon name="check" size={15}/><span className="sr-only">Selected: </span></span>
@@ -190,6 +192,7 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
     <time dateTime={time.dateTime}>{time.text}</time>
     <span className="rowPreview"><b>{initial}</b><span>{preview}</span></span>
     <span className="rowStatus">
+      {snoozed && <Hint label={snoozed}><span className="rowSnooze" role="img" aria-label={snoozed}><Icon name="snooze" size={13}/></span></Hint>}
       {note && <Hint label={note}><span className="rowNote" role="img" aria-label={`Note: ${note}`}><Icon name="note" size={13}/></span></Hint>}
       {status}
     </span>

@@ -120,10 +120,10 @@ export const snapshot = query({
           githubApp: row?.githubApp && { installations: row.githubApp.installations.map(({ account, type, selection }) => ({ account, type, selection })) } };
       }),
       settings: workspace?.settings ?? defaultSettings,
-      activity: overviewOnly ? { total: recent.length, attention: recent.filter(needsAttention).length,
+      activity: overviewOnly ? { total: recent.length, attention: recent.filter((row) => !row.snoozed && needsAttention(row)).length,
         sessions: new Set(recent.map(({ sessionId }) => sessionId)).size, partial: actions.length > recent.length } : undefined,
       unread: overviewOnly ? { total: Math.min(100, unread.length),
-        attention: unread.slice(0, 100).filter(needsAttention).length, partial: unread.length > 100 } : undefined,
+        attention: unread.slice(0, 100).filter((row) => !row.snoozed && needsAttention(row)).length, partial: unread.length > 100 } : undefined,
     };
   },
 });

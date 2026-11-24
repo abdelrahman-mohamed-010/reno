@@ -9,7 +9,9 @@ import { useActionMenu } from '../hooks/use-action-menu';
 import { useItemCommands } from '../hooks/use-item-commands';
 import { useItemNote } from '../hooks/use-item-note';
 import { useReviewPane } from '../hooks/use-review-pane';
+import { snoozeText, useSnooze } from '../hooks/use-snooze';
 import { useUndo } from '../hooks/use-undo';
+import { SnoozeMenu } from './snooze-menu';
 import { SessionTimelineSection, type OpenItem } from './session-timeline';
 import { CommentCard } from './comment-card';
 import { SlackMessage } from './slack-message';
@@ -69,14 +71,17 @@ type ReviewProps = {
   onReview: () => void;
   /** Brings the pane into view on a phone, for a shortcut that acts on it. */
   onShow?: () => void;
+  /** After snoozing, such as moving on to the next item in Needs attention. */
+  onSnoozed?: (item: Action) => void;
 };
 
-export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, advance, onMove, onBack, onReview, onShow }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, advance, onMove, onBack, onReview, onShow, onSnoozed }: ReviewProps) {
   const review = useReviewPane(item, session);
   const note = useItemNote(item);
   const undo = useUndo(item, review?.workspaceId);
   const menu = useActionMenu(item, review?.claims, review?.source?.href);
-  useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, source: review?.source });
+  const snooze = useSnooze(item, review?.claims, onSnoozed);
+  useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, snooze, source: review?.source });
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
       author={authorOf(item)} facts={review.facts} date={review.date} time={review.time}
@@ -96,6 +101,10 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       </>}>
       {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
         onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
+      {item.snoozed && <Callout tone="info" icon="snooze" title="Snoozed" className="mt-(--space-7)">
+        <span className="flex flex-wrap items-center justify-between gap-(--space-4)">Out of Needs attention {snoozeText(item.snoozed)}.
+          <Button size="sm" onClick={snooze.wake}>Wake it now</Button></span>
+      </Callout>}
       {review.failed && <Callout tone="bad" icon="alert" title="Failed" className="mt-(--space-7)">{item.error ?? 'The tool reported an error.'}</Callout>}
       <FlagReasons item={item}/>
       <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
@@ -125,6 +134,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
       {item && review?.source && <IconLink icon="arrow" label={review.source.label} href={review.source.href} keys="o"/>}
+      {item && <SnoozeMenu snooze={snooze}/>}
       {item && <IconButton icon="note" label={note.text ? 'Edit your note' : 'Add a note'} keys="n" className="noteToggle"
         aria-pressed={note.editing} data-has-note={note.text ? '' : undefined} onClick={note.toggle}/>}
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}

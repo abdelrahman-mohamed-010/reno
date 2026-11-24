@@ -5,17 +5,18 @@ import { rememberItem } from '@/lib/recent-items';
 import { useWorkspace } from '@/lib/workspace';
 import type { useActionMenu } from './use-action-menu';
 import type { useItemNote } from './use-item-note';
+import type { useSnooze } from './use-snooze';
 import type { useUndo } from './use-undo';
 
 /** The keys and commands for the item being reviewed: E, J and K, N, U, O and C. */
-export function useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, source }: {
+export function useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, snooze, source }: {
   item?: Action;
   /** E also opens the next item to review, as in the inbox. */
   advance?: boolean;
   onReview: () => void; onMove: (amount: number) => void;
   /** Brings the item into view on a phone, where the list covers it. */
   onShow?: () => void;
-  note: ReturnType<typeof useItemNote>; undo?: ReturnType<typeof useUndo>; menu?: ReturnType<typeof useActionMenu>;
+  note: ReturnType<typeof useItemNote>; undo?: ReturnType<typeof useUndo>; menu?: ReturnType<typeof useActionMenu>; snooze?: ReturnType<typeof useSnooze>;
   source?: { href: string; label: string };
 }) {
   const { toast, workspaceId } = useWorkspace();
@@ -35,6 +36,11 @@ export function useItemCommands({ item, advance, onReview, onMove, onShow, note,
     { id: 'item.source', group: 'This item', label: source?.label ?? 'Open where it happened', icon: 'external', keys: 'o',
       keywords: ['github', 'slack', 'linear', 'sentry', 'vercel', 'source'],
       run: () => source ? void window.open(source.href, '_blank', 'noopener,noreferrer') : toast('Reno has no link to where this happened.') },
+    ...snooze ? [
+      { id: 'item.snooze', group: 'This item', label: item.snoozed ? 'Change the snooze' : 'Snooze…', icon: 'snooze', keys: 'h',
+        keywords: ['later', 'remind', 'hide', 'checks'], run: () => { onShow?.(); snooze.setOpen(true); } },
+      ...item.snoozed ? [{ id: 'item.wake', group: 'This item', label: 'Wake it now', icon: 'bell', keys: 'shift+h', run: snooze.wake } satisfies Command] : [],
+    ] satisfies Command[] : [],
     ...menu ? [
       { id: 'item.prompt', group: 'This item', label: 'Copy prompt', icon: 'terminal', keys: 'c', keywords: ['claude', 'recheck'],
         run: () => menu.copyPrompt ? menu.copyPrompt() : toast('The claims are still loading. Try again in a moment.') },

@@ -14,9 +14,9 @@ export const list = query({
     review: v.optional(v.union(v.literal('unreviewed'), v.literal('reviewed'))),
     result: v.optional(action.fields.result), agent: v.optional(v.union(v.literal('claude'), v.literal('cursor'))),
     claims: v.optional(v.union(v.literal('false'), v.literal('partly'), v.literal('cant_tell'), v.literal('true'), v.literal('any'))),
-    note: v.optional(v.literal('with')), after: v.optional(v.number()), before: v.optional(v.number()),
+    note: v.optional(v.literal('with')), snooze: v.optional(v.literal('only')), after: v.optional(v.number()), before: v.optional(v.number()),
     paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { workspaceId, attention, apps, sessions, search, review, result: actionResult, agent, claims, note, after, before, paginationOpts }) => {
+  handler: async (ctx, { workspaceId, attention, apps, sessions, search, review, result: actionResult, agent, claims, note, snooze, after, before, paginationOpts }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
     const table = ctx.db.query('actions');
@@ -41,7 +41,9 @@ export const list = query({
         : claims === 'false' ? q.or(q.eq(q.field('claimState'), 'false'), q.eq(q.field('claimState'), 'broke_later'))
           : claims ? q.eq(q.field('claimState'), claims) : true,
       note === 'with' ? q.neq(q.field('note'), undefined) : true,
-      attention ? q.and(q.neq(q.field('reviewed'), true),
+      snooze === 'only' ? q.neq(q.field('snoozed'), undefined) : true,
+      // Snoozed items are out of Needs attention until they wake.
+      attention ? q.and(q.neq(q.field('reviewed'), true), q.eq(q.field('snoozed'), undefined),
         q.or(q.eq(q.field('result'), 'error'), q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true),
           q.neq(q.field('workflowFlag'), undefined))) : true,
     )).paginate({ ...paginationOpts, numItems: Math.min(paginationOpts.numItems, 100), maximumRowsRead: 512 });

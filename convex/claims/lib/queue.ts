@@ -7,6 +7,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { checkable, claimAlarm, claimMode, claimNotes, claimSource, worstClaimState, type Settings } from '../../../packages/core/index';
 import { aiSetup } from '../../model/ai';
 import { workspaceId } from '../../validators';
+import { wakeAfterChecks } from '../../model/snooze';
 
 /** A message to check: the action and the bits of it that decide whether it has claims. */
 type ClaimJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: string; item: { app: string; type: string; result: 'ok' | 'error'; content?: string; agentEdit?: { revision?: string } } };
@@ -48,7 +49,12 @@ export async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, sett
   const state = worstClaimState(scoped.map((claim) => claim.state));
   const ruleReview = scoped.length > 0 && claimMode(settings) === 'attention';
   const claimAttention = scoped.some((claim) => claimAlarm(claim.state)) || ruleReview;
-  await ctx.db.patch('actions', item._id, { claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none });
+  // Snoozed until its checks finish: back in Needs attention once none is still running.
+  const settled = scoped.every((claim) => claim.checks.every((check) => check.done));
+  await ctx.db.patch('actions', item._id, {
+    claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none,
+    ...settled ? await wakeAfterChecks(ctx, item) : {},
+  });
 }
 
 export async function schedule(ctx: MutationCtx, claimId: Id<'statements'>, checks: { done: boolean; nextAt?: number }[], generation: number) {

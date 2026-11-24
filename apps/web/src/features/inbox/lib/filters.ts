@@ -18,6 +18,7 @@ export const advancedFilters = {
     { value: 'true', label: 'Verified' }, { value: 'any', label: 'Has claims' },
   ] },
   note: { label: 'Note', options: [{ value: 'with', label: 'Has a note' }] },
+  snooze: { label: 'Snooze', options: [{ value: 'only', label: 'Snoozed' }] },
 } as const;
 export type AdvancedFilterKey = keyof typeof advancedFilters;
 export const advancedFilterKeys = Object.keys(advancedFilters) as AdvancedFilterKey[];
@@ -33,6 +34,7 @@ export function readAdvancedFilters(query: URLSearchParams) {
     agent: filterValue(query, 'agent', advancedFilters.agent.options),
     claims: filterValue(query, 'claims', advancedFilters.claims.options),
     note: filterValue(query, 'note', advancedFilters.note.options),
+    snooze: filterValue(query, 'snooze', advancedFilters.snooze.options),
   };
 }
 
@@ -43,7 +45,8 @@ export function matchesAdvancedFilters(item: Action, filters: AdvancedFilterValu
     (!filters.result || item.result === filters.result) &&
     (!filters.agent || (item.agent ?? 'claude') === filters.agent) &&
     (!filters.claims || claimMatches(item.claimState, filters.claims)) &&
-    (!filters.note || Boolean(item.note));
+    (!filters.note || Boolean(item.note)) &&
+    (!filters.snooze || Boolean(item.snoozed));
 }
 
 /** "Not true" includes claims that stopped holding later, as in the claim chips. */

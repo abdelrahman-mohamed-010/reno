@@ -221,6 +221,8 @@
   @apply flex items-center gap-(--space-2);
 }
 .rowNote { display: inline-flex; color: var(--note-edge); }
+.rowSnooze { display: inline-flex; color: var(--info); }
+.uiIconButton[data-active] { color: var(--info); }
 .keyFooter {
   @apply flex-none;
   @apply min-h-[37px];

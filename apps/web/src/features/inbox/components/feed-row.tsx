@@ -3,6 +3,7 @@ import { ActivityRow, Chip, Hint, Icon } from '@reno/ui';
 import { displayTitle, glyph, plainPreview, serviceOf, slackToMarkdown, type Action, type Session } from '@reno/core';
 import { activityTime } from '@/lib/format';
 import { useClaimPreview } from '../hooks/use-claim-preview';
+import { snoozeText } from '../hooks/use-snooze';
 import { rowStatus } from '../lib/row-status';
 
 /** Pointing at a row's claim chip shows why the statement didn't hold, without opening the item. */
@@ -38,5 +39,5 @@ export function FeedRow({ item, session, active, selected, onOpen, onSelect }: {
     onClick={(event) => event.ctrlKey || event.metaKey ? onSelect() : onOpen()}
     unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}
     preview={(item.content ? plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content) : undefined) ?? item.error ?? item.destination}
-    note={item.note && firstLine(item.note.text)} status={<ActionStatus item={item} evidence/>}/>;
+    note={item.note && firstLine(item.note.text)} snoozed={item.snoozed && `Snoozed ${snoozeText(item.snoozed)}`} status={<ActionStatus item={item} evidence/>}/>;
 }
