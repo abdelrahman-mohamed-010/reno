@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Slot } from 'radix-ui';
 import { Avatar } from '../primitives/avatar';
 import { Button, Hint, IconButton } from '../primitives/button';
@@ -151,7 +151,9 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
     <Button size="sm" variant="ghost" onClick={onClick}><Icon name={direction === 'earlier' ? 'up' : 'down'} size={13}/>
       Show {count} {direction}</Button>
   </li>;
-  return <ol className="timeline">
+  // The time column fits the longest time shown ("14:05", or "12:16 AM" with 12-hour times), so none wraps and titles line up.
+  const clock = Math.max(5, ...entries.map(({ time }) => time.text.length));
+  return <ol className="timeline" style={{ '--clock': `${clock}ch` } as CSSProperties}>
     {more(earlier, 'earlier', onEarlier)}
     {entries.map((entry) => {
       const row = <>

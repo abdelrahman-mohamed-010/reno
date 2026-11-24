@@ -212,6 +212,7 @@
 .feedRow time {
   @apply self-start;
   @apply text-right;
+  @apply whitespace-nowrap;
   @apply text-ink-3;
   @apply [font:var(--text-xs)/1_var(--mono)];
 }
@@ -318,6 +319,7 @@ a.sessionTag:hover {
 }
 .reviewTime time {
   @apply [font-family:var(--mono)];
+  @apply whitespace-nowrap;
 }
 .openIcon.uiButton {
   @apply min-h-[18px];
@@ -420,6 +422,7 @@ a.sessionTag:hover {
 }
 .messageAuthor time {
   @apply text-ink-3;
+  @apply whitespace-nowrap;
   @apply [font:var(--text-xs)/1_var(--mono)];
 }
 .messageContent p {
@@ -518,7 +521,7 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .timelineDot {
   position: absolute; left: 11px; width: 9px; height: 9px; border: 1.5px solid var(--ink-4); border-radius: 50%; background: var(--panel);
 }
-.timelineRow time { flex: none; width: 40px; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
+.timelineRow time { flex: none; width: var(--clock, 5ch); white-space: nowrap; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
 .timelineRow > img, .timelineRow > svg { flex: none; }
 .timelineTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timelineEnd { display: flex; flex: none; align-items: center; gap: var(--space-3); margin-left: auto; padding-left: var(--space-3); }
