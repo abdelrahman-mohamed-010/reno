@@ -14,7 +14,7 @@ export function SlackMessage({ item, workspaceId, title, place, badge, author, v
     <MessageSurface service="slack" destination={place} badge={editing ? 'Editing' : edited ? 'Edited in Reno' : badge} showBadgeOnMobile
       menu={<CommentMenu label="Message options" copy={text ? () => void edit.copy(text) : undefined} edit={edit.canEdit ? edit.open : undefined}
         setup={setupHref ? { href: setupHref, label: 'Add your Slack account to edit' } : undefined}
-        href={href} sourceLabel="Open in Slack" disabled={editing || edit.loading}/>}
+        href={href} sourceLabel="Open in Slack" service="slack" disabled={editing || edit.loading}/>}
       actions={edit.loadError && <FormError className="w-full">{edit.loadError}</FormError>}>
       {editing ? <Form className="gap-0" onSubmit={(event) => { event.preventDefault(); edit.submit(); }}>
         <SlackTextEditor value={edit.draft ?? ''} onChange={edit.setDraft} disabled={edit.saving}/>

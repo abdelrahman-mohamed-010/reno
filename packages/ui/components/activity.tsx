@@ -6,16 +6,15 @@ import { Icon, Logo, type IconName } from '../primitives/icon';
 import { RichText } from './markdown';
 
 type ActivityTime = { text: string; dateTime: string };
-/** Where the action happened, and the shortcut that opens it (shown on hover). */
-type ActivitySource = { href: string; label: string; keys?: string };
+type ActivitySource = { href: string; label: string };
 
-export function ActivitySourceLink({ href, label, keys, compact }: ActivitySource & { compact?: boolean }) {
+export function ActivitySourceLink({ href, label, compact }: ActivitySource & { compact?: boolean }) {
   const link = <Button asChild size={compact ? 'md' : 'sm'} variant="ghost" className={compact ? 'openIcon' : undefined}>
     <a href={href} target="_blank" rel="noreferrer" aria-label={compact ? label : undefined}>
       <Icon name="external" size={compact ? 14 : 13}/>{!compact && label}
     </a>
   </Button>;
-  return keys || compact ? <Hint label={label} keys={keys}>{link}</Hint> : link;
+  return compact ? <Hint label={label}>{link}</Hint> : link;
 }
 
 export function IdentityTag({ label, initial, asChild, children }: {
@@ -56,10 +55,10 @@ export function ActivityDetail({ title, current, pagination, toolbar, onBack, ch
   </section>;
 }
 
-export function ActivityCard({ service, title, destination, author, identity, status, date, time, source, facts, actions, children }: {
+export function ActivityCard({ service, title, destination, author, identity, status, date, time, facts, actions, children }: {
   service: string; title: string; destination?: string;
   author: { name: string; service: string }; identity?: ReactNode; status: ReactNode;
-  date: string; time: ActivityTime; source?: ActivitySource;
+  date: string; time: ActivityTime;
   facts: { icon: IconName; label: string }[];
   actions: ReactNode; children: ReactNode;
 }) {
@@ -82,7 +81,6 @@ export function ActivityCard({ service, title, destination, author, identity, st
       </div>
       <footer className="reviewFooter">
         {actions}
-        {source && <ActivitySourceLink {...source}/>}
       </footer>
     </article>
   </div>;

@@ -1,9 +1,11 @@
 import { Link } from 'react-router';
-import { Button, Icon, Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger } from '@reno/ui';
+import { Button, Icon, Logo, Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger } from '@reno/ui';
 
 /** Edit, copy and open the original. `setup` stands in for Edit when a connection is missing, and says which. */
-export function CommentMenu({ copy, edit, setup, href, sourceLabel, disabled, label = 'Comment options' }: {
+export function CommentMenu({ copy, edit, setup, href, sourceLabel, service, disabled, label = 'Comment options' }: {
   copy?: () => void; edit?: () => void; setup?: { href: string; label: string }; href?: string; sourceLabel: string; disabled: boolean; label?: string;
+  /** Whose logo marks "Open in …". */
+  service: string;
 }) {
   if (!copy && !edit && !setup && !href) return null;
   return <Menu modal={false}>
@@ -19,7 +21,7 @@ export function CommentMenu({ copy, edit, setup, href, sourceLabel, disabled, la
       </MenuItem>}
       {copy && <MenuItem className="uiSelectItem" onSelect={copy}><Icon name="copy" size={14}/>Copy text</MenuItem>}
       {href && <MenuItem className="uiSelectItem" asChild>
-        <a href={href} target="_blank" rel="noreferrer"><Icon name="external" size={14}/>{sourceLabel}</a>
+        <a href={href} target="_blank" rel="noreferrer"><Logo name={service} size={14}/>{sourceLabel}</a>
       </MenuItem>}
     </MenuContent></MenuPortal>
   </Menu>;

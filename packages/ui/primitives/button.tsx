@@ -21,6 +21,13 @@ export function IconButton({ icon, label, boxed, keys, ...props }: ButtonProps &
   </Hint>;
 }
 
+/** An icon that opens a page in a new tab, named by its tooltip (and its shortcut, if it has one). */
+export function IconLink({ icon, label, href, keys }: { icon: IconName; label: string; href: string; keys?: string }) {
+  return <Hint label={label} keys={keys}>
+    <Button asChild variant="ghost" className="uiIconButton"><a href={href} target="_blank" rel="noreferrer" aria-label={label}><Icon name={icon}/></a></Button>
+  </Hint>;
+}
+
 /**
  * Reno's tooltip, for anything that needs one: never the browser's `title`, which looks different on every system
  * and can't be styled. The child must take a ref (a button, or a span). With `keys`, the tooltip shows the shortcut

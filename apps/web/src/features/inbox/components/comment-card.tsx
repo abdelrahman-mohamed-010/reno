@@ -22,7 +22,7 @@ export function CommentCard({ item, workspaceId, connected }: { item: Action; wo
   return <ActivitySection title={heading} detail={item.tool}>
     <MessageSurface service={item.app} destination={destination} badge={badge} showBadgeOnMobile
       menu={(visibleBody || edit.canEdit || sourceUrl) ? <CommentMenu copy={visibleBody ? () => void edit.copy(visibleBody) : undefined}
-        edit={edit.canEdit ? edit.open : undefined} href={sourceUrl} sourceLabel={sourceLabel} disabled={editing || edit.loading}/> : undefined}
+        edit={edit.canEdit ? edit.open : undefined} href={sourceUrl} sourceLabel={sourceLabel} service={item.app} disabled={editing || edit.loading}/> : undefined}
       actions={((canLoad && !connected) || error || edit.loadError) && <>
       {canLoad && !connected && <Button asChild size="sm"><Link to={connectHref}>Connect {app}</Link></Button>}
       {error && connected && <Button size="sm" disabled={loading} onClick={retry}>Try again</Button>}

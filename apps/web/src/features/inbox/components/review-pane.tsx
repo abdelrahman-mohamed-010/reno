@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import {
-  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Hint, Icon, IconButton, IdentityTag, ItemNote,
+  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Hint, Icon, IconButton, IconLink, IdentityTag, ItemNote,
   MessageBody, MessageSurface,
 } from '@reno/ui';
 import { agentName, displayTitle, flagLabel, flagReasons, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
@@ -79,7 +79,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, source: review?.source });
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
-      author={authorOf(item)} facts={review.facts} date={review.date} time={review.time} source={review.source && { ...review.source, keys: 'o' }}
+      author={authorOf(item)} facts={review.facts} date={review.date} time={review.time}
       identity={sessionHref
         ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}>{review.session.label}</Link></IdentityTag>
         : <IdentityTag {...review.session}/>}
@@ -124,11 +124,12 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
+      {item && review?.source && <IconLink icon="arrow" label={review.source.label} href={review.source.href} keys="o"/>}
       {item && <IconButton icon="note" label={note.text ? 'Edit your note' : 'Add a note'} keys="n" className="noteToggle"
         aria-pressed={note.editing} data-has-note={note.text ? '' : undefined} onClick={note.toggle}/>}
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
-      {item && <ActivityActionsMenu menu={menu} source={review?.source}/>}
+      {item && <ActivityActionsMenu menu={menu} source={review?.source} service={serviceOf(item)}/>}
     </>}>
     {body}
   </ActivityDetail>;
