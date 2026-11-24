@@ -7,7 +7,8 @@ import { registerWorkflow } from './support/workflow-test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { aiSetup, type AiConfig } from '../convex/model/ai';
-import { AiError, aiFailure, extractStatements, type ExtractionInput } from '../convex/claims/lib/reader';
+import { AiError, aiFailure, aiWait, extractStatements, passingFailure, type ExtractionInput } from '../convex/claims/lib/reader';
+import { retryDelays } from '../convex/claims/reading';
 import { aiMonth, claimNotes, defaultSettings } from '../packages/core/index';
 
 afterEach(() => {
@@ -179,6 +180,23 @@ describe('reading claims with each provider', () => {
     const local = config({ provider: 'compatible', model: 'llama3.1:8b', baseUrl: 'http://localhost:11434/v1' });
     expect(aiFailure(down, local)).toBe('Reno couldn’t read the claims: the AI server at localhost:11434 didn’t respond.');
   });
+
+  it('waits out a busy, limited or unreachable AI for about a day, and says so honestly', () => {
+    const gemini = config({ provider: 'google', model: 'gemini-3.1-flash-lite' });
+    const busy = new AiError(503);
+    expect(passingFailure(busy)).toBe(true);
+    expect(passingFailure(new AiError(429))).toBe(true);
+    expect(passingFailure(new TypeError('fetch failed'))).toBe(true);
+    expect(passingFailure(new AiError(401))).toBe(false);
+    expect(passingFailure(new AiError(404))).toBe(false);
+    expect(aiWait(busy, gemini)).toBe('Google Gemini is busy right now');
+    expect(aiWait(new AiError(429), gemini)).toBe('Google Gemini hit its rate limit');
+    expect(aiFailure(busy, gemini, true)).toBe('Reno couldn’t read the claims: Google Gemini was too busy to answer, even after trying again for a day.');
+    expect(aiFailure(new AiError(0), gemini)).toBe('Reno couldn’t read the claims: Google Gemini didn’t respond.');
+    const hours = retryDelays.reduce((sum, delay) => sum + delay, 0) / 3_600_000;
+    expect(hours).toBeGreaterThan(20);
+    expect(hours).toBeLessThan(26);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -259,6 +277,22 @@ describe('the monthly limit and usage', () => {
     await message('turned-off', { at: stuck, claimNote: claimNotes.checking });
     await t.mutation(internal.claims.reading.sweep, {});
     expect(await note('turned-off')).toBeUndefined();
+  });
+
+  it('shows why a read waits and when it tries again, leaves it to its retry, and clears it once read', async () => {
+    vi.useFakeTimers();
+    only({ GOOGLE_GENERATIVE_AI_API_KEY: 'fixture' });
+    const { t, user, workspaceId, message, note } = await setup();
+    const row = () => t.run((ctx) => ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', 'busy')).unique());
+    await message('busy', { at: Date.now() - 45 * 60_000, claimNote: claimNotes.checking });
+    const at = Date.now() + 30 * 60_000;
+    await t.mutation(internal.claims.reading.noteRetry, { userId: user, workspaceId, actionId: 'busy', at, reason: 'Google Gemini is busy right now' });
+    expect((await row())?.claimRetry).toEqual({ at, reason: 'Google Gemini is busy right now' });
+    await t.mutation(internal.claims.reading.sweep, {});
+    expect(await note('busy')).toBe(claimNotes.checking);
+    expect(await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).toEqual([]);
+    await t.mutation(internal.claims.reading.noteAction, { userId: user, workspaceId, actionId: 'busy', note: 'Reno couldn’t read the claims.' });
+    expect((await row())?.claimRetry).toBeUndefined();
   });
 });
 

@@ -29,7 +29,7 @@ export const recheck = mutation({
       if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
       await ctx.db.delete('statements', row._id);
     }
-    await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: claimNotes.checking });
+    await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimNote: claimNotes.checking, claimRetry: undefined });
     await ctx.scheduler.runAfter(0, internal.claims.reading.extract, { userId, workspaceId, actionId, attempt: 0, revision: item.agentEdit?.revision });
   },
 });

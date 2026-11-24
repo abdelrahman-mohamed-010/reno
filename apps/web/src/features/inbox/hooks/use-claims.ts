@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { checkable, claimCheckOffer, claimNotes, claimSource, type Action } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
+import { whenOf } from '@/lib/format';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { claimSummary, type ActionClaims } from '../lib/claims';
@@ -43,6 +44,8 @@ export function useClaims(item: Action, claims: ActionClaims | undefined, worksp
     check: () => void recheck({ workspaceId, actionId: item.id }).catch((error) => toast(readableError(error, 'Reno couldn’t start the check.'))),
     summary: shown && claimSummary(shown.map(({ state }) => state), unchecked.length),
     note: status === 'failed' ? item.claimNote : undefined,
+    // Waiting on a busy or unreachable AI: why, and when Reno tries again.
+    retry: status === 'checking' && item.claimRetry ? `${item.claimRetry.reason}. Reno will try again at ${whenOf(item.claimRetry.at)}.` : undefined,
     connectHref: workspaceHref(settingsRoutes.integrations, workspaceId),
     canPost: postable.has(item.app) && connected(item.app),
     postTarget: item.app === 'slack' ? slackCorrectionsAsYou ? 'Reply as you in the Slack thread' : 'Reply in the Slack thread'

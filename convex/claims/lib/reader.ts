@@ -2,6 +2,7 @@
 // One call for every provider, through the AI SDK; model/ai.ts picks the provider, model and key.
 import { APICallError, generateText, jsonSchema, LoadAPIKeyError, Output, RetryError } from 'ai';
 import { checkNames, statementKinds, type ClaimContext } from '../../../packages/core/claims';
+import { aiProviderNames } from '../../../packages/core/ai';
 import { redact } from '../../../packages/core/index';
 import { languageModel, type AiConfig } from '../../model/ai';
 
@@ -9,16 +10,39 @@ export class AiError extends Error {
   constructor(readonly status: number, readonly detail = '') { super(`The AI provider request failed (${status})`); }
 }
 
-/** What the user sees when claims can't be read. Names the setting to fix. */
-export function aiFailure(error: unknown, config: AiConfig) {
-  const status = error instanceof AiError ? error.status : 0;
+const statusOf = (error: unknown) => error instanceof AiError ? error.status : 0;
+/** Who answers the AI requests, as people read it: "Google Gemini", or a self-hosted server's address. */
+const aiName = (config: AiConfig) => config.baseUrl ? `the AI server at ${new URL(config.baseUrl).host}` : aiProviderNames[config.provider];
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Busy, rate limited, unreadable or unreachable: these pass, so a read is tried again. A setup problem doesn't. */
+export const passingFailure = (error: unknown) => {
+  const status = statusOf(error);
+  return !(error instanceof AiError) || status === 0 || status === 408 || status === 429 || status >= 500;
+};
+
+/** Why a read waits to be tried again: "Google Gemini is busy right now". */
+export function aiWait(error: unknown, config: AiConfig) {
+  const status = statusOf(error);
+  const name = capital(aiName(config));
+  if (status === 429) return `${name} hit its rate limit`;
+  if (status === 0 || status === 408) return `${name} didn’t respond`;
+  if (status === 502) return `${name} sent an answer Reno couldn’t read`;
+  return `${name} is busy right now`;
+}
+
+/** What the user sees when claims can't be read. Names the setting to fix, or says Reno kept trying (`gaveUp`). */
+export function aiFailure(error: unknown, config: AiConfig, gaveUp = false) {
+  const status = statusOf(error);
+  const name = aiName(config);
+  const tried = gaveUp ? ', even after trying again for a day' : '';
   if (status === 401 || status === 403) return `Reno couldn’t read the claims: the AI key was rejected. Check ${config.keySetting}.`;
   if (status === 404) return `Reno couldn’t read the claims: the AI model ${config.model} wasn’t found. Check ${config.modelSetting}.`;
-  if (status === 400) return 'Reno couldn’t read the claims: the AI provider rejected the request.';
-  if (status === 429) return 'Reno couldn’t read the claims: the AI provider’s rate limit or quota was reached.';
-  if (status === 502) return 'Reno couldn’t read the claims: the AI provider returned an unreadable answer.';
-  if (config.baseUrl) return `Reno couldn’t read the claims: the AI server at ${new URL(config.baseUrl).host} didn’t respond.`;
-  return 'Reno couldn’t read the claims: the AI provider didn’t respond.';
+  if (status === 400) return `Reno couldn’t read the claims: ${name} rejected the request.`;
+  if (status === 429) return `Reno couldn’t read the claims: ${name}’s rate limit or quota was reached${tried}.`;
+  if (status === 502) return `Reno couldn’t read the claims: ${name} returned an answer Reno couldn’t read${tried}.`;
+  if (status >= 500) return `Reno couldn’t read the claims: ${name} was too busy to answer${tried}.`;
+  return `Reno couldn’t read the claims: ${name} didn’t respond${tried}.`;
 }
 
 const instructions = `You read one message that an AI coding agent sent to people in a person's name: a Slack message, a pull request description, a GitHub or Linear comment, or a Linear issue. List what it states about the work, sentence by sentence, so another system can verify each claim against GitHub, Linear and Sentry.

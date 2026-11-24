@@ -43,6 +43,8 @@ export type Action = ActionData & {
   workflowFlag?: { workflowId: string; name: string; at: number };
   /** The person's own note on the item, in Markdown. */
   note?: { text: string; at: number };
+  /** Reading the claims waits for the AI: when it's tried again, and why. */
+  claimRetry?: { at: number; reason: string };
   /** Out of Needs attention until then, or until its claim checks finish. */
   snoozed?: { until: number; untilChecks?: boolean };
 };

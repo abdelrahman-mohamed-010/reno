@@ -16,7 +16,7 @@ type ClaimJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: stri
 export async function markChecking(ctx: MutationCtx, settings: Settings, job: ClaimJob) {
   if (!aiSetup('claims').ok || !claimSource(job.item) || claimMode(settings) === 'skip') return false;
   const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', job.userId).eq('id', job.actionId)).unique();
-  if (item) await ctx.db.patch('actions', item._id, { claimNote: claimNotes.checking });
+  if (item) await ctx.db.patch('actions', item._id, { claimNote: claimNotes.checking, claimRetry: undefined });
   return true;
 }
 
@@ -52,7 +52,7 @@ export async function refreshAction(ctx: MutationCtx, item: Doc<'actions'>, sett
   // Snoozed until its checks finish: back in Needs attention once none is still running.
   const settled = scoped.every((claim) => claim.checks.every((check) => check.done));
   await ctx.db.patch('actions', item._id, {
-    claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none,
+    claimState: state, claimCount: scoped.length || undefined, claimAttention: claimAttention || undefined, claimNote: scoped.length ? undefined : claimNotes.none, claimRetry: undefined,
     ...settled ? await wakeAfterChecks(ctx, item) : {},
   });
 }

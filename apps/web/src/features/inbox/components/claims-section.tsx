@@ -79,7 +79,9 @@ export function ClaimsSection({ item, workspaceId, claims }: { item: Action; wor
       <Chip tone="mute">No claims</Chip>
       <span className="text-ink-3">Nothing in this message states a fact Reno can check, such as a merge, CI result or issue status.</span>
     </div>}
-    {state.status === 'checking' && <Chip tone="info">Checking claims…</Chip>}
+    {state.status === 'checking' && <div className="flex flex-wrap items-center gap-2">
+      <Chip tone="info">Checking claims…</Chip>{state.retry && <span className="text-ink-3" role="status">{state.retry}</span>}
+    </div>}
     {state.status === 'failed' && <p className="text-ink-3">{state.note}</p>}
     {state.loading && <ClaimsSkeleton/>}
     {!!state.claims?.length && <div className="overflow-hidden rounded-(--radius-card) border border-line">

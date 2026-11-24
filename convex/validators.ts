@@ -53,6 +53,8 @@ export const action = v.object({
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
+  // The AI was busy or unreachable: when the read is tried again, and why ("Google Gemini is busy right now").
+  claimRetry: v.optional(v.object({ at: v.number(), reason: v.string() })),
   slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
   undone: v.optional(v.object({ at: v.number(), note: text })),
   commentEdit: v.optional(v.object({ at: v.number(), body: v.string() })),

@@ -9,7 +9,7 @@ import { aiMonth } from '../../packages/core/index';
 import { aiMonthlyLimit, aiSetup, limitReached } from '../model/ai';
 import { decrypt, sha256 } from '../model/crypto';
 import { loadSettings } from '../model/settings';
-import { AiError, aiFailure, extractionRequest, extractStatements } from './lib/reader';
+import { AiError, aiFailure, aiWait, extractionRequest, extractStatements, passingFailure } from './lib/reader';
 import { currentClaims, queueClaims, refreshAction, schedule, scope } from './lib/queue';
 import { claimCheck } from '../validators';
 import { readLinearIssueLinks } from '../integrations/providers/linear';
@@ -119,7 +119,7 @@ export const clearChecking = internalMutation({
   handler: async (ctx, { userId, workspaceId, actionId, revision }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision && item.claimNote === claimNotes.checking) {
-      await ctx.db.patch('actions', item._id, { claimNote: undefined });
+      await ctx.db.patch('actions', item._id, { claimNote: undefined, claimRetry: undefined });
     }
   },
 });
@@ -128,9 +128,23 @@ export const noteAction = internalMutation({
   args: { ...scope, actionId: v.string(), revision: v.optional(v.string()), note: v.optional(v.string()) },
   handler: async (ctx, { userId, workspaceId, actionId, revision, note }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
-    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision) await ctx.db.patch('actions', item._id, { claimNote: note });
+    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision) await ctx.db.patch('actions', item._id, { claimNote: note, claimRetry: undefined });
   },
 });
+
+/** The read failed for a passing reason and is tried again later: the item says why, and when. */
+export const noteRetry = internalMutation({
+  args: { ...scope, actionId: v.string(), revision: v.optional(v.string()), at: v.number(), reason: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId, revision, at, reason }) => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (item && item.workspaceId === workspaceId && item.agentEdit?.revision === revision && item.claimNote === claimNotes.checking) {
+      await ctx.db.patch('actions', item._id, { claimRetry: { at, reason } });
+    }
+  },
+});
+
+// When a provider is busy or limited for hours, a read keeps trying for about a day, waiting longer each time.
+export const retryDelays = [1, 5, 15, 30, 60, 120, 240, 480, 480].map((minutes) => minutes * 60_000);
 
 export const extract = internalAction({
   args: { ...scope, actionId: v.string(), revision: v.optional(v.string()), attempt: v.number() },
@@ -170,12 +184,13 @@ export const extract = internalAction({
       await ctx.runMutation(internal.claims.reading.recordAiUsage, { userId, workspaceId, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
     } catch (error) {
       if (!(error instanceof AiError)) console.error(`Claim extraction failed: ${error instanceof Error ? error.message : String(error)}`);
-      const retryable = !(error instanceof AiError) || error.status === 0 || error.status === 429 || error.status >= 500;
-      if (retryable && attempt < 5) {
-        await ctx.scheduler.runAfter(60_000 * 2 ** attempt, internal.claims.reading.extract, { ...args, attempt: attempt + 1 });
+      const delay = passingFailure(error) ? retryDelays[attempt] : undefined;
+      if (delay) {
+        await ctx.scheduler.runAfter(delay, internal.claims.reading.extract, { ...args, attempt: attempt + 1 });
+        await ctx.runMutation(internal.claims.reading.noteRetry, { ...target, at: Date.now() + delay, reason: aiWait(error, setup.config) });
         return;
       }
-      await note(aiFailure(error, setup.config));
+      await note(aiFailure(error, setup.config, attempt > 0));
       return;
     }
     const statements = groundStatements(raw, input.context);
@@ -222,8 +237,8 @@ export const save = internalMutation({
   },
 });
 
-// Every retry of a read ends within about 35 minutes. A message still "Checking…" 40 to 50 minutes after it was sent is
-// read once more; the window matches the cron's interval, so each message is swept once.
+// A message still "Checking…" 40 to 50 minutes after it was sent, with no retry waiting, is read once more; the window
+// matches the cron's interval, so each message is swept once.
 export const sweep = internalMutation({
   args: {},
   handler: async (ctx) => {
@@ -235,7 +250,7 @@ export const sweep = internalMutation({
     let queued = 0;
     for (const item of recent) {
       if (queued >= 25) break;
-      if (item.claimNote !== claimNotes.checking || (item.agentEdit?.at ?? item.at) > stuckSince) continue;
+      if (item.claimNote !== claimNotes.checking || item.claimRetry || (item.agentEdit?.at ?? item.at) > stuckSince) continue;
       if (await currentClaims(ctx, item.userId, item.id).first()) continue;
       // Without an AI key, or with claim checks turned off since, it won't be read: say why instead of "Checking…".
       if (!setup.ok) { await ctx.db.patch('actions', item._id, { claimNote: `Reno couldn’t read the claims: ${setup.problem}` }); continue; }
