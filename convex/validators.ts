@@ -100,6 +100,7 @@ export const preferences = {
   afterReview: v.optional(v.union(v.literal('next'), v.literal('stay'))),
   shortcuts: v.optional(v.boolean()),
   groupBy: v.optional(v.union(v.literal('day'), v.literal('session'), v.literal('repo'))),
+  density: v.optional(v.union(v.literal('comfortable'), v.literal('compact'))),
 };
 
 export const settings = v.object({

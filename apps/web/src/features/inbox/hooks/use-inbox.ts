@@ -197,6 +197,6 @@ export function useInbox(attention: boolean) {
   return {
     feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
     held: held.length, showNew, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
-    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts,
+    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
   };
 }

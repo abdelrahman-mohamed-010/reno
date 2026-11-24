@@ -55,6 +55,7 @@ export function AccountPanel() {
         <SettingRow label="Open Reno on" description="The page you land on when you open Reno.">{choice('startPage', 'Open Reno on')}</SettingRow>
         <SettingRow label="After marking reviewed" description="With E or the Mark reviewed button.">{choice('afterReview', 'After marking reviewed')}</SettingRow>
         <SettingRow label="Group the list by" description="You can also switch it from the icon beside the filters.">{choice('groupBy', 'Group the list by')}</SettingRow>
+        <SettingRow label="Rows" description="Compact rows hide the preview, so more fit on screen.">{choice('density', 'Rows')}</SettingRow>
       </SettingsGroup>
       <SettingsGroup title="Appearance" description="Saved in this browser.">
         <SettingRow label="Theme" description="System follows your computer’s light or dark setting.">

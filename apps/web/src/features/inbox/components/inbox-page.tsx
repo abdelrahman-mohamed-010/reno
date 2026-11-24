@@ -18,14 +18,14 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, held, showNew } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, held, showNew, density } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
   const exhausted = feed.status === 'Exhausted';
 
   return <InboxLayout compact={compact} expanded={layout.expanded} listPanel={layout.listPanel} onListResize={layout.resizeList}
-    list={<section className="inbox" aria-label={viewTitle}>
+    list={<section className="inbox" data-density={density} aria-label={viewTitle}>
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
         <h1>{viewTitle} {feed.status !== 'LoadingFirstPage' && (count > 0 || exhausted) && <span>{count}{exhausted ? '' : '+'}</span>}</h1>

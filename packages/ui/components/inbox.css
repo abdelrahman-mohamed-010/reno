@@ -619,3 +619,13 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
   border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel-2); color: var(--ink-2); font-size: var(--text-md);
 }
 .connectNudge > span { flex: 1; min-width: 0; }
+/* Compact rows: one line each, title then problems then time, without the preview. */
+.inbox[data-density="compact"] .uiButton.feedRow {
+  grid-template-columns: 20px minmax(0, 1fr) auto auto; grid-template-rows: auto; align-items: center;
+  min-height: 40px; padding-block: var(--space-3);
+}
+.inbox[data-density="compact"] .feedRow .appIcon, .inbox[data-density="compact"] .feedRow .rowCheck { grid-row: 1; width: 20px; height: 20px; }
+.inbox[data-density="compact"] .feedRow .appIcon img, .inbox[data-density="compact"] .feedRow .appIcon svg { width: 15px; height: 15px; }
+.inbox[data-density="compact"] .rowPreview { display: none; }
+.inbox[data-density="compact"] .rowStatus { grid-row: 1; grid-column: 3; }
+.inbox[data-density="compact"] .feedRow time { grid-row: 1; grid-column: 4; align-self: center; }

@@ -75,6 +75,7 @@ export function useAccountSettings() {
       startPage: [{ value: 'attention', label: 'Needs attention' }, { value: 'all', label: 'All actions' }],
       afterReview: [{ value: 'next', label: 'Open the next item to review' }, { value: 'stay', label: 'Stay on the item' }],
       groupBy: [{ value: 'day', label: 'Day' }, { value: 'session', label: 'Session' }, { value: 'repo', label: 'Repository' }],
+      density: [{ value: 'comfortable', label: 'Comfortable · two lines' }, { value: 'compact', label: 'Compact · one line' }],
     } satisfies { [K in keyof Preferences]?: { value: Preferences[K]; label: string }[] },
   };
 }

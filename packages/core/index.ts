@@ -104,9 +104,11 @@ export type Preferences = {
   /** J, K, E and the other one-key shortcuts. Ctrl+K and Esc always work. */
   shortcuts: boolean;
   groupBy: 'day' | 'session' | 'repo';
+  /** Two-line rows with a preview, or one-line rows (40px instead of 64px). */
+  density: 'comfortable' | 'compact';
 };
 export const defaultPreferences: Preferences = {
-  timeFormat: '24h', dateFormat: 'system', weekStart: 'system', startPage: 'attention', afterReview: 'next', shortcuts: true, groupBy: 'day',
+  timeFormat: '24h', dateFormat: 'system', weekStart: 'system', startPage: 'attention', afterReview: 'next', shortcuts: true, groupBy: 'day', density: 'comfortable',
 };
 
 export type Snapshot = {
