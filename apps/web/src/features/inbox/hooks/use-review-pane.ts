@@ -1,8 +1,11 @@
-import { agentName, databaseLabel, glyph, serviceOf, sessionLabel, commentLocation, commentOperation, providerNames, sentryIssueLocation, slackId, slackToMarkdown, type Action, type Session } from '@reno/core';
+import {
+  agentName, databaseLabel, glyph, serviceOf, sessionLabel, commentLocation, commentOperation, linearReviewComment, providerNames, sentryIssueLocation, slackId, slackToMarkdown,
+  type Action, type Session,
+} from '@reno/core';
 import { activityTime, dateOf } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
 import { useActionClaims } from './use-claims';
-import { useSlackNames } from './use-source-checks';
+import { useLoadedComment, useSlackNames, type CommentSource } from './use-source-checks';
 
 function sourceLink(value?: string) {
   try {
@@ -13,8 +16,17 @@ function sourceLink(value?: string) {
   }
 }
 
-function actionSource(item: Action, app: string, isComment: boolean) {
+/**
+ * Where the action happened, for the top bar's arrow and the O key. A comment uses the same link as its card: the
+ * captured one, the one Reno loaded from GitHub or Linear (often the only one for Linear), or a Linear review's.
+ */
+function actionSource(item: Action, app: string, isComment: boolean, loaded?: CommentSource) {
   const location = isComment ? commentLocation(item) : undefined;
+  if (isComment && linearReviewComment(item)) {
+    const review = sourceLink(item.refs.review);
+    return review ? { href: review, label: 'Open review in Linear' } : undefined;
+  }
+  if (isComment && !location?.url && sourceLink(loaded?.url)) return { href: sourceLink(loaded?.url)!, label: `Open comment in ${app}` };
   const href = item.app === 'sentry' ? sentryIssueLocation(item.sentryOutcome?.url ?? item.refs.url)?.url
     : location ? location.url : sourceLink(item.refs.url);
   if (!href) return undefined;
@@ -28,6 +40,7 @@ export function useReviewPane(item?: Action, session?: Session) {
   const claims = useActionClaims(item, workspaceId);
   const connection = snapshot.integrations.find(({ provider }) => provider === item?.app);
   const slackNames = useSlackNames(item, connection, workspaceId);
+  const loaded = useLoadedComment(item, workspaceId);
   if (!item) return undefined;
 
   const app = item.app === 'other' ? agentName(item) : item.app === 'database' ? databaseLabel(item.refs) : providerNames[item.app];
@@ -46,7 +59,7 @@ export function useReviewPane(item?: Action, session?: Session) {
   return {
     app, claims, facts, failed, isComment, workspaceId,
     service: serviceOf(item),
-    source: actionSource(item, app, isComment),
+    source: actionSource(item, app, isComment, loaded),
     sourceConnected: Boolean(connection?.connected),
     title: slackMessage ? (failed ? 'Attempted Slack post' : 'Post to Slack') : item.title,
     destination: place && (slackMessage || !item.title.includes(place)) ? place : undefined,

@@ -1,6 +1,7 @@
 import { useAction } from 'convex/react';
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
 import { commentLocation, commentOperation, linearReviewComment, sentryIssueId, sentryIssueLocation, slackId, type Action, type Integration } from '@reno/core';
+import type { FunctionReturnType } from 'convex/server';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { activityTime, dateOf, timeOf } from '@/lib/format';
@@ -23,6 +24,14 @@ export function useSlackNames(item: Action | undefined, connection: Integration 
   };
 }
 
+export const commentSourceKey = (workspaceId: Id<'workspaces'> | undefined, id: string | undefined) => ['comment-source', workspaceId, id] as const;
+export type CommentSource = FunctionReturnType<typeof api.inbox.comments.load>;
+
+/** The comment the card loaded from GitHub or Linear, read from the card's own request: this never loads anything itself. */
+export function useLoadedComment(item: Action | undefined, workspaceId?: Id<'workspaces'>) {
+  return useQuery<CommentSource>({ queryKey: commentSourceKey(workspaceId, item?.id), queryFn: skipToken }).data;
+}
+
 export function useCommentSource(item: Action, connected: boolean, workspaceId?: Id<'workspaces'>) {
   const load = useAction(api.inbox.comments.load);
   const app = item.app === 'linear' ? 'Linear' : 'GitHub';
@@ -37,7 +46,7 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
   const canLoad = !review && item.result === 'ok' && (operation === 'post' || operation === 'edit')
     && (Boolean(location.id) || findable) && (!captured || !location.direct);
   const { data: source, isFetching: loading, error, refetch } = useQuery({
-    queryKey: ['comment-source', workspaceId, item.id],
+    queryKey: commentSourceKey(workspaceId, item.id),
     queryFn: () => load({ id: item.id, workspaceId }),
     enabled: connected && canLoad,
     staleTime: Infinity,
