@@ -9,11 +9,12 @@ import { dayTitle } from '@/lib/format';
 import { withQuery, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useSearchTerm } from '@/hooks/use-search-term';
-import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter,
+import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter, viewName,
   type AdvancedFilterKey, type DateFilterValue } from '../lib/filters';
 import { groupings, groupRows, nextToReview, type FeedGroup } from '../lib/grouping';
 import { useGroupBy } from './use-group-by';
 import { useReviewActions } from './use-review-actions';
+import { useSaveView } from './use-save-view';
 
 export function useInbox(attention: boolean) {
   const { pathname } = useLocation();
@@ -65,6 +66,7 @@ export function useInbox(attention: boolean) {
   const selected = listed ?? (loadingSelection ? undefined : matchesFilters ? pinned : visible[0] ?? results[0]);
   const pageIndex = selectedIndex >= 0 ? selectedIndex : listed || matchesFilters ? -1 : 0;
   const filtered = Boolean(apps.length || sessions.length || search || date || advancedFilterKeys.some((key) => advanced[key]));
+  const view = useSaveView(attention, viewName({ attention, apps, sessions, search, advanced, date }));
   const loaded = new Set(feed.results.map(({ item }) => item.id));
   const selection = picked.key === filterKey ? picked.ids.filter((id) => loaded.has(id)) : [];
   // Shift+E without a selection reviews the group the item shown is in.
@@ -204,7 +206,7 @@ export function useInbox(attention: boolean) {
 
   return {
     feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
-    held: held.length, showNew, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
+    view, held: held.length, showNew, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
   };
 }

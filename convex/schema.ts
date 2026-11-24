@@ -10,6 +10,9 @@ export default defineSchema({
   ...authTables,
   workspaces: defineTable({ userId: v.string(), name: v.string(), nameKey: v.string(), logo: v.optional(v.string()) })
     .index('by_user_name', ['userId', 'nameKey']),
+  // Saved views: an inbox page and its filters (a query string) under a name, per person and workspace.
+  views: defineTable({ userId: v.string(), workspaceId, name: v.string(), path: v.union(v.literal('inbox'), v.literal('all')), query: v.string(), at: v.number() })
+    .index('by_user_workspace', ['userId', 'workspaceId']),
   // A person's preferences: date and time formats, start page, shortcuts. One row, shared by all their workspaces.
   preferences: defineTable({ userId: v.string(), ...preferences }).index('by_user', ['userId']),
   workspace: defineTable({ userId: v.string(), workspaceId, settings, personalName: v.optional(v.string()), personalLogo: v.optional(v.string()) })

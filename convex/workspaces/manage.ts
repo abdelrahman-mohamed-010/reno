@@ -91,7 +91,7 @@ export const snapshot = query({
     const user = await ctx.db.get('users', userId);
     if (!user || user.isAnonymous || !user.email && user.name === 'Local workspace') return null;
     await assertWorkspace(ctx, userId, workspaceId);
-    const [workspace, actions, sessions, machines, connections, folders, unread, preferences] = await Promise.all([
+    const [workspace, actions, sessions, machines, connections, folders, unread, preferences, views] = await Promise.all([
       workspaceRow(ctx, { userId, workspaceId }),
       ctx.db.query('actions').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(overviewOnly ? 51 : 200),
       overviewOnly ? [] : ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(100),
@@ -101,12 +101,14 @@ export const snapshot = query({
       overviewOnly ? ctx.db.query('actions').withIndex('by_user_workspace_reviewed_at', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).lt('reviewed', true)).take(101) : [],
       ctx.db.query('preferences').withIndex('by_user', (q) => q.eq('userId', userId)).unique(),
+      ctx.db.query('views').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(30),
     ]);
     const machineLabels = new Map(machines.map(({ _id, label }) => [_id, label]));
     const recent = overviewOnly ? actions.slice(0, 50) : [];
     return {
       user: { name: user.name ?? 'Reno', login: user.email ?? '' },
       preferences: preferencesOf(preferences),
+      views: views.map(({ _id, name, path, query }) => ({ id: _id, name, path, query })),
       actions: overviewOnly ? [] : actions.map(toAction),
       sessions: sessions.map((session) => sessionData(session, session.machineId ? machineLabels.get(session.machineId) : undefined)),
       machines: machines.map(({ _id, label, createdAt, revokedAt, lastSeenAt, folderRouting }) => ({ id: _id, label, createdAt, revokedAt, lastSeenAt, folderRouting })),

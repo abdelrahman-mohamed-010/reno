@@ -1,13 +1,14 @@
 import { useNavigate } from 'react-router';
 import type { IconName } from '@reno/ui';
-import type { WorkspaceOption } from '@reno/core';
+import type { SavedView, WorkspaceOption } from '@reno/core';
 import { useCommands, useCommandOverlay, type Command } from '@/lib/commands';
 import { useAccountPanel } from './use-account-settings';
 import { routes, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/routing';
+import { viewHref } from '@/lib/views';
 
 /** Commands that work on every page: going places, switching workspace, the theme, search and the overlays themselves. */
-export function useAppCommands({ workspaceId, current, workspaces, dark, toggleTheme, sidebarHidden, toggleSidebar, pickWorkspace }: {
-  workspaceId?: string; current: string; workspaces: WorkspaceOption[]; dark: boolean; toggleTheme: () => void;
+export function useAppCommands({ workspaceId, current, workspaces, views, dark, toggleTheme, sidebarHidden, toggleSidebar, pickWorkspace }: {
+  workspaceId?: string; current: string; workspaces: WorkspaceOption[]; views: SavedView[]; dark: boolean; toggleTheme: () => void;
   /** Undefined on narrow screens, where the sidebar is a drawer. */
   sidebarHidden?: boolean; toggleSidebar: () => void; pickWorkspace: (id: string) => void;
 }) {
@@ -31,6 +32,9 @@ export function useAppCommands({ workspaceId, current, workspaces, dark, toggleT
     go('automation', 'Automation settings', workflowRoutes.settings, 'zap', undefined, ['quiet hours', 'pause workflows']),
     go('agents', 'Link agents', routes.onboarding, 'link', undefined, ['claude code', 'cursor', 'collector']),
     go('docs', 'Docs', routes.docs, 'book', undefined, ['help']),
+    ...views.map((view): Command => ({
+      id: `view.${view.id}`, group: 'Go to', label: view.name, icon: 'filter', keywords: ['view', 'saved'], run: () => void navigate(viewHref(view, workspaceId)),
+    })),
     ...workspaces.filter(({ id }) => id !== current).map((workspace): Command => ({
       id: `workspace.${workspace.id}`, group: 'Workspaces', label: `Switch to ${workspace.name}`, icon: 'workspace', run: () => pickWorkspace(workspace.id),
     })),

@@ -1,4 +1,6 @@
-import { ActivitySummary, Button, GroupByMenu, Hint, Icon, IconButton, Keys } from '@reno/ui';
+import {
+  ActivitySummary, Button, Field, Form, FormActions, GroupByMenu, Hint, Icon, IconButton, Input, Keys, Popover, PopoverContent, PopoverPortal, PopoverTrigger,
+} from '@reno/ui';
 import { useShell } from '@/features/app-shell';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { sessionUrl, workspaceHref } from '@/lib/routing';
@@ -18,7 +20,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, held, showNew, density, afterSnooze } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, held, showNew, density, afterSnooze, view } = useInbox(attention);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -28,7 +30,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
     list={<section className="inbox" data-density={density} aria-label={viewTitle}>
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
-        <h1>{viewTitle} {feed.status !== 'LoadingFirstPage' && (count > 0 || exhausted) && <span>{count}{exhausted ? '' : '+'}</span>}</h1>
+        <h1>{view.current?.name ?? viewTitle} {feed.status !== 'LoadingFirstPage' && (count > 0 || exhausted) && <span>{count}{exhausted ? '' : '+'}</span>}</h1>
         <Button size="sm" variant="ghost" disabled={!hasUnreviewed} onClick={markVisibleReviewed}>
           <Icon name="checks" size={15}/>{exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed'}
         </Button>
@@ -42,6 +44,17 @@ export function InboxPage({ attention }: { attention: boolean }) {
         <SessionFilter selected={sessions} onChange={(next) => changeFilters('session', next)} workspaceId={workspaceId}/>
         <AdvancedFilters values={advanced} date={date} onChange={changeFilters} onDateChange={changeDate} onClear={clearAdvancedFilters}/>
         {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
+        {filtered && !view.current && <Popover open={view.open} onOpenChange={view.setOpen}>
+          <PopoverTrigger asChild><Button size="sm" variant="ghost"><Icon name="plus" size={13}/>Save view</Button></PopoverTrigger>
+          <PopoverPortal><PopoverContent align="start" sideOffset={6} className="viewPopover">
+            <Form onSubmit={view.submit}>
+              <Field label="View name" description="It shows in the sidebar under Views, with these filters.">
+                <Input value={view.name} maxLength={48} autoFocus onChange={(event) => view.setName(event.target.value)}/>
+              </Field>
+              <FormActions><Button type="submit" size="sm" variant="primary" disabled={!view.name.trim() || view.saving}>Save view</Button></FormActions>
+            </Form>
+          </PopoverContent></PopoverPortal>
+        </Popover>}
         <span className="groupSwitch"><GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/></span>
       </div>
       {held > 0 && <div className="newPillSpot"><Button size="sm" variant="primary" className="newPill" onClick={showNew}>

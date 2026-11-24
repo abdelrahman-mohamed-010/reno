@@ -113,9 +113,13 @@ export const defaultPreferences: Preferences = {
   timeFormat: '24h', dateFormat: 'system', weekStart: 'system', startPage: 'attention', afterReview: 'next', shortcuts: true, groupBy: 'day', density: 'comfortable',
 };
 
+/** An inbox page and its filters, saved under a name in the sidebar. `query` is the filters' query string. */
+export type SavedView = { id: string; name: string; path: 'inbox' | 'all'; query: string };
+
 export type Snapshot = {
   user?: { name: string; login: string };
   preferences: Preferences;
+  views: SavedView[];
   actions: Action[]; sessions: Session[]; machines: Machine[];
   integrations: Integration[]; settings: Settings;
   folders: LinkedFolder[];

@@ -22,7 +22,7 @@ export function WorkspaceShell({ scope, workspaces, theme, toggleTheme }: {
   allowSingleKeys(scope.snapshot.preferences.shortcuts);
   const { queryClient, inbox, detailOnMobile, navOpen, inSettings, sidebarHidden, compact, toggleSidebar,
     closeNavigation, onNavigate, pickWorkspace, createWorkspace, shell } = useWorkspaceShell();
-  useAppCommands({ workspaceId: scope.workspaceId, current: scope.workspace.id, workspaces, dark: theme === 'dark', toggleTheme, sidebarHidden: compact ? undefined : sidebarHidden,
+  useAppCommands({ workspaceId: scope.workspaceId, current: scope.workspace.id, workspaces, views: scope.snapshot.views, dark: theme === 'dark', toggleTheme, sidebarHidden: compact ? undefined : sidebarHidden,
     toggleSidebar, pickWorkspace });
   const { menu, sheet } = useCommandMenu(scope.workspaceId);
   useAttentionAlerts(scope.workspaceId);

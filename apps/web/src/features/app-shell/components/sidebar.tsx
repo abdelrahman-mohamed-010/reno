@@ -1,7 +1,8 @@
 import type { MouseEvent } from 'react';
-import { Link, NavLink, useLocation, useMatch, useResolvedPath } from 'react-router';
+import { Link, useLocation, useMatch, useResolvedPath } from 'react-router';
 import {
-  ariaKeys, Button, Disclosure, DisclosureContent, DisclosureTrigger, Hint, Icon, IconButton, Keys, Logo, StatusDot,
+  ariaKeys, Button, Disclosure, DisclosureContent, DisclosureTrigger, Field, Form, FormActions, Hint, Icon, IconButton, Input, Keys, Logo,
+  Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger, Modal, StatusDot,
   type IconName,
 } from '@reno/ui';
 import type { WorkspaceOption } from '@reno/core';
@@ -9,6 +10,7 @@ import { WorkspacePicker } from '@/features/workspaces';
 import { readableError } from '@/lib/feedback';
 import { routes, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
+import { useSavedViews } from '../hooks/use-saved-views';
 import { AccountMenu } from './account-menu';
 
 // Every setting lives here, in the order activity flows: where it comes from, what is kept, what Reno does with it.
@@ -29,13 +31,14 @@ function NavItem({ href, icon, logo, children, count, hot, trailing, end = true,
 }) {
   // Matched here rather than through NavLink's className function, so a tooltip can wrap the link.
   const matched = Boolean(useMatch({ path: useResolvedPath(href).pathname, end }));
-  const link = <NavLink end={end} className={`navItem ${hot ? 'hot' : ''} ${active ?? matched ? 'active' : ''}`}
-    aria-current={active === undefined ? undefined : active ? 'page' : 'false'} to={href}>
+  // A plain link: NavLink would add its own active class, which ignores `active` (a saved view open on /all, say).
+  const current = active ?? matched;
+  const link = <Link className={`navItem ${hot ? 'hot' : ''} ${current ? 'active' : ''}`} aria-current={current ? 'page' : undefined} to={href}>
     {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
     <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
     {/* Logos sit where counts do, so labels stay aligned with every other row. */}
     {trailing && <span className="navLogos" aria-hidden>{trailing.map((name) => <Logo key={name} name={name} size={13}/>)}</span>}
-  </NavLink>;
+  </Link>;
   return keys ? <Hint label={`Go to ${children}`} keys={keys} side="right">{link}</Hint> : link;
 }
 
@@ -66,6 +69,7 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
   const { snapshot, workspace, workspaceId, toast } = useWorkspace();
   // Workflows owns the list and each workflow's editor and runs, but not the Runs, Templates and Settings pages.
   const { pathname } = useLocation();
+  const saved = useSavedViews();
   const inWorkflows = /^\/workflows(?:\/(?!(?:runs|templates|settings)(?:\/|$))[^/]+.*)?$/.test(pathname);
   const overview = snapshot.unread;
   const total = overview?.total ?? 0;
@@ -93,8 +97,23 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     </div>
     <nav className="nav" aria-label="Workspace" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.inbox)} icon="attention" count={count(attention)}
-        hot={attention > 0} keys="g>i">Needs attention</NavItem>
-      <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)} keys="g>a">All actions</NavItem>
+        hot={attention > 0} keys="g>i" active={saved.viewOpen ? false : undefined}>Needs attention</NavItem>
+      <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)} keys="g>a" active={saved.viewOpen ? false : undefined}>All actions</NavItem>
+      {saved.views.length > 0 && <>
+        <div className="navLabel">Views</div>
+        {saved.views.map((view) => <div key={view.id} className="viewItem">
+          <NavItem href={view.href} icon="filter" active={view.active}>{view.name}</NavItem>
+          <Menu modal={false}>
+            <MenuTrigger asChild>
+              <Button variant="ghost" className="uiIconButton viewMore" aria-label={`${view.name} options`}><Icon name="moreHorizontal" size={14}/></Button>
+            </MenuTrigger>
+            <MenuPortal><MenuContent align="start" side="right" sideOffset={4} className="uiSelectContent min-w-40">
+              <MenuItem className="uiSelectItem" onSelect={() => saved.startRename(view)}><Icon name="edit" size={14}/>Rename</MenuItem>
+              <MenuItem className="uiSelectItem" onSelect={() => void saved.remove(view)}><Icon name="trash" size={14}/>Delete</MenuItem>
+            </MenuContent></MenuPortal>
+          </Menu>
+        </div>)}
+      </>}
       <div className="navLabel">Automate</div>
       <NavItem href={pageUrl(routes.workflows)} icon="workflow" end={false} active={inWorkflows} keys="g>w">Workflows</NavItem>
       <NavItem href={pageUrl(workflowRoutes.allRuns)} icon="history" keys="g>r">Runs</NavItem>
@@ -109,5 +128,11 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <div className="mt-(--space-4) shrink-0 border-t border-line pt-(--space-2)">
       <AccountMenu user={snapshot.user}/>
     </div>
+    <Modal open={Boolean(saved.renaming)} onOpenChange={(next) => { if (!next) saved.cancelRename(); }} title="Rename view" description="Its filters stay the same.">
+      <Form onSubmit={saved.submitRename}>
+        <Field label="Name"><Input value={saved.renaming?.name ?? ''} maxLength={48} autoFocus onChange={(event) => saved.setName(event.target.value)}/></Field>
+        <FormActions><Button onClick={saved.cancelRename}>Cancel</Button><Button type="submit" variant="primary" disabled={!saved.renaming?.name.trim()}>Save</Button></FormActions>
+      </Form>
+    </Modal>
   </aside>;
 }

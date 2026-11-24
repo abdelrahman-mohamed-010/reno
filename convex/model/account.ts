@@ -22,6 +22,7 @@ export async function removeAccountBatch(ctx: MutationCtx, userId: string) {
   await sweep(await ctx.db.query('workspaces').withIndex('by_user_name', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('workspaces', row._id));
   await sweep(await ctx.db.query('folderLinks').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('folderLinks', row._id));
   await sweep(await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('workspace', row._id));
+  await sweep(await ctx.db.query('views').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('views', row._id));
   await sweep(await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('integrations', row._id));
   await sweep(await ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('sessions', row._id));
   await sweep(await ctx.db.query('events').withIndex('by_user_id', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('events', row._id));
@@ -72,6 +73,7 @@ export async function removeWorkspaceBatch(ctx: MutationCtx, userId: string, wor
   await sweep(await ctx.db.query('workflows').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(20), 20,
     (row) => deleteWorkflow(ctx, row, 'Canceled: the workspace was deleted.'));
   await sweep(await ctx.db.query('workspace').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('workspace', row._id));
+  await sweep(await ctx.db.query('views').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('views', row._id));
   await sweep(await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('integrations', row._id));
   await sweep(await ctx.db.query('sessions').withIndex('by_user_workspace_start', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('sessions', row._id));
   await sweep(await ctx.db.query('events').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch, (row) => ctx.db.delete('events', row._id));

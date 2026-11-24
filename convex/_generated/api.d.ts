@@ -37,6 +37,7 @@ import type * as inbox_notes from "../inbox/notes.js";
 import type * as inbox_sessions from "../inbox/sessions.js";
 import type * as inbox_snooze from "../inbox/snooze.js";
 import type * as inbox_undo from "../inbox/undo.js";
+import type * as inbox_views from "../inbox/views.js";
 import type * as integrations_connections from "../integrations/connections.js";
 import type * as integrations_githubApp from "../integrations/githubApp.js";
 import type * as integrations_providers_github from "../integrations/providers/github.js";
@@ -136,6 +137,7 @@ declare const fullApi: ApiFromModules<{
   "inbox/sessions": typeof inbox_sessions;
   "inbox/snooze": typeof inbox_snooze;
   "inbox/undo": typeof inbox_undo;
+  "inbox/views": typeof inbox_views;
   "integrations/connections": typeof integrations_connections;
   "integrations/githubApp": typeof integrations_githubApp;
   "integrations/providers/github": typeof integrations_providers_github;

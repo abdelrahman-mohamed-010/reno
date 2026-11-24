@@ -101,3 +101,23 @@ export function dateLabel(value: DateFilterValue) {
   if ('preset' in value) return datePresets.find(({ value: preset }) => preset === value.preset)!.label;
   return value.from === value.to ? shortDate(value.from) : `${shortDate(value.from)} – ${shortDate(value.to)}`;
 }
+
+const optionLabel = <K extends AdvancedFilterKey>(key: K, value?: string) =>
+  (advancedFilters[key].options as readonly { value: string; label: string }[]).find((option) => option.value === value)?.label;
+
+/** A name for a view of these filters, to start from: "Not true claims in Slack · Last 7 days". */
+export function viewName({ attention, apps: chosen, sessions, search, advanced, date }: {
+  attention: boolean; apps: Action['app'][]; sessions: string[]; search: string; advanced: AdvancedFilterValues; date?: DateFilterValue;
+}) {
+  const subject = advanced.claims && advanced.claims !== 'any' ? `${optionLabel('claims', advanced.claims)} claims`
+    : advanced.result === 'error' ? 'Failed writes'
+      : advanced.snooze ? 'Snoozed' : advanced.note ? 'Noted actions' : attention ? 'Needs attention' : 'Actions';
+  const extras = [
+    advanced.review && optionLabel('review', advanced.review)?.toLowerCase(),
+    advanced.agent && `by ${optionLabel('agent', advanced.agent)}`,
+    chosen.length > 0 && `in ${chosen.map(appName).join(' and ')}`,
+    sessions.length > 0 && `from ${sessions.length === 1 ? 'one session' : `${sessions.length} sessions`}`,
+    search && `matching “${search}”`,
+  ].filter(Boolean).join(' ');
+  return [`${subject}${extras ? ` ${extras}` : ''}`, date && dateLabel(date)].filter(Boolean).join(' · ').slice(0, 48);
+}
