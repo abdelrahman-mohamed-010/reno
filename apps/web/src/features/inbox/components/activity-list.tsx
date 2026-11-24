@@ -9,9 +9,9 @@ import { FeedRow } from './feed-row';
 import { SwipeRow } from './swipe-row';
 
 type Inbox = ReturnType<typeof useInbox>;
-export function ActivityList({ feed, filtered, selected, selectItem, selection, toggleSelect, groups, groupBy, isCollapsed, toggleGroup, reviewGroup, toggleReviewed, attention }:
+export function ActivityList({ listRef, feed, filtered, selected, selectItem, selection, toggleSelect, groups, groupBy, isCollapsed, toggleGroup, reviewGroup, toggleReviewed, attention }:
   Pick<Inbox, 'feed' | 'filtered' | 'selected' | 'selectItem' | 'selection' | 'toggleSelect' | 'groups' | 'groupBy' | 'isCollapsed' | 'toggleGroup' | 'reviewGroup' | 'toggleReviewed'>
-  & { attention: boolean }) {
+  & { attention: boolean; listRef?: (element: HTMLDivElement | null) => void }) {
   const { empty } = useActivityList({ feed, filtered, attention });
   // Phones get swipes; wider screens keep plain rows.
   const compact = useCompactLayout();
@@ -23,7 +23,7 @@ export function ActivityList({ feed, filtered, selected, selectItem, selection, 
       : row;
   });
 
-  return <div className="feedList">
+  return <div className="feedList" ref={listRef}>
     {empty && <Empty icon="inbox" title={empty.title}
       action={empty.action && <Button asChild><Link to={empty.action.href}>{empty.action.label}</Link></Button>}>
       {empty.description}

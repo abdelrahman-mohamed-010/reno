@@ -6,6 +6,7 @@ import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { sessionUrl, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useInbox } from '../hooks/use-inbox';
+import { useNewAbove } from '../hooks/use-new-above';
 import { groupings } from '../lib/grouping';
 import { ActivityList } from './activity-list';
 import { AdvancedFilters, AppFilter, SessionFilter } from './feed-filters';
@@ -20,7 +21,8 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, held, showNew, density, afterSnooze, view } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, density, afterSnooze, view } = useInbox(attention);
+  const above = useNewAbove(feed.results, filterKey);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
   const count = feed.results.length;
@@ -57,10 +59,10 @@ export function InboxPage({ attention }: { attention: boolean }) {
         </Popover>}
         <span className="groupSwitch"><GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/></span>
       </div>
-      {held > 0 && <div className="newPillSpot"><Button size="sm" variant="primary" className="newPill" onClick={showNew}>
-        <Icon name="arrowUp" size={13}/>{held} new {held === 1 ? 'action' : 'actions'}
+      {above.count > 0 && <div className="newPillSpot"><Button size="sm" variant="primary" className="newPill" onClick={above.toTop}>
+        <Icon name="arrowUp" size={13}/>{above.count} new {above.count === 1 ? 'action' : 'actions'}
       </Button></div>}
-      <ActivityList key={filterKey} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect}
+      <ActivityList key={filterKey} listRef={above.ref} feed={feed} filtered={filtered} selected={selected} selectItem={selectItem} selection={selection} toggleSelect={toggleSelect}
         groups={groups} groupBy={groupBy} isCollapsed={isCollapsed} toggleGroup={toggleGroup} reviewGroup={reviewGroup} toggleReviewed={toggleReviewed} attention={attention}/>
       {selection.length > 0
         ? <div className="selectionBar" role="region" aria-label="Selection">
