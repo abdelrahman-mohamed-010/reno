@@ -1,3 +1,4 @@
+@layer components {
 /* The command menu (Ctrl+K): a search box over grouped commands, each with its icon and shortcut. */
 .commandOverlay { background: color-mix(in srgb, var(--overlay) 80%, transparent); }
 .commandMenu {
@@ -47,6 +48,8 @@
 
 /* The ? sheet: every shortcut that works here, in groups. */
 .uiDialog.shortcutSheet { width: min(720px, calc(100% - 32px)); max-height: calc(100vh - 64px); overflow-y: auto; }
+/* The sheet takes focus to be read and scrolled, not to be pressed: no ring around all of it. */
+.uiDialog.shortcutSheet:focus-visible { outline: none; }
 .shortcutSections { columns: 2 280px; column-gap: var(--space-11); }
 .shortcutSections section { break-inside: avoid; margin-bottom: var(--space-9); }
 .shortcutSections h3 { margin-bottom: var(--space-3); color: var(--ink-3); font-size: var(--text-xs); font-weight: 600; }
@@ -57,3 +60,4 @@
 .shortcutSections li:last-child { border-bottom: 0; }
 /* A menu entry's shortcut sits at its end. */
 .uiSelectItem .menuKeys { margin-left: auto; padding-left: var(--space-8); }
+}

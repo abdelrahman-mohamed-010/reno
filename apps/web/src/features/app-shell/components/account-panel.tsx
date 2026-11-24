@@ -20,7 +20,7 @@ export function AccountPanel() {
   const choice = <K extends keyof typeof options>(key: K, label: string) =>
     <Select label={label} value={String(preferences[key])} options={options[key]} onChange={(value) => set(key)(value as Preferences[K])}/>;
 
-  return <SettingsPanel open={account.open} onOpenChange={(open) => { if (!open) account.close(); }} title="Account settings"
+  return <SettingsPanel open={account.open} onOpenChange={(open) => { if (!open) account.close(); }} onCloseAutoFocus={account.returnFocus} title="Account settings"
     sections={[...sections]} section={account.section} onSection={account.setSection}
     header={<><Avatar name={account.who.name} appearance="account" decorative fallback={<Icon name="user" size={14}/>}/>
       <div><strong>{account.who.name}</strong><span>{account.who.email}</span></div></>}
@@ -84,7 +84,7 @@ export function AccountPanel() {
       <SettingsGroup>
         <SettingRow label="One-key shortcuts" description={preferences.shortcuts
           ? 'On: J and K move, E reviews, X selects, N adds a note, and more.'
-          : `Off: letters do nothing on their own. ${shortcutText('mod+k')} and Esc still work.`}>
+          : `Off: letters do nothing on their own. ${shortcutText('mod+k')}, ? and Esc still work.`}>
           <Switch label="One-key shortcuts" checked={preferences.shortcuts} onChange={set('shortcuts')}/>
         </SettingRow>
         <SettingRow label="All shortcuts" description="Every key that works on the page you’re on. Press ? anywhere to see it.">

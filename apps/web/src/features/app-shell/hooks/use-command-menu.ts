@@ -28,7 +28,7 @@ const commandEntry = (command: Command, marks?: MenuEntry['marks']): MenuEntry =
 export function useCommandMenu(workspaceId?: Id<'workspaces'>) {
   const navigate = useNavigate();
   const compact = useCompactLayout();
-  const { open, show } = useCommandOverlay();
+  const { open, show, returnFocus } = useCommandOverlay();
   const menuOpen = open === 'menu';
   const [search, setSearch] = useState('');
   const [value, setValue] = useState('');
@@ -76,7 +76,7 @@ export function useCommandMenu(workspaceId?: Id<'workspaces'>) {
   const close = () => show(undefined);
   return {
     menu: {
-      open: menuOpen, search, onSearch: setSearch, value, onValueChange: setValue, sections, commandsOnly,
+      open: menuOpen, onCloseAutoFocus: returnFocus, search, onSearch: setSearch, value, onValueChange: setValue, sections, commandsOnly,
       searching: !commandsOnly && term.length >= 2 && (typed !== term || results === undefined),
       onOpenChange: (next: boolean) => next ? show('menu') : close(),
       onRun(id: string) {
@@ -90,6 +90,6 @@ export function useCommandMenu(workspaceId?: Id<'workspaces'>) {
         else void navigate(workspaceHref(withQuery(routes.all, new URLSearchParams({ q: term })), workspaceId));
       },
     },
-    sheet: { open: open === 'shortcuts', sections: shortcuts, onOpenChange: (next: boolean) => show(next ? 'shortcuts' : undefined) },
+    sheet: { open: open === 'shortcuts', onCloseAutoFocus: returnFocus, sections: shortcuts, onOpenChange: (next: boolean) => show(next ? 'shortcuts' : undefined) },
   };
 }

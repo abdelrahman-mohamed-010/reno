@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useMutation } from 'convex/react';
 import { useLocation } from 'react-router';
 import type { SavedView } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
+import { focusOpener } from '@/lib/focus';
 import { currentView, viewHref } from '@/lib/views';
 import { useWorkspace } from '@/lib/workspace';
 
@@ -15,13 +16,16 @@ export function useSavedViews() {
   const rename = useMutation(api.inbox.views.rename);
   const remove = useMutation(api.inbox.views.remove);
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
+  // Renaming starts from the view's menu, which is gone by the time the dialog closes.
+  const opener = useRef<(event: Event) => void>(undefined);
   const active = currentView(snapshot.views, pathname, new URLSearchParams(search));
   return {
     views: snapshot.views.map((view) => ({ ...view, href: viewHref(view, workspaceId), active: active?.id === view.id })),
     /** A view is open, so the plain Needs attention and All actions links aren't. */
     viewOpen: Boolean(active),
     renaming, cancelRename: () => setRenaming(undefined),
-    startRename: (view: SavedView) => setRenaming({ id: view.id, name: view.name }),
+    startRename(view: SavedView) { opener.current = focusOpener(); setRenaming({ id: view.id, name: view.name }); },
+    returnFocus: (event: Event) => opener.current?.(event),
     setName: (name: string) => setRenaming((current) => current && { ...current, name }),
     async submitRename(event: FormEvent) {
       event.preventDefault();

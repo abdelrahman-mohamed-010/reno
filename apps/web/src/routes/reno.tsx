@@ -15,7 +15,7 @@ export function Reno() {
   const { config, isLoading, isAuthenticated, workspaces, active, workspaceId, snapshot } = useWorkspaceAccess(requestedWorkspace);
 
   const { theme, toggleTheme } = useAppearance();
-  const { notice, toast, dismiss } = useNotice();
+  const { notice, toast, dismiss, hold, release } = useNotice();
   const authPage = authPages[location.pathname];
   const home = location.pathname === '/' || /^\/demo(?:\/|$)/.test(location.pathname);
   const destination = returnPath(location.state);
@@ -40,7 +40,8 @@ export function Reno() {
     const scope = { snapshot, workspaceId, workspace: active, workspaceName: active.name, toast, siteUrl: config.siteUrl };
     page = <WorkspaceRoutes shell={<WorkspaceShell key={active.id} scope={scope} workspaces={workspaces} theme={theme} toggleTheme={toggleTheme}/>}/>;
   }
-  return <>{page}<div role="status" aria-live="polite" className={`snackbar ${notice ? 'show' : ''}`}>
+  return <>{page}<div role="status" aria-live="polite" className={`snackbar ${notice ? 'show' : ''}`}
+    onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
     {notice?.text}
     {notice?.action && <Button size="sm" variant="ghost" className="snackbarAction" onClick={() => { notice.action?.run(); dismiss(); }}>{notice.action.label}</Button>}
   </div></>;

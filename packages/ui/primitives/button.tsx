@@ -1,7 +1,7 @@
 import { forwardRef, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react';
 import { Slot, Tooltip } from 'radix-ui';
 import { Icon, type IconName } from './icon';
-import { ariaKeys, Keys } from './keys';
+import { ariaKeys, Keys, keysWork } from './keys';
 
 export type ButtonProps = ComponentPropsWithoutRef<'button'> & {
   variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'brand';
@@ -39,10 +39,11 @@ export function Hint({ label, keys, side = 'top', onOpenChange, children }: {
   onOpenChange?: (open: boolean) => void;
   children: ReactElement;
 }) {
+  const shown = keys && keysWork(keys) ? keys : undefined;
   return <Tooltip.Root onOpenChange={onOpenChange}>
-    <Tooltip.Trigger asChild aria-keyshortcuts={ariaKeys(keys)}>{children}</Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Content className="uiTooltip" data-keys={keys ? '' : undefined} side={side} sideOffset={5}>
-      {keys ? <><span>{label}</span><Keys keys={keys}/></> : label}
+    <Tooltip.Trigger asChild aria-keyshortcuts={ariaKeys(shown)}>{children}</Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="uiTooltip" data-keys={shown ? '' : undefined} side={side} sideOffset={5}>
+      {shown ? <><span>{label}</span><Keys keys={shown} spoken={!ariaKeys(shown)}/></> : label}
     </Tooltip.Content></Tooltip.Portal>
   </Tooltip.Root>;
 }

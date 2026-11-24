@@ -220,7 +220,7 @@
   @apply justify-self-end;
   @apply flex items-center gap-(--space-2);
 }
-.rowNote { display: inline-flex; color: var(--note-edge); }
+.rowNote { display: inline-flex; color: var(--note-muted); }
 .rowSnooze { display: inline-flex; color: var(--info); }
 .uiIconButton[data-active] { color: var(--info); }
 .keyFooter {
@@ -487,6 +487,7 @@ a.sessionTag:hover {
 .itemNoteHead strong { color: var(--ink-2); font-weight: 600; }
 .itemNoteActions { display: flex; margin-left: auto; opacity: 0; transition: opacity 120ms; }
 .itemNote:hover .itemNoteActions, .itemNote:focus-within .itemNoteActions { opacity: 1; }
+@media (hover: none) { .itemNoteActions { opacity: 1; } }
 .itemNoteActions .uiButton { color: var(--note-muted); }
 .itemNoteActions .uiButton:hover { color: var(--ink); background: color-mix(in srgb, var(--note-edge) 16%, transparent); }
 .itemNoteBody { padding: var(--space-2) var(--space-5) var(--space-5); font-size: var(--text-md); }
@@ -539,7 +540,6 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .timelineMore { padding-left: 24px; }
 .timelineMore .uiButton { color: var(--ink-3); }
 .timelineWhole { display: inline-block; margin: var(--space-3) 0 0 32px; font-size: var(--text-sm); }
-}
 /* A row picked for a bulk action shows a check where its app icon was. */
 .uiButton.feedRow[data-selected] { background: color-mix(in srgb, var(--brand-soft) 70%, transparent); }
 .uiButton.feedRow[data-selected][aria-pressed="true"] { background: var(--selected); }
@@ -579,7 +579,7 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .runHead:hover .runReview, .runHead:focus-within .runReview { opacity: 1; }
 @media (hover: none) { .runHead .runReview { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .runChevron { transition: none; } }
-/* Day | Session | Repo, at the end of the filter row. */
+/* The group-by icon, at the end of the filter row. */
 .groupSwitch { margin-left: auto; display: inline-flex; align-items: center; }
 /* A claim chip's hover: the statement, and why it didn't hold. */
 .chipHint { display: inline-flex; }
@@ -590,7 +590,7 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .evidenceReason svg { flex: none; margin-top: 1px; color: var(--bad); }
 /* Phones: a row swipes right to mark reviewed, left to open. The action shows underneath, solid once far enough. */
 .swipeRow { position: relative; overflow: hidden; touch-action: pan-y; }
-.swipeRow > .feedRow { z-index: 1; transform: translateX(var(--swipe, 0)); background: var(--panel); }
+.swipeRow > .feedRow { transform: translateX(var(--swipe, 0)); background: var(--panel); }
 .swipeRow[data-settling] > .feedRow { transition: transform 180ms ease-out; }
 .swipeRow + .swipeRow > .feedRow::before { position: absolute; inset: 0 0 auto; height: 1px; background: var(--line-2); content: ""; pointer-events: none; }
 .swipeUnder {
@@ -626,3 +626,4 @@ a.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offset: -
 .inbox[data-density="compact"] .rowPreview { display: none; }
 .inbox[data-density="compact"] .rowStatus { grid-row: 1; grid-column: 3; }
 .inbox[data-density="compact"] .feedRow time { grid-row: 1; grid-column: 4; align-self: center; }
+}

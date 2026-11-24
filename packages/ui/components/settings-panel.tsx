@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Dialog, Tabs } from 'radix-ui';
 import { Button } from '../primitives/button';
 import { Icon, type IconName } from '../primitives/icon';
@@ -8,8 +8,17 @@ import { Icon, type IconName } from '../primitives/icon';
  * fixed header and a body that scrolls with the app's thin scrollbar. For settings that belong to the person rather
  * than the workspace.
  */
-export function SettingsPanel({ open, onOpenChange, title, sections, section, onSection, header, menuFooter, children }: {
+// At this width the menu becomes a row of tabs, so Left and Right move through it.
+const narrow = '(max-width: 740px)';
+const watchWidth = (change: () => void) => {
+  const media = matchMedia(narrow);
+  media.addEventListener('change', change);
+  return () => media.removeEventListener('change', change);
+};
+
+export function SettingsPanel({ open, onOpenChange, onCloseAutoFocus, title, sections, section, onSection, header, menuFooter, children }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string;
+  onCloseAutoFocus?: ComponentPropsWithoutRef<typeof Dialog.Content>['onCloseAutoFocus'];
   sections: { value: string; label: string; icon: IconName }[]; section: string; onSection: (section: string) => void;
   /** Above the menu, such as who is signed in. */
   header?: ReactNode;
@@ -18,11 +27,12 @@ export function SettingsPanel({ open, onOpenChange, title, sections, section, on
   /** One PanelPage per section. */
   children: ReactNode;
 }) {
+  const row = useSyncExternalStore(watchWidth, () => matchMedia(narrow).matches, () => false);
   return <Dialog.Root open={open} onOpenChange={onOpenChange}><Dialog.Portal>
     <Dialog.Overlay className="uiOverlay"/>
-    <Dialog.Content className="settingsPanel" aria-describedby={undefined}>
+    <Dialog.Content className="settingsPanel" aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
       <Dialog.Title className="sr-only">{title}</Dialog.Title>
-      <Tabs.Root className="panelBody" orientation="vertical" value={section} onValueChange={onSection}>
+      <Tabs.Root className="panelBody" orientation={row ? 'horizontal' : 'vertical'} value={section} onValueChange={onSection}>
         <div className="panelNav uiScroll">
           {header && <div className="panelHeader">{header}</div>}
           <Tabs.List className="panelTabs" aria-label={title}>

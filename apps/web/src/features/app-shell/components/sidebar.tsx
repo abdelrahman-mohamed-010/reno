@@ -29,9 +29,8 @@ function NavItem({ href, icon, logo, children, count, hot, trailing, end = true,
   /** Overrides React Router's own matching, for an item that owns some paths under it but not others. */
   active?: boolean;
 }) {
-  // Matched here rather than through NavLink's className function, so a tooltip can wrap the link.
+  // A plain link matched here, not NavLink: a tooltip can wrap it, and `active` can override the match (a saved view on /all, say).
   const matched = Boolean(useMatch({ path: useResolvedPath(href).pathname, end }));
-  // A plain link: NavLink would add its own active class, which ignores `active` (a saved view open on /all, say).
   const current = active ?? matched;
   const link = <Link className={`navItem ${hot ? 'hot' : ''} ${current ? 'active' : ''}`} aria-current={current ? 'page' : undefined} to={href}>
     {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
@@ -85,13 +84,13 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <WorkspacePicker workspaces={workspaces} active={workspace} onSelect={onPickWorkspace} onCreate={onCreate}
         onError={(error) => toast(readableError(error))}/>
       {!collectorLinked && <Hint label="No agent linked: link Claude Code or Cursor to capture activity" side="right">
-        <Link className="collectorDot" to={pageUrl(routes.onboarding)} aria-label="No agent linked. Link Claude Code or Cursor"><StatusDot/></Link>
+        <Link className="collectorDot" to={pageUrl(routes.onboarding)} aria-label="No agent linked. Link Claude Code or Cursor" onClick={onNavigate}><StatusDot/></Link>
       </Hint>}
       <IconButton className="mobileOnly" icon="x" label="Close navigation" onClick={onClose}/>
     </div>
     <div className="sidebarActions">
       <Button variant="ghost" className="searchTrigger" aria-keyshortcuts={ariaKeys('mod+k')} onClick={onSearch}>
-        <Icon name="search" size={15}/><span>Search</span><Keys keys="mod+k"/>
+        <Icon name="search" size={15}/><span>Search</span><Keys keys="mod+k" spoken={false}/>
       </Button>
       <IconButton boxed icon={dark ? 'sun' : 'moon'} label="Dark mode" aria-pressed={dark} onClick={toggleTheme}/>
     </div>
@@ -128,7 +127,7 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <div className="mt-(--space-4) shrink-0 border-t border-line pt-(--space-2)">
       <AccountMenu user={snapshot.user}/>
     </div>
-    <Modal open={Boolean(saved.renaming)} onOpenChange={(next) => { if (!next) saved.cancelRename(); }} title="Rename view" description="Its filters stay the same.">
+    <Modal open={Boolean(saved.renaming)} onOpenChange={(next) => { if (!next) saved.cancelRename(); }} onCloseAutoFocus={saved.returnFocus} title="Rename view" description="Its filters stay the same.">
       <Form onSubmit={saved.submitRename}>
         <Field label="Name"><Input value={saved.renaming?.name ?? ''} maxLength={48} autoFocus onChange={(event) => saved.setName(event.target.value)}/></Field>
         <FormActions><Button onClick={saved.cancelRename}>Cancel</Button><Button type="submit" variant="primary" disabled={!saved.renaming?.name.trim()}>Save</Button></FormActions>

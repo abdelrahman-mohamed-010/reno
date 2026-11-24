@@ -1,6 +1,5 @@
 import { forwardRef, useId, type ComponentPropsWithoutRef } from 'react';
 import { Checkbox as CheckboxPrimitive, Select as SelectPrimitive, Switch as SwitchPrimitive } from 'radix-ui';
-import { Kbd } from './feedback';
 import { Field, Label, useFieldControl } from './fields';
 import { Icon, Logo } from './icon';
 
@@ -14,13 +13,12 @@ export const Textarea = forwardRef<HTMLTextAreaElement, ComponentPropsWithoutRef
   return <textarea {...props} {...control} ref={ref} className={`uiInput h-auto resize-y ${props.className ?? ''}`}/>;
 });
 
-export const SearchInput = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<'input'> & { label: string; shortcut?: string }>(
-  function SearchInput({ label, shortcut, ...props }, ref) {
+export const SearchInput = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<'input'> & { label: string }>(
+  function SearchInput({ label, ...props }, ref) {
     const id = useId();
     return <Label htmlFor={id} className="searchBox">
       <span className="sr-only">{label}</span><Icon name="search" size={15}/>
       <Input {...props} ref={ref} id={id}/>
-      {shortcut && <span aria-hidden="true"><Kbd>{shortcut}</Kbd></span>}
     </Label>;
   },
 );

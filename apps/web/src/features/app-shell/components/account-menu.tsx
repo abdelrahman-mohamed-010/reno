@@ -18,7 +18,7 @@ export function AccountMenu({ user }: { user: Snapshot['user'] }) {
         {user?.login && <MenuLabel className="truncate px-2 py-1.5 text-sm text-ink-3">{user.login}</MenuLabel>}
         <MenuItem className="uiSelectItem" onSelect={openAccount}><Icon name="user" size={15}/>Account settings</MenuItem>
         <MenuItem className="uiSelectItem" onSelect={showShortcuts} aria-keyshortcuts={ariaKeys('shift+slash')}>
-          <Icon name="keyboard" size={15}/>Keyboard shortcuts<Keys keys="shift+slash" className="menuKeys"/>
+          <Icon name="keyboard" size={15}/>Keyboard shortcuts<Keys keys="shift+slash" spoken={false} className="menuKeys"/>
         </MenuItem>
         <MenuSeparator className="my-1 border-t border-line"/>
         <MenuItem className="uiSelectItem" onSelect={signOut}><Icon name="logout" size={15}/>Sign out</MenuItem>

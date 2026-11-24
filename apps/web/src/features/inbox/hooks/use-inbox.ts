@@ -196,7 +196,7 @@ export function useInbox(attention: boolean) {
       run: () => toggleSelect(selected.item) } satisfies Command] : [],
     ...selection.length || current ? [{ id: 'inbox.reviewMany', group: 'Inbox', icon: 'checks', keys: 'shift+e', keywords: ['bulk', 'group'],
       label: selection.length ? `Mark ${selection.length} selected reviewed` : groupLabel, run: reviewMany } satisfies Command] : [],
-    ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape', essential: true,
+    ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape',
       run: clearSelection } satisfies Command] : [],
     ...unreviewed.length ? [{ id: 'inbox.reviewLoaded', group: 'Inbox', label: exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed', icon: 'checks',
       run: markLoadedReviewed } satisfies Command] : [],

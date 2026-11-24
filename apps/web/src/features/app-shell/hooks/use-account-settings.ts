@@ -7,6 +7,7 @@ import { useBrowserAlerts } from '@/hooks/use-browser-alerts';
 import { usePreferences } from '@/hooks/use-preferences';
 import { useCommandOverlay } from '@/lib/commands';
 import { api } from '@/lib/convex';
+import { focusOpener } from '@/lib/focus';
 import { readableError } from '@/lib/feedback';
 import { dateExample, timeExample } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
@@ -15,8 +16,8 @@ import { useThemeChoice } from './use-appearance';
 export type AccountSection = 'profile' | 'preferences' | 'notifications' | 'shortcuts';
 
 /** Which section of the account panel is open, if any. Anything can open it, such as the account menu or Ctrl+K. */
-export const useAccountPanel = create<{ section?: AccountSection; show: (section?: AccountSection) => void }>((set) => ({
-  show: (section) => set({ section }),
+export const useAccountPanel = create<{ section?: AccountSection; returnFocus?: (event: Event) => void; show: (section?: AccountSection) => void }>((set, get) => ({
+  show: (section) => set({ section, returnFocus: section && !get().section ? focusOpener() : get().returnFocus }),
 }));
 
 const weekday = (day: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2026, 10, 22 + day));
@@ -24,7 +25,7 @@ const weekday = (day: number) => new Intl.DateTimeFormat(undefined, { weekday: '
 /** Everything that belongs to the person rather than the workspace: their name, preferences, theme, notifications, shortcuts. */
 export function useAccountSettings() {
   const { snapshot, toast } = useWorkspace();
-  const { section, show } = useAccountPanel();
+  const { section, show, returnFocus } = useAccountPanel();
   const { preferences, update } = usePreferences();
   const { choice, choose } = useThemeChoice();
   const alerts = useBrowserAlerts();
@@ -44,7 +45,7 @@ export function useAccountSettings() {
   const now = Date.now();
 
   return {
-    open: Boolean(section), section: section ?? 'profile', setSection: (next: string) => show(next as AccountSection), close: () => show(undefined),
+    open: Boolean(section), returnFocus, section: section ?? 'profile', setSection: (next: string) => show(next as AccountSection), close: () => show(undefined),
     who: { name: savedName || email.split('@')[0] || 'Your account', email },
     profile: {
       name, saving, changed: Boolean(name.trim()) && name.trim() !== savedName, ...result,

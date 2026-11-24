@@ -159,7 +159,6 @@
   @apply bg-ink-4;
   @apply [box-shadow:0_0_0_3px_var(--mute-bg)];
 }
-}
 /* The sidebar's search: a button that opens the command menu, drawn like a search field. */
 .uiButton.searchTrigger {
   flex: 1; min-width: 0; justify-content: flex-start; gap: var(--space-4); height: 30px; padding: 0 var(--space-3) 0 var(--space-4);
@@ -171,7 +170,7 @@
 /* No agent linked yet: a small dot beside the workspace name, linking to setup. */
 .collectorDot { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-card); }
 .collectorDot:hover { background: var(--hover); }
-.collectorDot .liveDot { background: var(--warn-mark); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn-mark) 22%, transparent); }
+.collectorDot .liveDot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
 /* A saved view in the sidebar: its options appear on hover, where a count would be. */
 .viewItem { position: relative; }
 .viewItem .navItem { padding-right: 32px; }
@@ -179,3 +178,4 @@
 .viewItem:hover .viewMore, .viewItem:focus-within .viewMore, .viewMore[data-state="open"] { opacity: 1; }
 @media (hover: none) { .uiButton.viewMore { opacity: 1; } }
 .viewPopover { z-index: 50; width: 300px; padding: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); box-shadow: var(--shadow); }
+}

@@ -8,13 +8,11 @@ import { RichText } from './markdown';
 type ActivityTime = { text: string; dateTime: string };
 type ActivitySource = { href: string; label: string };
 
-export function ActivitySourceLink({ href, label, compact }: ActivitySource & { compact?: boolean }) {
-  const link = <Button asChild size={compact ? 'md' : 'sm'} variant="ghost" className={compact ? 'openIcon' : undefined}>
-    <a href={href} target="_blank" rel="noreferrer" aria-label={compact ? label : undefined}>
-      <Icon name="external" size={compact ? 14 : 13}/>{!compact && label}
-    </a>
-  </Button>;
-  return compact ? <Hint label={label}>{link}</Hint> : link;
+/** An icon that opens the source in a new tab, named by its tooltip. */
+export function ActivitySourceLink({ href, label }: ActivitySource) {
+  return <Hint label={label}><Button asChild size="md" variant="ghost" className="openIcon">
+    <a href={href} target="_blank" rel="noreferrer" aria-label={label}><Icon name="external" size={14}/></a>
+  </Button></Hint>;
 }
 
 export function IdentityTag({ label, initial, asChild, children }: {
@@ -135,7 +133,7 @@ export type TimelineEntry = {
   related?: boolean;
   /** A long pause before this action, such as "40 min later". */
   gap?: string;
-  href: string; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  href?: string; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 };
 
 /**
@@ -166,8 +164,8 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
       </>;
       return <li key={entry.id} data-current={entry.current || undefined} data-related={entry.related || undefined}>
         {entry.gap && <span className="timelineGap">{entry.gap}</span>}
-        {entry.current
-          ? <div className="timelineRow" aria-current="true">{row}</div>
+        {entry.current || !entry.href
+          ? <div className="timelineRow" aria-current={entry.current || undefined}>{row}</div>
           : <a className="timelineRow" href={entry.href} onClick={entry.onOpen}>{row}</a>}
       </li>;
     })}

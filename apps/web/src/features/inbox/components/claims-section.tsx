@@ -33,7 +33,7 @@ function Evidence({ claim, state }: { claim: Claim; state: ClaimsState }) {
             {detail && detail !== latest?.value && <span className="text-ink-3">{detail}</span>}            {later && <span className="text-ink-2">Became true later: {later.value}, {checkedAt(check.later!.heldAt!)}</span>}
             {check.unavailable === 'not_connected' && <Link className="text-brand underline" to={state.connectHref}>Connect it in Integrations</Link>}
           </div>
-          {latest?.url && <span className="ml-auto shrink-0"><ActivitySourceLink compact href={latest.url} label={`Open evidence for ${checkLabel(check)}`}/></span>}
+          {latest?.url && <span className="ml-auto shrink-0"><ActivitySourceLink href={latest.url} label={`Open evidence for ${checkLabel(check)}`}/></span>}
         </li>;
       })}
       {!claim.checks.length && <li className="text-ink-3">Reno read this, but it isn’t something Reno can verify.</li>}

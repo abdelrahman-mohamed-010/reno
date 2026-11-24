@@ -20,6 +20,15 @@ const names: Record<string, [string, string, string]> = {
 // Keys typed with Shift that people know by their character.
 const typed: Record<string, [string, string]> = { 'shift+slash': ['?', 'Question mark'] };
 
+// One-key shortcuts (letters, and sequences like G then I) can be turned off, and their hints go with them.
+// Shortcuts with Ctrl, ⌘ or Alt, and ? and Esc, always work.
+let singleKeys = true;
+export const allowSingleKeys = (on: boolean) => { singleKeys = on; };
+export function keysWork(keys: string) {
+  const binding = keys.toLowerCase();
+  return singleKeys || binding === 'shift+slash' || binding === 'escape' || binding.split('+').some((key) => ['mod', 'ctrl', 'meta', 'alt'].includes(key));
+}
+
 /** Each step of a binding (one for a plain shortcut, more for a sequence), as the keys to show. */
 export function keySteps(keys: string) {
   return keys.toLowerCase().split('>').map((step) => {
@@ -42,7 +51,7 @@ export function shortcutText(keys: string) {
 
 /** The value for `aria-keyshortcuts`. A sequence has no ARIA form, so it gets none. */
 export function ariaKeys(keys?: string) {
-  if (!keys || keys.includes('>')) return undefined;
+  if (!keys || keys.includes('>') || !keysWork(keys)) return undefined;
   if (typed[keys.toLowerCase()]) return `Shift+${typed[keys.toLowerCase()][0]}`;
   return keys.split('+').map((key) => {
     const name = key.trim().toLowerCase();
@@ -51,16 +60,20 @@ export function ariaKeys(keys?: string) {
   }).join('+');
 }
 
-/** A shortcut drawn as keycaps, with its words for screen readers. */
-export function Keys({ keys, className = '' }: { keys: string; className?: string }) {
+/**
+ * A shortcut drawn as keycaps, with its words for screen readers. `spoken={false}` where the control already announces
+ * it through `aria-keyshortcuts`. Nothing shows for a shortcut that's turned off.
+ */
+export function Keys({ keys, spoken = true, className = '' }: { keys: string; spoken?: boolean; className?: string }) {
+  if (!keysWork(keys)) return null;
   const steps = keySteps(keys);
-  return <span className={`uiKeys ${className}`}>
-    <span className="uiKeysCaps" aria-hidden="true">
+  return <span className={`uiKeys ${className}`} aria-hidden={spoken ? undefined : true}>
+    <span className="uiKeysCaps" aria-hidden={spoken ? true : undefined}>
       {steps.map((step, index) => <span key={index} className="uiKeysStep">
         {index > 0 && <span className="uiKeysThen">then</span>}
         {step.map((key) => <kbd key={key} className="uiKbd">{key}</kbd>)}
       </span>)}
     </span>
-    <span className="sr-only">{spokenKeys(keys)}</span>
+    {spoken && <span className="sr-only">{spokenKeys(keys)}</span>}
   </span>;
 }

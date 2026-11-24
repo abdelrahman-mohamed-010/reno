@@ -18,11 +18,12 @@ export function useItemNote(item: Action | undefined) {
   const open = () => { if (item) setState({ id: item.id, draft: text }); };
   const close = () => setState({ draft: '' });
 
-  async function write(next: string) {
-    if (!item) return false;
+  // `actionId` for Undo, which can come after you've moved to another item.
+  async function write(next: string, actionId = item?.id) {
+    if (!actionId) return false;
     setSaving(true);
     try {
-      await saveNote({ workspaceId, actionId: item.id, text: next });
+      await saveNote({ workspaceId, actionId, text: next });
       return true;
     } catch (error) {
       toast(readableError(error));
@@ -39,6 +40,9 @@ export function useItemNote(item: Action | undefined) {
     change: (draft: string) => setState((current) => ({ ...current, draft })),
     cancel: close,
     save: () => void write(state.draft).then((done) => { if (done) close(); }),
-    remove: () => void write('').then((done) => { if (done) toast('Note deleted'); }),
+    remove() {
+      const [actionId, before] = [item?.id, text];
+      void write('').then((done) => { if (done) toast('Note deleted', { label: 'Undo', run: () => void write(before, actionId) }); });
+    },
   };
 }

@@ -153,7 +153,6 @@
   @apply text-[length:var(--text-sm)];
   @apply min-w-[115px];
 }
-}
 /* The account panel: a large dialog with its own menu, for the person's own settings. */
 .settingsPanel {
   position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -164,8 +163,8 @@
 .panelNav { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: var(--space-6) var(--space-4); border-right: 1px solid var(--line); background: var(--panel-2); }
 .panelHeader { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-3) var(--space-4) var(--space-8); }
 .panelHeader > div { display: grid; min-width: 0; }
-.panelHeader strong, .panelHeader span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panelHeader span { color: var(--ink-3); font-size: var(--text-xs); }
+.panelHeader > div > strong, .panelHeader > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panelHeader > div > span { color: var(--ink-3); font-size: var(--text-xs); }
 .panelTabs { display: grid; gap: 2px; }
 .panelTab {
   display: flex; align-items: center; gap: var(--space-5); min-height: 32px; padding: 0 var(--space-4); border-radius: var(--radius-card);
@@ -178,7 +177,8 @@
 .panelNavFoot { margin-top: auto; padding-top: var(--space-4); border-top: 1px solid var(--line); }
 /* Each section: its header stays put and its settings scroll. */
 .panelMain { display: flex; flex-direction: column; min-height: 0; }
-.panelPage { display: flex; flex: 1; flex-direction: column; min-height: 0; outline: none; }
+.panelPage { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.panelPage:focus-visible { outline-offset: -2px; }
 .panelPage[hidden] { display: none; }
 .panelPageHead { flex: none; padding: var(--space-9) var(--space-11) var(--space-7); padding-right: 64px; border-bottom: 1px solid var(--line); }
 .panelPageHead h2 { font-size: var(--text-title); font-weight: 600; }
@@ -198,3 +198,4 @@
 /* A workspace's irreversible actions, set apart. */
 .settingsBlock.dangerZone { border-color: var(--bad-line); }
 .settingsBlock.dangerZone > h2 { background: var(--bad-bg); color: var(--bad); }
+}

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { create } from 'zustand';
-import type { IconName } from '@reno/ui';
+import { keysWork, type IconName } from '@reno/ui';
+import { focusOpener } from './focus';
 import { insideOverlay } from './shortcuts';
 
 export const commandGroups = ['This item', 'Inbox', 'Search', 'Go to', 'Workspaces', 'App'] as const;
@@ -17,16 +18,12 @@ export type Command = {
   keys?: string;
   /** Works while typing in a text box too, like the command menu's own Ctrl+K. */
   anywhere?: boolean;
-  /** Works with one-key shortcuts turned off, like ? and Esc, though still not while typing. */
-  essential?: boolean;
   /** Left out of the command menu: keys that only make sense pressed, such as Enter on the list. */
   hidden?: boolean;
   run: () => void;
 };
 
-// One-key shortcuts follow the person's preference; Ctrl+K, ? and Esc always work.
-let singleKeys = true;
-export const allowSingleKeys = (on: boolean) => { singleKeys = on; };
+export { allowSingleKeys } from '@reno/ui';
 
 // Each screen registers its commands under its own name; the latest version is kept in a ref so menus run fresh code.
 const sources = new Map<string, { current: Command[] }>();
@@ -44,7 +41,8 @@ const pressesControl = (event: KeyboardEvent) => event.key === 'Enter' && event.
 function useBindings(commands: { current: Command[] }, list: Command[], anywhere: boolean) {
   const bound = list.filter((command) => command.keys && Boolean(command.anywhere) === anywhere);
   const find = (hotkey: string) => commands.current.find((command) => command.keys?.toLowerCase() === hotkey && Boolean(command.anywhere) === anywhere);
-  const allowed = (command?: Command) => Boolean(command && (anywhere || singleKeys || command.essential));
+  // One-key shortcuts follow the person's preference (`keysWork`); the menu and its hints follow the same rule.
+  const allowed = (command?: Command) => Boolean(command?.keys && keysWork(command.keys));
   useHotkeys(bound.map(({ keys }) => keys).join(','), (event, hotkey) => {
     const command = find(hotkey.hotkey);
     if (allowed(command) && !(anywhere ? insideOtherOverlay(event) : insideOverlay(event))) command!.run();
@@ -85,6 +83,8 @@ export function useCommandSections(active: boolean, filter: (command: Command) =
 const noSubscription = () => () => {};
 
 /** Which command overlay is open: the menu (Ctrl+K) or the shortcut sheet (?). Anything can open either. */
-export const useCommandOverlay = create<{ open?: 'menu' | 'shortcuts'; show: (open?: 'menu' | 'shortcuts') => void }>((set) => ({
-  show: (open) => set({ open }),
+export const useCommandOverlay = create<{
+  open?: 'menu' | 'shortcuts'; returnFocus?: (event: Event) => void; show: (open?: 'menu' | 'shortcuts') => void;
+}>((set, get) => ({
+  show: (open) => set({ open, returnFocus: open && open !== get().open ? focusOpener() : get().returnFocus }),
 }));

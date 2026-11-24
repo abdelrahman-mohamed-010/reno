@@ -32,7 +32,7 @@ export function ActivityList({ listRef, feed, filtered, selected, selectItem, se
       ? <ActivityGroup key={group.key} title={group.title} count={group.rows.length}>{rows(group)}</ActivityGroup>
       : <RunGroup key={group.key} id={`${groupBy}-${group.key}`} title={group.title} detail={group.detail} count={group.rows.length}
         problems={group.problems} expanded={!isCollapsed(group)} onToggle={() => toggleGroup(group)} reviewed={group.unreviewed === 0}
-        reviewLabel={groupBy === 'session' ? 'Mark this session reviewed' : 'Mark this repository reviewed'} onReview={() => reviewGroup(group)}>
+        reviewLabel={`Mark ${groupBy === 'session' ? 'the session' : 'everything in'} ${group.title} reviewed`} onReview={() => reviewGroup(group)}>
         {rows(group)}
       </RunGroup>)}
     <PaginationTail status={feed.status} loadMore={feed.loadMore} size={feedPageSize}/>
