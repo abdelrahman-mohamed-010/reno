@@ -19,9 +19,9 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const { openNavigation, closeDetail, sidebarHidden, toggleSidebar } = useShell();
   const compact = useCompactLayout();
   const layout = useReviewLayout();
-  const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem,
+  const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, shown, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markVisibleReviewed, advance, shortcuts, density, afterSnooze, view } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markLoadedReviewed, advance, shortcuts, density, afterSnooze, view } = useInbox(attention);
   const above = useNewAbove(feed.results, filterKey);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
   const summary = snapshot.activity;
@@ -33,7 +33,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
         <h1>{view.current?.name ?? viewTitle} {feed.status !== 'LoadingFirstPage' && (count > 0 || exhausted) && <span>{count}{exhausted ? '' : '+'}</span>}</h1>
-        <Button size="sm" variant="ghost" disabled={!hasUnreviewed} onClick={markVisibleReviewed}>
+        <Button size="sm" variant="ghost" disabled={!hasUnreviewed} onClick={markLoadedReviewed}>
           <Icon name="checks" size={15}/>{exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed'}
         </Button>
       </header>
@@ -80,8 +80,8 @@ export function InboxPage({ attention }: { attention: boolean }) {
         </div>}
     </section>}
     detail={<ReviewPane item={selected?.item} session={selected?.session} loading={loadingSelection || feed.status === 'LoadingFirstPage'}
-      viewTitle={viewTitle} total={pageIndex < 0 ? 1 : count} index={Math.max(0, pageIndex)}
+      viewTitle={viewTitle} pager={{ index: Math.max(0, pageIndex), total: pageIndex < 0 ? 1 : shown, onMove: move }}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
-      openItem={openItem} advance={advance} onMove={move} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem} onSnoozed={afterSnooze}
+      openItem={openItem} advance={advance} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem} onSnoozed={afterSnooze}
       expanded={sidebarHidden} onExpand={compact ? undefined : toggleSidebar}/>}/>;
 }

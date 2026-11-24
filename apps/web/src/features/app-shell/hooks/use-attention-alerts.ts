@@ -11,6 +11,7 @@ const watched = 10;
 /**
  * While this tab is open and not in front, shows a browser notification for each new item in Needs attention
  * (one summary when several arrive together). Clicking one brings the tab back and opens the item.
+ * The shell remounts per workspace, so this watches one workspace for its whole life.
  */
 export function useAttentionAlerts(workspaceId?: Id<'workspaces'>) {
   const navigate = useNavigate();
@@ -18,28 +19,29 @@ export function useAttentionAlerts(workspaceId?: Id<'workspaces'>) {
   const feed = useQuery(api.inbox.items.list, on ? {
     workspaceId, attention: true, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: watched },
   } : 'skip');
-  // What was already in Needs attention when watching started, per workspace, so only new items notify.
-  const seen = useRef<{ workspace?: string; ids: Set<string> }>(undefined);
+  // What was already in Needs attention when watching started, so only new items notify. When the newest few were all
+  // watched, an older item can slide into view as others are reviewed elsewhere: `floor` keeps that from notifying.
+  const seen = useRef<{ ids: Set<string>; floor: number }>(undefined);
 
   useEffect(() => {
-    if (!feed) return;
+    // Switched off: what arrives meanwhile isn't news when it's switched back on.
+    if (!feed) { seen.current = undefined; return; }
     const items = feed.page.map(({ item }) => item);
-    if (!seen.current || seen.current.workspace !== workspaceId) {
-      seen.current = { workspace: workspaceId, ids: new Set(items.map(({ id }) => id)) };
-      return;
-    }
-    const known = seen.current.ids;
-    const fresh = items.filter(({ id }) => !known.has(id));
-    for (const { id } of fresh) known.add(id);
+    const floor = items.length < watched ? 0 : Math.min(...items.map(({ at }) => at));
+    if (!seen.current) { seen.current = { ids: new Set(items.map(({ id }) => id)), floor }; return; }
+    const { ids: known, floor: before } = seen.current;
+    const fresh = items.filter(({ id, at }) => !known.has(id) && at >= before);
+    for (const { id } of items) known.add(id);
+    seen.current.floor = floor;
     if (!fresh.length || !alertsReady() || (document.visibilityState === 'visible' && document.hasFocus())) return;
-    const open = (item?: Action) => () => {
+    const open = (item?: Action) => {
       window.focus();
       const query = new URLSearchParams(item ? { item: item.id } : {});
       void navigate(workspaceHref(withQuery(routes.inbox, query), workspaceId));
     };
     const notify = (title: string, body: string, tag: string, item?: Action) => {
       const note = new Notification(title, { body, tag, icon: '/icon-192.png' });
-      note.onclick = () => { open(item)(); note.close(); };
+      note.onclick = () => { open(item); note.close(); };
     };
     if (fresh.length > 3) { notify(`${fresh.length} new actions need attention`, 'Open Reno to review them.', 'reno-attention'); return; }
     for (const item of fresh) {

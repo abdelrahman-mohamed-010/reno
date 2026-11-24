@@ -3,7 +3,7 @@ import { ConvexError, v } from 'convex/values';
 import { internalMutation, mutation, type MutationCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
-import { activityRetention, claimNotes } from '../../packages/core/index';
+import { claimNotes, snoozeLimit } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { cancelSnooze } from '../model/snooze';
 import { workspaceId } from '../validators';
@@ -11,8 +11,6 @@ import { workspaceId } from '../validators';
 const hour = 60 * 60 * 1000;
 /** The latest an "until its checks finish" snooze waits. */
 export const checksLimit = 24 * hour;
-/** The last time an item can come back: Reno deletes activity after a week, in a sweep every half hour. */
-const keptUntil = (row: Doc<'actions'>) => row.at + activityRetention - hour;
 
 async function items(ctx: MutationCtx, userId: string, workspace: Doc<'actions'>['workspaceId'], ids: string[]) {
   if (ids.length > 200) throw new ConvexError('Snooze up to 200 items at a time.');
@@ -31,8 +29,8 @@ export const snooze = mutation({
       if (untilChecks && row.claimNote !== claimNotes.checking && row.claimState !== 'checking') {
         throw new ConvexError('Nothing is being checked on this item now. Choose a time instead.');
       }
-      const until = untilChecks ? Math.min(asked ?? now + checksLimit, now + checksLimit, keptUntil(row)) : asked!;
-      if (until > keptUntil(row) || until <= now) throw new ConvexError('Reno deletes activity after 7 days, before this item would come back. Choose an earlier time.');
+      const until = untilChecks ? Math.min(asked ?? now + checksLimit, now + checksLimit, snoozeLimit(row.at)) : asked!;
+      if (until > snoozeLimit(row.at) || until <= now) throw new ConvexError('Reno deletes activity after 7 days, before this item would come back. Choose an earlier time.');
       await cancelSnooze(ctx, row);
       const job = await ctx.scheduler.runAt(until, internal.inbox.snooze.wake, { userId, id: row.id });
       await ctx.db.patch('actions', row._id, { snoozed: { until, untilChecks: untilChecks || undefined, job } });

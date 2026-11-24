@@ -24,7 +24,7 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 export function problemsOf(items: Action[]): Problem[] {
   const failed = items.filter(({ result }) => result === 'error').length;
   const untrue = items.filter(({ result, claimState }) => result !== 'error' && claimAlarm(claimState)).length;
-  const other = items.filter((item) => item.result !== 'error' && !claimAlarm(item.claimState) && !item.reviewed && needsAttention(item)).length;
+  const other = items.filter((item) => item.result !== 'error' && !claimAlarm(item.claimState) && needsAttention(item)).length;
   return [
     ...untrue ? [{ label: plural(untrue, 'false claim'), tone: 'bad' as const }] : [],
     ...failed ? [{ label: `${failed} failed`, tone: 'bad' as const }] : [],
@@ -59,9 +59,9 @@ export function groupRows<R extends Row>(rows: R[], by: GroupBy): FeedGroup<R>[]
   }).sort((a, b) => b.latest - a.latest);
 }
 
-/** The next item to review after `current` in display order, wrapping to the top. */
-export function nextToReview<R extends Row>(rows: R[], current: string) {
+/** The next item to review after `current` in display order, wrapping to the top. `saving` are on their way to reviewed. */
+export function nextToReview<R extends Row>(rows: R[], current: string, saving: ReadonlySet<string> = new Set()) {
   const index = rows.findIndex(({ item }) => item.id === current);
-  const open = ({ item }: R) => !item.reviewed && item.id !== current;
+  const open = ({ item }: R) => !item.reviewed && item.id !== current && !saving.has(item.id);
   return rows.slice(index + 1).find(open) ?? rows.slice(0, Math.max(index, 0)).find(open);
 }

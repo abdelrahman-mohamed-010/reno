@@ -61,7 +61,8 @@ export function CommandMenu({ open, onOpenChange, sections, search, onSearch, va
     <Dialog.Content className="commandMenu" data-command-menu="" aria-describedby={undefined}
       onCloseAutoFocus={(event) => { if (ran.current) event.preventDefault(); ran.current = false; }}>
       <Dialog.Title className="sr-only">Search and commands</Dialog.Title>
-      <Command label="Search and commands" loop shouldFilter={false} value={value} onValueChange={onValueChange}>
+      {/* No Vim keys: Ctrl+K closes the menu, as it opened it. */}
+      <Command label="Search and commands" loop shouldFilter={false} vimBindings={false} value={value} onValueChange={onValueChange}>
         <div className="commandSearch">
           <Icon name={commandsOnly ? 'command' : 'search'} size={16}/>
           <Command.Input value={search} onValueChange={onSearch}

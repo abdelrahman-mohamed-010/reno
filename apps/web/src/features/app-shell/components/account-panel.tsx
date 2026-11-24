@@ -1,5 +1,5 @@
 import {
-  Avatar, Button, Confirm, Field, Form, FormActions, Icon, Input, PanelPage, Segmented, Select, SettingRow, SettingsGroup, SettingsPanel, shortcutText, Switch,
+  Avatar, Button, Confirm, Field, Form, FormActions, FormError, Icon, Input, PanelPage, Segmented, Select, SettingRow, SettingsGroup, SettingsPanel, shortcutText, Switch,
 } from '@reno/ui';
 import type { Preferences } from '@reno/core';
 import type { ThemeChoice } from '../hooks/use-appearance';
@@ -32,9 +32,10 @@ export function AccountPanel() {
           <Field label="Name" required><Input value={account.profile.name} maxLength={60} autoComplete="name"
             onChange={(event) => account.profile.setName(event.target.value)}/></Field>
           <Field label="Email"><Input value={account.who.email} readOnly/></Field>
+          <FormError>{account.profile.error}</FormError>
           <FormActions align="start"><Button variant="primary" type="submit" disabled={!account.profile.changed || account.profile.saving}>
             {account.profile.saving ? 'Saving…' : 'Save name'}
-          </Button></FormActions>
+          </Button><span role="status" className="text-ink-3">{account.profile.saved && 'Name saved'}</span></FormActions>
         </Form>
       </SettingsGroup>
       <SettingsGroup title="Delete your data" danger>

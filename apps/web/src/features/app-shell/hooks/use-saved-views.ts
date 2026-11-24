@@ -32,7 +32,8 @@ export function useSavedViews() {
     async remove(view: SavedView) {
       try {
         await remove({ workspaceId, id: view.id as Id<'views'> });
-        toast(`Deleted “${view.name}”`, { label: 'Undo', run: () => void save({ workspaceId, name: view.name, path: view.path, query: view.query }) });
+        toast(`Deleted “${view.name}”`, { label: 'Undo',
+          run: () => void save({ workspaceId, name: view.name, path: view.path, query: view.query }).catch((error: unknown) => toast(readableError(error))) });
       } catch (error) { toast(readableError(error)); }
     },
   };

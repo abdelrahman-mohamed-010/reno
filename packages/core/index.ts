@@ -127,6 +127,8 @@ export function viewQuery(search: URLSearchParams | string) {
 
 /** How long Reno keeps captured activity, then deletes it. */
 export const activityRetention = 7 * 24 * 60 * 60 * 1000;
+/** The last time a snoozed item can come back: retention runs in a sweep every half hour, so an hour early. */
+export const snoozeLimit = (at: number) => at + activityRetention - 60 * 60 * 1000;
 
 export type Snapshot = {
   user?: { name: string; login: string };

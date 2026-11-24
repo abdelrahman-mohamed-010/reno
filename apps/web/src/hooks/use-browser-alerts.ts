@@ -19,7 +19,7 @@ export const useAlertsSwitch = create<{ on: boolean; set: (on: boolean) => void 
 
 export const alertsReady = () => supported && Notification.permission === 'granted' && useAlertsSwitch.getState().on;
 
-/** Settings → Automation: turn browser notifications on (asking the browser first) or off, and send a test. */
+/** Account settings → Notifications: turn browser notifications on (asking the browser first) or off, and send a test. */
 export function useBrowserAlerts() {
   const { on, set } = useAlertsSwitch();
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(supported ? Notification.permission : 'unsupported');

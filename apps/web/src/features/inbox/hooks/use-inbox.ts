@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { usePaginatedQuery, useQuery } from 'convex/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { needsAttention, type Action } from '@reno/core';
@@ -39,6 +39,10 @@ export function useInbox(attention: boolean) {
   const range = dateRange(date);
   const feed = usePaginatedQuery(api.inbox.items.list, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
   const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced, range]);
+  const latestFilter = useRef(filterKey);
+  useEffect(() => { latestFilter.current = filterKey; }, [filterKey]);
+  // Items whose review is still saving, so a quick second E doesn't land back on one.
+  const saving = useRef(new Set<string>());
   const selectedKey = query.get('item');
   const groups = groupRows(feed.results, groupBy).map((group) => groupBy === 'day' ? { ...group, title: dayTitle(group.latest) } : group);
   const isCollapsed = (group: FeedGroup) => groupBy !== 'day' && collapsed.includes(`${groupBy}:${group.key}`);
@@ -46,10 +50,12 @@ export function useInbox(attention: boolean) {
   const visible = groups.flatMap((group) => isCollapsed(group) ? [] : group.rows);
   const listed = feed.results.find(({ item }) => item.id === selectedKey);
   const selectedIndex = visible.findIndex(({ item }) => item.id === selectedKey);
-  const pinnedId = listed ? null : selectedKey;
-  const pinned = useQuery(api.inbox.items.item, pinnedId ? { id: pinnedId, workspaceId } : 'skip');
-  const loadingSelection = Boolean(pinnedId) && pinned === undefined;
-  const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!range || (pinned.item.at >= range.after && pinned.item.at < range.before)) && (!attention || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
+  // Watched while listed too, so an item that leaves the list, such as when reviewed, stays on screen without a flash.
+  const pinned = useQuery(api.inbox.items.item, selectedKey ? { id: selectedKey, workspaceId } : 'skip');
+  const loadingSelection = Boolean(selectedKey) && !listed && pinned === undefined;
+  // Reviewed items leave Needs attention but stay open until you move on.
+  const matchesFilters = pinned && matchesAdvancedFilters(pinned.item, advanced) && (!range || (pinned.item.at >= range.after && pinned.item.at < range.before))
+    && (!attention || pinned.item.reviewed || needsAttention(pinned.item)) && (!apps.length || apps.includes(pinned.item.app)) &&
     (!sessions.length || sessions.includes(pinned.item.sessionId)) && (!term ||
       [pinned.item.title, pinned.item.destination, pinned.item.content, pinned.item.tool, pinned.item.error, pinned.session?.branch, pinned.item.note?.text]
         .some((value) => value?.toLowerCase().includes(term.toLowerCase())));
@@ -122,14 +128,20 @@ export function useInbox(attention: boolean) {
     if (next) selectItem(next.item, false);
   }
 
+  /** For Undo in a toast: back to the item, unless the page or filters changed since. */
+  function returnTo(item: Action) {
+    const key = filterKey;
+    return () => { if (latestFilter.current === key) selectItem(item, false); };
+  }
+
   /** E: mark the item reviewed and, unless the person prefers to stay, open the next one to review. Again on a reviewed item unmarks it. */
   function reviewAndNext() {
     if (!selected) return;
     const { item } = selected;
-    // Undo in the toast also brings the item back.
-    void mark([item.id], !item.reviewed, () => selectItem(item, false));
+    saving.current.add(item.id);
+    void mark([item.id], !item.reviewed, returnTo(item)).finally(() => saving.current.delete(item.id));
     if (item.reviewed || !advance) return;
-    const next = nextToReview(visible, item.id);
+    const next = nextToReview(visible, item.id, saving.current);
     if (next) selectItem(next.item, false);
     else if (attention) closeDetail();
   }
@@ -151,12 +163,14 @@ export function useInbox(attention: boolean) {
     clearSelection();
   }
 
-  /** Snoozed in Needs attention: it leaves the list, so the next item to review opens. */
+  /** Snoozed in Needs attention: it leaves the list, so the next item to review opens. Returns what Undo does to come back. */
   function afterSnooze(item: Action) {
-    if (!attention) return;
-    const next = nextToReview(visible, item.id);
+    const back = returnTo(item);
+    if (!attention) return back;
+    const next = nextToReview(visible, item.id, saving.current);
     if (next) selectItem(next.item, false);
     else closeDetail();
+    return back;
   }
 
   /** The check on a run's header: everything loaded in it, reviewed. */
@@ -173,21 +187,19 @@ export function useInbox(attention: boolean) {
   }
 
   const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
-  const markVisibleReviewed = () => void mark(unreviewed, true);
+  const markLoadedReviewed = () => void mark(unreviewed, true);
   const exhausted = feed.status === 'Exhausted';
   const isPicked = Boolean(selected && selection.includes(selected.item.id));
   useCommands('inbox', [
     { id: 'inbox.open', group: 'Inbox', label: 'Open the item', keys: 'enter', hidden: true, run: openSelected },
-    ...selected ? [
-      { id: 'inbox.select', group: 'Inbox', label: isPicked ? 'Deselect this item' : 'Select this item', icon: 'select', keys: 'x',
-        run: () => toggleSelect(selected.item) },
-      { id: 'inbox.reviewMany', group: 'Inbox', icon: 'checks', keys: 'shift+e', keywords: ['bulk', 'group'],
-        label: selection.length ? `Mark ${selection.length} selected reviewed` : groupLabel,
-        run: reviewMany },
-    ] satisfies Command[] : [],
-    ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape', run: clearSelection } satisfies Command] : [],
+    ...selected ? [{ id: 'inbox.select', group: 'Inbox', label: isPicked ? 'Deselect this item' : 'Select this item', icon: 'select', keys: 'x',
+      run: () => toggleSelect(selected.item) } satisfies Command] : [],
+    ...selection.length || current ? [{ id: 'inbox.reviewMany', group: 'Inbox', icon: 'checks', keys: 'shift+e', keywords: ['bulk', 'group'],
+      label: selection.length ? `Mark ${selection.length} selected reviewed` : groupLabel, run: reviewMany } satisfies Command] : [],
+    ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape', essential: true,
+      run: clearSelection } satisfies Command] : [],
     ...unreviewed.length ? [{ id: 'inbox.reviewLoaded', group: 'Inbox', label: exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed', icon: 'checks',
-      run: markVisibleReviewed } satisfies Command] : [],
+      run: markLoadedReviewed } satisfies Command] : [],
     ...filtered ? [{ id: 'inbox.clearFilters', group: 'Inbox', label: 'Clear filters', icon: 'filters', run: () => changeFilters() } satisfies Command] : [],
     ...groupings.filter(({ value }) => value !== groupBy).map(({ value, label, icon }): Command => ({
       id: `inbox.group.${value}`, group: 'Inbox', icon, label: `Group by ${label.toLowerCase()}`, keywords: ['group', 'runs'], run: () => setGroupBy(value),
@@ -195,8 +207,8 @@ export function useInbox(attention: boolean) {
   ]);
 
   return {
-    feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, loadingSelection, selectItem, openItem, move,
+    feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, shown: visible.length, loadingSelection, selectItem, openItem, move,
     view, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
-    hasUnreviewed: unreviewed.length > 0, markVisibleReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
+    hasUnreviewed: unreviewed.length > 0, markLoadedReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
   };
 }

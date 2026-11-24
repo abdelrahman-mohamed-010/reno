@@ -14,7 +14,7 @@ export function SnoozeMenu({ snooze }: { snooze: ReturnType<typeof useSnooze> })
     <MenuPortal>
       <MenuContent align="end" sideOffset={4} className="uiSelectContent min-w-60">
         <MenuLabel className="px-2 py-1.5 text-sm text-ink-3">Back in Needs attention</MenuLabel>
-        {snooze.options.map((option) => <MenuItem key={option.id} className="uiSelectItem" onSelect={() => void snooze.choose(option)}>
+        {snooze.options.map((option) => <MenuItem key={option.id} className="uiSelectItem" disabled={option.disabled} onSelect={() => void snooze.choose(option)}>
           <span className="grow">{option.label}</span><span className="text-ink-3">{option.detail}</span>
         </MenuItem>)}
         {snooze.snoozed && <>

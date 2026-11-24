@@ -1,33 +1,32 @@
-import { useEffect } from 'react';
-import { displayTitle, serviceOf, type Action } from '@reno/core';
+import type { Action } from '@reno/core';
 import { useCommands, type Command } from '@/lib/commands';
-import { rememberItem } from '@/lib/recent-items';
 import { useWorkspace } from '@/lib/workspace';
 import type { useActionMenu } from './use-action-menu';
 import type { useItemNote } from './use-item-note';
 import type { useSnooze } from './use-snooze';
 import type { useUndo } from './use-undo';
 
-/** The keys and commands for the item being reviewed: E, J and K, N, U, O and C. */
+/** The keys and commands for the item being reviewed. */
 export function useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, snooze, source }: {
   item?: Action;
   /** E also opens the next item to review, as in the inbox. */
   advance?: boolean;
-  onReview: () => void; onMove: (amount: number) => void;
+  onReview: () => void;
+  /** J and K, where there's a list to move through. */
+  onMove?: (amount: number) => void;
   /** Brings the item into view on a phone, where the list covers it. */
   onShow?: () => void;
   note: ReturnType<typeof useItemNote>; undo?: ReturnType<typeof useUndo>; menu?: ReturnType<typeof useActionMenu>; snooze?: ReturnType<typeof useSnooze>;
   source?: { href: string; label: string };
 }) {
-  const { toast, workspaceId } = useWorkspace();
-  // What you look at shows under Recent in the command menu.
-  const recent = item && { id: item.id, title: displayTitle(item), service: serviceOf(item), at: item.at };
-  useEffect(() => { if (recent) rememberItem(workspaceId, recent); }, [workspaceId, recent?.id, recent?.title]);
+  const { toast } = useWorkspace();
   const commands: Command[] = !item ? [] : [
     { id: 'item.review', group: 'This item', icon: item.reviewed ? 'check' : 'good', keys: 'e', keywords: ['done', 'archive'],
       label: item.reviewed ? 'Unmark reviewed' : advance ? 'Mark reviewed and open the next' : 'Mark reviewed', run: onReview },
-    { id: 'item.next', group: 'This item', label: 'Next item', icon: 'down', keys: 'j', run: () => onMove(1) },
-    { id: 'item.previous', group: 'This item', label: 'Previous item', icon: 'up', keys: 'k', run: () => onMove(-1) },
+    ...onMove ? [
+      { id: 'item.next', group: 'This item', label: 'Next item', icon: 'down', keys: 'j', run: () => onMove(1) },
+      { id: 'item.previous', group: 'This item', label: 'Previous item', icon: 'up', keys: 'k', run: () => onMove(-1) },
+    ] satisfies Command[] : [],
     { id: 'item.note', group: 'This item', label: note.text ? 'Edit your note' : 'Add a note', icon: 'note', keys: 'n',
       run: () => { onShow?.(); note.edit(); } },
     ...undo ? [{ id: 'item.undo', group: 'This item', label: undo.plan ? `Undo: ${undo.plan.label.toLowerCase()}` : 'Undo', icon: 'undo', keys: 'u',

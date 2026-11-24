@@ -14,7 +14,7 @@ import { routes, sessionUrl, withQuery, workspaceHref } from '@/lib/routing';
 
 const problem = (item: Action): MenuEntry['badge'] => item.result === 'error' ? { label: 'Failed', tone: 'bad' }
   : claimAlarm(item.claimState) ? { label: claimStateLabels[item.claimState!], tone: 'bad' }
-    : !item.reviewed && needsAttention(item) ? { label: 'Needs attention', tone: 'warn' } : undefined;
+    : needsAttention(item) ? { label: 'Needs attention', tone: 'warn' } : undefined;
 
 const commandEntry = (command: Command, marks?: MenuEntry['marks']): MenuEntry => ({
   id: `command:${command.id}`, label: command.label, icon: command.icon, logo: command.logo, keys: command.keys, marks,
@@ -39,13 +39,14 @@ export function useCommandMenu(workspaceId?: Id<'workspaces'>) {
   const grouped = useCommandSections(menuOpen, (command) => !command.hidden);
   const shortcuts = useCommandSections(open === 'shortcuts');
 
-  let sections: MenuSection[];
-  if (!term) {
+  // Built only while the menu is open, so a closed one costs the page nothing.
+  let sections: MenuSection[] = [];
+  if (menuOpen && !term) {
     const recent = commandsOnly ? [] : readRecent(workspaceId).map((item): MenuEntry => ({
       id: `item:${item.id}`, label: item.title, logo: item.service, meta: whenOf(item.at),
     }));
     sections = [{ heading: 'Recent', entries: recent }, ...grouped.map(({ heading, commands }) => ({ heading, entries: commands.map((command) => commandEntry(command)) }))];
-  } else {
+  } else if (menuOpen) {
     const fuse = new Fuse(grouped.flatMap(({ commands }) => commands), {
       keys: [{ name: 'label', weight: 3 }, { name: 'keywords', weight: 1 }, { name: 'group', weight: 0.5 }],
       // Typos are forgiven in longer words; short ones must match closely, or "dark" would also find "Mark".
@@ -69,8 +70,10 @@ export function useCommandMenu(workspaceId?: Id<'workspaces'>) {
   // The highlight starts on the first line, and goes back there whenever the list changes under it.
   const listed = sections.flatMap(({ entries }) => entries.map(({ id }) => id)).join('\n');
   useEffect(() => { setValue(listed.split('\n')[0]); }, [listed]);
+  // However it closed (Esc, a click outside, Ctrl+K again), it opens next time empty.
+  useEffect(() => { if (!menuOpen) setSearch(''); }, [menuOpen]);
 
-  const close = () => { show(undefined); setSearch(''); };
+  const close = () => show(undefined);
   return {
     menu: {
       open: menuOpen, search, onSearch: setSearch, value, onValueChange: setValue, sections, commandsOnly,

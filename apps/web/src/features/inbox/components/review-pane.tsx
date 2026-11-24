@@ -7,6 +7,7 @@ import { agentName, displayTitle, flagLabel, flagReasons, noteLimit, serviceOf, 
 import { PendingChanges } from '@/features/workflows';
 import { useActionMenu } from '../hooks/use-action-menu';
 import { useItemCommands } from '../hooks/use-item-commands';
+import { useRecentItem } from '../hooks/use-recent-item';
 import { useItemNote } from '../hooks/use-item-note';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { snoozeText, useSnooze } from '../hooks/use-snooze';
@@ -55,8 +56,8 @@ type ReviewProps = {
   item?: Action;
   session?: Session;
   viewTitle: string;
-  index: number;
-  total: number;
+  /** Where the item is in the list, with J and K to move through it. Left out on a page of its own. */
+  pager?: { index: number; total: number; onMove: (amount: number) => void };
   loading?: boolean;
   expanded?: boolean;
   onExpand?: () => void;
@@ -66,22 +67,22 @@ type ReviewProps = {
   openItem: OpenItem;
   /** E (and the button) also opens the next item to review, as in the inbox. */
   advance?: boolean;
-  onMove: (amount: number) => void;
   onBack: () => void;
   onReview: () => void;
   /** Brings the pane into view on a phone, for a shortcut that acts on it. */
   onShow?: () => void;
   /** After snoozing, such as moving on to the next item in Needs attention. */
-  onSnoozed?: (item: Action) => void;
+  onSnoozed?: (item: Action) => (() => void) | undefined;
 };
 
-export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, index, total, sessionHref, onSessionLink, openItem, advance, onMove, onBack, onReview, onShow, onSnoozed }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, pager, sessionHref, onSessionLink, openItem, advance, onBack, onReview, onShow, onSnoozed }: ReviewProps) {
   const review = useReviewPane(item, session);
   const note = useItemNote(item);
   const undo = useUndo(item, review?.workspaceId);
   const menu = useActionMenu(item, review?.claims, review?.source?.href);
   const snooze = useSnooze(item, review?.claims, onSnoozed);
-  useItemCommands({ item, advance, onReview, onMove, onShow, note, undo, menu, snooze, source: review?.source });
+  useRecentItem(item);
+  useItemCommands({ item, advance, onReview, onMove: pager?.onMove, onShow, note, undo, menu, snooze, source: review?.source });
   const body = item && review
     ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
       author={authorOf(item)} facts={review.facts} date={review.date} time={review.time}
@@ -132,7 +133,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
-    pagination={item && { index, total, onMove }} onBack={onBack} toolbar={(item || expanded) && <>
+    pagination={item && pager} onBack={onBack} toolbar={(item || expanded) && <>
       {item && review?.source && <IconLink icon="arrow" label={review.source.label} href={review.source.href} keys="o"/>}
       {item && <SnoozeMenu snooze={snooze}/>}
       {item && <IconButton icon="note" label={note.text ? 'Edit your note' : 'Add a note'} keys="n" className="noteToggle"

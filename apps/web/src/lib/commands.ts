@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { create } from 'zustand';
 import type { IconName } from '@reno/ui';
+import { insideOverlay } from './shortcuts';
 
 export const commandGroups = ['This item', 'Inbox', 'Search', 'Go to', 'Workspaces', 'App'] as const;
 export type CommandGroup = typeof commandGroups[number];
@@ -16,14 +17,14 @@ export type Command = {
   keys?: string;
   /** Works while typing in a text box too, like the command menu's own Ctrl+K. */
   anywhere?: boolean;
+  /** Works with one-key shortcuts turned off, like ? and Esc, though still not while typing. */
+  essential?: boolean;
   /** Left out of the command menu: keys that only make sense pressed, such as Enter on the list. */
   hidden?: boolean;
-  /** Shown in the command menu whatever is typed. */
-  always?: boolean;
   run: () => void;
 };
 
-// One-key shortcuts follow the person's preference; Ctrl+K and Esc always work.
+// One-key shortcuts follow the person's preference; Ctrl+K, ? and Esc always work.
 let singleKeys = true;
 export const allowSingleKeys = (on: boolean) => { singleKeys = on; };
 
@@ -34,9 +35,6 @@ let version = 0;
 const publish = () => { version += 1; for (const listener of listeners) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
 
-/** True inside a dialog or an open menu, where keys belong to that overlay. */
-const insideOverlay = (event: KeyboardEvent) => event.target instanceof Element &&
-  Boolean(event.target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]'));
 // The command menu's own Ctrl+K closes it; anywhere else in an overlay, keys belong to that overlay.
 const insideOtherOverlay = (event: KeyboardEvent) => insideOverlay(event) && !(event.target instanceof Element && event.target.closest('[data-command-menu]'));
 // Enter on a focused button or link presses it, as the browser does.
@@ -45,12 +43,16 @@ const pressesControl = (event: KeyboardEvent) => event.key === 'Enter' && event.
 
 function useBindings(commands: { current: Command[] }, list: Command[], anywhere: boolean) {
   const bound = list.filter((command) => command.keys && Boolean(command.anywhere) === anywhere);
+  const find = (hotkey: string) => commands.current.find((command) => command.keys?.toLowerCase() === hotkey && Boolean(command.anywhere) === anywhere);
+  const allowed = (command?: Command) => Boolean(command && (anywhere || singleKeys || command.essential));
   useHotkeys(bound.map(({ keys }) => keys).join(','), (event, hotkey) => {
-    if (anywhere ? insideOtherOverlay(event) : !singleKeys || insideOverlay(event)) return;
-    commands.current.find((command) => command.keys?.toLowerCase() === hotkey.hotkey && Boolean(command.anywhere) === anywhere)?.run();
+    const command = find(hotkey.hotkey);
+    if (allowed(command) && !(anywhere ? insideOtherOverlay(event) : insideOverlay(event))) command!.run();
   }, {
-    enabled: bound.length > 0, preventDefault: true, enableOnFormTags: anywhere, enableOnContentEditable: anywhere,
-    ignoreEventWhen: (event) => event.defaultPrevented || (!anywhere && (!singleKeys || insideOverlay(event) || pressesControl(event))),
+    enabled: bound.length > 0, enableOnFormTags: anywhere, enableOnContentEditable: anywhere,
+    // A key that's off leaves the browser's own use of it alone.
+    preventDefault: (_event, hotkey) => allowed(find(hotkey.hotkey)),
+    ignoreEventWhen: (event) => event.defaultPrevented || (!anywhere && (insideOverlay(event) || pressesControl(event))),
   });
 }
 

@@ -18,8 +18,8 @@ export function ActionPage() {
   return <>
     <WorkspaceMobileHeader/>
     <div className="flex min-h-0 grow flex-col [&_.detail]:grow">
-      <ReviewPane item={item} session={session} viewTitle="Action review" total={1} index={0}
-        sessionHref={href} openItem={openItem} onMove={() => {}} onBack={goBack} onReview={review}/>
+      <ReviewPane item={item} session={session} viewTitle="Action review"
+        sessionHref={href} openItem={openItem} onBack={goBack} onReview={review}/>
     </div>
   </>;
 }

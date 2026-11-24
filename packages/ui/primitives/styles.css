@@ -282,6 +282,10 @@ textarea.uiInput {
 .uiSelectItem[data-highlighted] {
   @apply bg-selected;
 }
+.uiSelectItem[data-disabled] {
+  @apply cursor-default;
+  @apply text-ink-3;
+}
 .selectIndicator {
   @apply ml-auto;
   @apply text-brand;

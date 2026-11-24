@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { useMutation } from 'convex/react';
 import { create } from 'zustand';
@@ -34,23 +34,26 @@ export function useAccountSettings() {
   const showOverlay = useCommandOverlay((state) => state.show);
   const email = snapshot.user?.login ?? '';
   const savedName = snapshot.user?.name && snapshot.user.name !== 'Reno' ? snapshot.user.name : '';
-  // What's typed in the name field, until it's saved.
+  // What's typed in the name field, until it's saved, and how saving went. Shown in the panel: a modal hides toasts from screen readers.
   const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<{ saved?: boolean; error?: string }>({});
   const name = draft ?? savedName;
+  // The panel stays mounted: closed, it forgets what was typed.
+  useEffect(() => { if (!section) { setDraft(undefined); setResult({}); } }, [section]);
   const now = Date.now();
 
   return {
     open: Boolean(section), section: section ?? 'profile', setSection: (next: string) => show(next as AccountSection), close: () => show(undefined),
     who: { name: savedName || email.split('@')[0] || 'Your account', email },
     profile: {
-      name, saving, changed: Boolean(name.trim()) && name.trim() !== savedName,
-      setName: setDraft,
+      name, saving, changed: Boolean(name.trim()) && name.trim() !== savedName, ...result,
+      setName(next: string) { setDraft(next); setResult({}); },
       async save(event: FormEvent) {
         event.preventDefault();
         setSaving(true);
-        try { await rename({ name }); setDraft(undefined); toast('Name saved'); }
-        catch (error) { toast(readableError(error)); }
+        try { await rename({ name }); setDraft(undefined); setResult({ saved: true }); }
+        catch (error) { setResult({ error: readableError(error) }); }
         finally { setSaving(false); }
       },
     },

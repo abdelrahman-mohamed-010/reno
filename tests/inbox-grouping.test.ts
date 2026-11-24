@@ -56,4 +56,9 @@ describe('review and next', () => {
     expect(nextToReview(order, 'api-3')).toMatchObject({ item: { id: 'web-1' } });
     expect(nextToReview([rows[4]], 'api-1')).toBeUndefined();
   });
+
+  it('skips items whose review is still saving, so a quick second E moves on', () => {
+    const order = groupRows(rows, 'session').flatMap(({ rows: list }) => list);
+    expect(nextToReview(order, 'api-3', new Set(['web-1']))).toMatchObject({ item: { id: 'web-2' } });
+  });
 });
