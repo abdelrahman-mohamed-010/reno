@@ -3,6 +3,7 @@ import {
   ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
   Ellipsis, Eye, FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Italic, Laptop, Layers, LayoutGrid, Link2, List, ListFilter, ListOrdered, LogOut, Menu, MessageSquare, Moon, Pencil, Plug, Plus, Strikethrough, UserRound, Bell,
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Sun, Terminal, TriangleAlert, X,
+  Server,
   AlarmClock, ArrowUp, Lightbulb, CalendarClock, Command, Keyboard, ListTree, ListChecks, Minus, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
@@ -22,6 +23,12 @@ import prismaLogo from '../branding/prisma.svg';
 import redisLogo from '../branding/redis.svg';
 import resendLogo from '../branding/resend.svg';
 import supabaseLogo from '../branding/supabase.svg';
+import cloudflareLogo from '../branding/cloudflare.svg';
+import gcloudLogo from '../branding/gcloud.svg';
+import kubernetesLogo from '../branding/kubernetes.svg';
+import npmLogo from '../branding/npm.svg';
+import stripeLogo from '../branding/stripe.svg';
+import terraformLogo from '../branding/terraform.svg';
 
 export const icons = {
   arrowLeft: ArrowLeft, arrow: ArrowUpRight, book: BookOpen, check: Check, checks: CheckCheck,
@@ -37,6 +44,7 @@ export const icons = {
   calendar: CalendarClock, flag: Flag, filter: Funnel, wait: Hourglass, mail: Mail, play: Play, redo: Redo2, recheck: RotateCw, fit: Scan,
   split: Split, session: SquareTerminal, trash: Trash2, undo: Undo2, workflow: Workflow, zap: Zap, zoomIn: ZoomIn, zoomOut: ZoomOut,
   stop: CircleStop, note: StickyNote, approval: UserRoundCheck, tidy: WandSparkles, send: Send, templates: LayoutTemplate, history: History, cog: Cog,
+  server: Server,
   arrowUp: ArrowUp, command: Command, keyboard: Keyboard, group: ListTree, snooze: AlarmClock, tip: Lightbulb, compose: SquarePen, select: ListChecks, minus: Minus, reno: RenoGlyph,
 };
 export type IconName = keyof typeof icons;
@@ -57,15 +65,20 @@ const providerLogos: Record<string, string | undefined> = {
   claude: claudeLogo, cursor: cursorLogo, codex: codexLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
   postgres: postgresLogo, supabase: supabaseLogo, neon: neonLogo, mysql: mysqlLogo, planetscale: planetscaleLogo, mongodb: mongodbLogo,
   redis: redisLogo, prisma: prismaLogo,
+  // Money and production (packages/core/operations.ts). AWS has no logo here: Simple Icons doesn't carry it.
+  stripe: stripeLogo, cloudflare: cloudflareLogo, terraform: terraformLogo, kubernetes: kubernetesLogo, gcloud: gcloudLogo, npm: npmLogo,
   // The Email integration sends through Resend.
   email: resendLogo, resend: resendLogo,
 };
 // Single-color marks that would disappear on a dark background.
 const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'codex', 'planetscale', 'prisma', 'email', 'resend']);
 
+// Services Reno has no logo for: an icon for what they are.
+const serviceIcons: Record<string, IconName> = { database: 'database', operations: 'server', aws: 'server' };
+
 export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   const src = providerLogos[name];
-  if (!src) return <Icon name={name === 'database' ? 'database' : 'terminal'} size={size}/>;
+  if (!src) return <Icon name={serviceIcons[name] ?? 'terminal'} size={size}/>;
   return <img src={src} alt="" width={size} height={size} className={
     darkMarks.has(name) ? 'shrink-0 object-contain [html[data-theme=dark]_&]:invert' : 'shrink-0 object-contain'
   }/>;

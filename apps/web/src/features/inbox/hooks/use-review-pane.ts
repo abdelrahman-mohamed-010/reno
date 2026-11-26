@@ -1,5 +1,5 @@
 import {
-  agentName, databaseLabel, displayTitle, glyph, serviceOf, sessionLabel, commentLocation, commentOperation, linearReviewComment, providerNames, sentryIssueLocation, slackToMarkdown,
+  agentName, databaseLabel, displayTitle, glyph, operationLabel, serviceOf, sessionLabel, commentLocation, commentOperation, linearReviewComment, providerNames, sentryIssueLocation, slackToMarkdown,
   type Action, type Session,
 } from '@reno/core';
 import { activityTime, agoOf, dateOf } from '@/lib/format';
@@ -49,7 +49,8 @@ export function useReviewPane(item?: Action, session?: Session) {
   const looking = useLiveLook(item, workspaceId);
   if (!item) return undefined;
 
-  const app = item.app === 'other' ? agentName(item) : item.app === 'database' ? databaseLabel(item.refs) : providerNames[item.app];
+  const app = item.app === 'other' ? agentName(item) : item.app === 'database' ? databaseLabel(item.refs)
+    : item.app === 'operations' ? operationLabel(item.refs) : providerNames[item.app];
   const failed = item.result === 'error';
   const isComment = Boolean(commentOperation(item));
   const slackMessage = item.type === 'message' && item.app === 'slack';
@@ -70,7 +71,8 @@ export function useReviewPane(item?: Action, session?: Session) {
     service: serviceOf(item),
     source: actionSource(item, app, isComment, loaded),
     /** Why the toolbar's Open is off when there's no link, so the button stays in its place and says why. */
-    noSource: item.app === 'database' ? 'Database changes have no page to open' : item.app === 'other' ? 'Nothing to open for this action'
+    noSource: item.app === 'database' ? 'Database changes have no page to open' : item.app === 'operations' ? 'Nothing to open: Reno only saw the command'
+      : item.app === 'other' ? 'Nothing to open for this action'
       : `Nothing to open: Reno didn’t capture where this is in ${app}`,
     sourceConnected: Boolean(connection?.connected),
     title,

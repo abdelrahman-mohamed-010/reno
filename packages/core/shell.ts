@@ -1,5 +1,6 @@
 import type { Provider } from './index';
 import { databaseShellWrite, databaseType, type DatabaseWrite } from './database';
+import { operationShellWrite, operationType, type Operation } from './operations';
 
 // The last title is for an attempt that failed, so a failed write never reads as done.
 const shellWritePatterns: [RegExp, Provider, string, string, string][] = [
@@ -15,8 +16,8 @@ const shellWritePatterns: [RegExp, Provider, string, string, string][] = [
   [/^gh\s+issue\s+close\b/i, 'github', 'issue_close', 'Closed an issue', 'Tried to close an issue'],
   [/^gh\s+run\s+rerun\b/i, 'github', 'ci_rerun', 'Re-ran CI', 'Tried to re-run CI'],
   [/^git\s+push\b/i, 'github', 'push', 'Pushed to GitHub', 'Tried to push to GitHub'],
-  [/^(?:(?:npx|pnpm\s+dlx|bunx)\s+)?vercel(?:\s+deploy\b|\s+(?:--prod|--yes)\b|$)/i, 'vercel', 'deploy', 'Started a deployment', 'Tried to start a deployment'],
-  [/^vercel\s+(?:promote|rollback)\b/i, 'vercel', 'deploy', 'Changed a production deployment', 'Tried to change a production deployment'],
+  [/^(?:(?:npx|pnpm\s+dlx|bunx)\s+)?vercel(?:\s+deploy\b|\s+(?:--prod|--yes)\b|$)/i, 'vercel', 'deploy', 'Started a preview deployment', 'Tried to start a preview deployment'],
+  [/^vercel\s+(?:promote|rollback)\b/i, 'vercel', 'production_deploy', 'Changed the production deployment', 'Tried to change the production deployment'],
 ];
 
 function* statements(input: string, powershell: boolean) {
@@ -104,13 +105,15 @@ function githubApiReviewRequest(source: string) {
 }
 
 export type ShellWrite = {
-  app: Provider | 'database'; type: string; title: string; source: string; command: string;
+  app: Provider | 'database' | 'operations'; type: string; title: string; source: string; command: string;
   /** What the command itself names, when it's more exact than the folder (a `gh api` endpoint's repository and pull request). */
   refs?: { repo: string; pr: number; reviewers: string[] };
   /** The title when it failed ("Tried to push to GitHub"). A database write names its own failure from its change. */
   failedTitle?: string;
   /** A database write that reached a shared database. */
   change?: DatabaseWrite;
+  /** A change that can cost money or take production down (operations.ts). */
+  operation?: Operation;
   /** Relative to the session's folder, from `cd ../api;` or `git -C ../api`. */
   dir?: string;
   dirUnknown?: boolean;
@@ -157,6 +160,8 @@ export const shellWrite = (input: string, tool: string): ShellWrite | undefined 
 function shellWriteIn(source: string): Omit<ShellWrite, 'dir' | 'dirUnknown'> | undefined {
   const database = databaseShellWrite(source);
   if (database) return { app: 'database', type: databaseType(database), title: database.title, source, command: database.command, change: database };
+  const operation = operationShellWrite(source);
+  if (operation) return { app: 'operations', type: operationType(operation), title: operation.title, source, command: operation.command, operation };
   const patch = githubCommentPatch(source);
   if (patch) return {
     app: 'github' as const, type: patch.area === 'pulls' ? 'update_review_comment' : 'update_issue_comment',
@@ -189,6 +194,10 @@ function shellWriteIn(source: string): Omit<ShellWrite, 'dir' | 'dirUnknown'> | 
       const titles = { approve: 'Approved a pull request', 'request-changes': 'Requested changes on a pull request', comment: 'Reviewed a pull request' };
       const failed = { approve: 'Tried to approve a pull request', 'request-changes': 'Tried to request changes on a pull request', comment: failedTitle };
       return { app, type, title: titles[verdict], failedTitle: failed[verdict], source, command: `${command} --${verdict}` };
+    }
+    // A Vercel deploy goes to production with --prod or --target production; without either, it's a preview.
+    if (type === 'deploy' && /(?:--prod\b|--target[=\s]+production\b)/.test(source)) {
+      return { app, type: 'production_deploy', title: 'Deployed to production', failedTitle: 'Tried to deploy to production', source, command: 'vercel deploy --prod' };
     }
     if (type === 'push' && /(?:--delete\b|\s:[\w/])/.test(source)) {
       return { app, type: 'branch_delete', title: 'Deleted a remote branch', failedTitle: 'Tried to delete a remote branch', source, command: `${command} --delete` };

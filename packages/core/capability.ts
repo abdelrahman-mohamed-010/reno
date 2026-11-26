@@ -247,7 +247,9 @@ function undo(item: CapabilityItem, setup: CapabilitySetup, time?: ReaderTime): 
   const plan = undoPlan(item, time);
   if (!plan) {
     if (item.result !== 'ok') return failed('undo');
-    return { status: 'none', reason: item.app === 'database' ? 'Reno doesn’t have access to your databases, so it can’t undo this change.' : 'There’s nothing for Reno to undo on this action.' };
+    return { status: 'none', reason: item.app === 'database' ? 'Reno doesn’t have access to your databases, so it can’t undo this change.'
+      : item.app === 'operations' ? 'Reno never has access to payments or infrastructure, so it can’t undo this change.'
+      : 'There’s nothing for Reno to undo on this action.' };
   }
   if (!plan.ok) {
     const status = undoGaps.find(([words]) => words.test(plan.reason))?.[1] ?? 'provider_limit';

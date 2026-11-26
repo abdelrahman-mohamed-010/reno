@@ -16,6 +16,19 @@ When an agent changes a database that isn't on your machine, Reno records the st
 
 Reads and databases on your own machine (`localhost`, Docker services, SQLite, `prisma migrate dev`) are never recorded. A shell client counts as remote only when the command names a remote host or connection string; `psql "$DATABASE_URL"` doesn't show where it points, so it is skipped. A PostgreSQL, MySQL, MongoDB or Redis MCP server doesn't say where it points either, so Reno keeps only its schema and destructive changes, without an alert. Destructive changes (deleting every row, dropping a table or column, emptying a table, resetting a database, deleting a branch) and changes Reno can tell are on production go to **Needs attention**; change that under **Settings → Capture and claims → Databases**. Database changes can't be undone from Reno.
 
+## Money and production
+
+Some agent actions are rare but can cost money or take production down. Reno records them as **Money and production**, from the command or MCP tool the agent used, without the service's credentials:
+
+- **Payments:** Stripe changes in live mode, such as refunds, charges and subscription changes (the `stripe` CLI with `--live` or a live key, and Stripe's MCP tools).
+- **DNS:** records added, changed or deleted in Cloudflare (`flarectl` and Cloudflare's MCP tools), Route 53 or Cloud DNS.
+- **Infrastructure:** `terraform`/`tofu`/`terragrunt apply` and `destroy`, `kubectl` and `helm` changes, and deletes with `aws`, `gcloud` and `gsutil` (also through their MCP tools).
+- **Packages:** `npm`, `pnpm`, `yarn` and `bun publish`, and `npm unpublish`.
+
+Stripe's test mode, reads, dry runs, and clusters, endpoints or registries on your own machine (kind, minikube, Docker Desktop, `localhost`) are never recorded. Payments, DNS, deleted infrastructure and published packages go to **Needs attention**; a Terraform apply or a Kubernetes change is recorded without an alert. Change that under **Settings → Capture and claims → Money and production**. Reno can't undo these changes.
+
+A Vercel deployment to production (`vercel --prod`, `--target production`, `promote`, `rollback`, or a production target in Vercel's MCP tools) is recorded as **Deployed to production** and goes to Needs attention; a preview deployment is recorded quietly.
+
 ## Workspaces and folders
 
 Open the workspace menu at the top of the sidebar and choose **New workspace**. To link a folder, open **Settings → Devices → Link folder**. Select a device and paste the full path, for example using **Copy as path** in Windows Explorer. Start or resume Claude Code on that device to confirm the link. Use a parent folder to cover its subfolders. If two linked folders overlap, the most specific folder wins. Activity from unmatched folders is ignored.

@@ -46,13 +46,14 @@ function verbs(item: Pick<Action, 'app' | 'type'>): { done: string; tried?: stri
     case 'delete': return { done: 'Deleted', tried: 'Tried to delete' };
     case 'draft': return { done: 'Drafted', tried: 'Tried to draft' };
   }
-  if (item.app === 'database') return { done: 'Ran' };
+  if (item.app === 'database' || item.app === 'operations') return { done: 'Ran' };
   switch (item.type) {
     case 'push': case 'push_files': return { done: 'Pushed', tried: 'Tried to push' };
     case 'force_push': return { done: 'Force-pushed', tried: 'Tried to force-push' };
     case 'pr_open': case 'create_pull_request': return { done: 'Opened', tried: 'Tried to open it' };
     case 'pr_merge': return { done: 'Merged', tried: 'Tried to merge' };
     case 'deploy': return { done: 'Deployed', tried: 'Tried to deploy' };
+    case 'production_deploy': return { done: 'Deployed to production', tried: 'Tried to deploy to production' };
     case 'issue_create': return { done: 'Created', tried: 'Tried to create it' };
     case 'issue_resolve': return { done: 'Resolved', tried: 'Tried to resolve it' };
     default: return { done: 'Succeeded' };
@@ -96,6 +97,14 @@ export function statusLine(item: Item, { now = Date.now(), clock = timeOf, looki
     const risky = item.refs.destructive || item.refs.environment === 'production';
     return { tone: risky ? 'warn' : 'ok', icon: risky ? 'attention' : 'good', text: `${done}${where}${item.refs.destructive ? ' · deletes data' : ''}` };
   }
+  if (item.app === 'operations') {
+    // What it risks is what matters here. A Terraform apply or a Kubernetes change is everyday work.
+    const risks: Record<string, string> = { payment: 'can move money', dns_change: 'changes how a domain resolves',
+      release: 'published for anyone to install', infra_destructive: 'deletes infrastructure' };
+    const where = item.refs.target ? ` on ${item.refs.target}` : '';
+    const risk = risks[item.type];
+    return { tone: risk ? 'warn' : 'ok', icon: risk ? 'attention' : 'good', text: `${done}${where}${risk ? ` · ${risk}` : ''}` };
+  }
   return { tone: 'ok', icon: 'good', text: looking ? `${done} · looking whether it’s still there…` : done };
 }
 
@@ -109,7 +118,7 @@ function failedText(item: Pick<Action, 'app' | 'type' | 'error'>) {
     : operation === 'post' ? 'The comment wasn’t posted.'
       : operation ? 'The comment change failed.'
         : item.type === 'push' || item.type === 'force_push' ? 'The push failed.'
-          : item.app === 'database' ? 'The database change failed.' : 'The tool call failed.';
+          : item.app === 'database' ? 'The database change failed.' : item.app === 'operations' ? 'The change failed.' : 'The tool call failed.';
   if (!item.error) return `${what} The tool reported an error without details.`;
   return `${what} ${item.type === 'push' || item.type === 'force_push' ? 'Git said:' : 'The tool said:'}`;
 }

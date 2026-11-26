@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import { z } from 'zod';
-import { classify, clean, commentOperation, databaseToolWrite, redact, shellWrites, type Capture, type ShellWrite } from '../core/index';
+import { classify, clean, commentOperation, databaseToolWrite, operationToolWrite, redact, shellWrites, type Capture, type ShellWrite } from '../core/index';
 import { captureSchema, contentLimit, refsSchema } from '../core/capture-schema';
 import { githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKeyFromUrl, linearReviewLocation } from '../core/comments';
 import { githubCommentPatch } from '../core/shell';
@@ -336,6 +336,10 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
       : [];
   const pushed = shell?.push;
   const change = remote?.change ?? (tool?.startsWith('mcp__') ? databaseToolWrite(tool, input) : undefined);
+  // A change that can cost money or take production down: Stripe, DNS, infrastructure, a published package (operations.ts).
+  const operation = remote?.operation ?? (tool?.startsWith('mcp__') && !change ? operationToolWrite(tool, input, response) : undefined);
+  // Vercel's tools say in their input when a deployment goes to production.
+  const vercelProduction = Boolean(tool?.startsWith('mcp__') && /vercel/i.test(tool) && (input.target === 'production' || input.prod === true));
   const url = safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url ?? response.message_link) ??
     // With several writes, a printed link may belong to another one.
     (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]));
@@ -372,6 +376,9 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     reviewers: reviewers.length ? reviewers : undefined,
     ...(change && { database: change.database, target: text(change.target, 200), environment: change.environment,
       destructive: change.severity === 'destructive' || undefined, change: text(change.title, 200) }),
+    ...(operation && { service: operation.service, operation: operation.kind, target: text(operation.target, 200),
+      destructive: operation.destructive || undefined, change: text(operation.title, 200) }),
+    ...(vercelProduction && { environment: 'production' as const }),
     url,
   });
   // A Slack upload's title names the file, not the place, so the channel comes first.
@@ -417,6 +424,8 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     content: pullRequest ? text(pullRequestText(input, remote?.source), contentLimit)
       : reviewText ? reviewText
       : change ? text(change.statement, contentLimit)
+      // The command itself, so the person sees exactly what ran ("terraform destroy -auto-approve").
+      : operation && remote ? text(remote.source, contentLimit)
       : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ??
         input.initial_comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), contentLimit) : undefined,
     ...(slackEdit && { refs: { ...refs, messageId: refs.messageId ?? text(input.ts ?? input.message_ts ?? input.messageTs ?? input.message_id ?? input.messageId, 40) } }),
