@@ -71,6 +71,12 @@ describe('collector: long messages are never dropped', () => {
     expect(await deliver(vi.fn(async () => reply(400)), message('Hi'))).toBe('done');
     expect(await deliver(vi.fn(async () => reply(409)), message('Hi'))).toBe('done');
   });
+
+  it('keeps the item queued when the server says to slow down, without shortening it', async () => {
+    const limited = vi.fn(async () => reply(429));
+    expect(await deliver(limited, message('A long reply.'.repeat(1_000)))).toBe('later');
+    expect(limited).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('collector: shortening text', () => {

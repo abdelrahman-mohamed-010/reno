@@ -15,6 +15,7 @@ import type * as auth from "../auth.js";
 import type * as capture_devices from "../capture/devices.js";
 import type * as capture_folders from "../capture/folders.js";
 import type * as capture_ingest from "../capture/ingest.js";
+import type * as capture_lib_ingestLimit from "../capture/lib/ingestLimit.js";
 import type * as capture_lib_messageEdits from "../capture/lib/messageEdits.js";
 import type * as capture_pullRequests from "../capture/pullRequests.js";
 import type * as claims_checking from "../claims/checking.js";
@@ -117,6 +118,7 @@ declare const fullApi: ApiFromModules<{
   "capture/devices": typeof capture_devices;
   "capture/folders": typeof capture_folders;
   "capture/ingest": typeof capture_ingest;
+  "capture/lib/ingestLimit": typeof capture_lib_ingestLimit;
   "capture/lib/messageEdits": typeof capture_lib_messageEdits;
   "capture/pullRequests": typeof capture_pullRequests;
   "claims/checking": typeof claims_checking;
