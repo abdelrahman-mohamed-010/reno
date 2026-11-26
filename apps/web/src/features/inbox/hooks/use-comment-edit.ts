@@ -12,6 +12,8 @@ export function useCommentEdit(item: Action, connected: boolean, workspaceId?: I
   const { toast } = useWorkspace();
   const noun = item.app === 'slack' ? 'Message' : 'Comment';
   const [draft, setDraft] = useState<string>();
+  // The editor says when it can't edit this text without changing its formatting: then there is only Cancel.
+  const [editable, setEditable] = useState(true);
   const scope = { id: item.id, workspaceId };
   const load = useMutation({
     mutationFn: () => prepare(scope),
@@ -25,14 +27,14 @@ export function useCommentEdit(item: Action, connected: boolean, workspaceId?: I
   const canEdit = connected && Boolean(editableComment(item));
   const original = load.data;
   return {
-    canEdit, current, draft, setDraft, loading: load.isPending, saving: save.isPending,
-    canSave: Boolean(draft?.trim()) && draft !== original?.body && !save.isPending && canEdit,
+    canEdit, current, draft, setDraft, loading: load.isPending, saving: save.isPending, editable, setEditable,
+    canSave: editable && Boolean(draft?.trim()) && draft !== original?.body && !save.isPending && canEdit,
     loadError: load.error ? readableError(load.error, `Reno couldn’t open this ${noun.toLowerCase()} for editing.`) : undefined,
     saveError: save.error ? readableError(save.error, `Reno couldn’t confirm the edit. Check the original ${noun.toLowerCase()} before retrying.`) : undefined,
-    open: () => { save.reset(); load.mutate(); },
-    cancel: () => { load.reset(); save.reset(); setDraft(undefined); },
+    open: () => { save.reset(); setEditable(true); load.mutate(); },
+    cancel: () => { load.reset(); save.reset(); setDraft(undefined); setEditable(true); },
     submit: () => {
-      if (canEdit && original && draft?.trim() && draft !== original.body && !save.isPending) save.mutate({ body: draft, version: original.version });
+      if (editable && canEdit && original && draft?.trim() && draft !== original.body && !save.isPending) save.mutate({ body: draft, version: original.version });
     },
     copy: async (body: string) => {
       try { await navigator.clipboard.writeText(body); toast(`${noun} copied`); }

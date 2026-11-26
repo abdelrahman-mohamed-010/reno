@@ -90,8 +90,12 @@ A workflow is a graph saved as JSON (`workflows.definition`), checked on every s
   their client, and writes never retry.
 - **Safety.** Steps that delete, close or post (`lib/steps/changes.ts`) run only on claims the claim engine confirmed
   false, only after the person opted in or approved it through "Ask me first", after a cancel window with Cancel (each
-  waiting change is its own entry in `workflowRuns.waiting`), after checking everything again, at most
-  5 an hour per workspace, and are listed in the run history with a way to reverse them where the provider allows.
+  waiting change is its own entry in `workflowRuns.waiting`), after checking everything again (the claim itself at the
+  provider too: one that holds now resolves and is left alone, and one Reno can't check is left alone), never on a claim
+  that resolved, at most 5 an hour per workspace, and are listed in the run history with a way to reverse them where the
+  provider allows. Undo, from a workflow or the inbox, looks first (`inbox/lib/undo.ts`): "not found" counts as deleted
+  only while the connection still sees the repository or issue, a comment someone edited since is left in place, and one
+  Undo runs at a time per item (`actions.undoLease`).
   Events a workflow causes (its re-check of a claim) start no workflows. Marking an item reviewed never hides a problem
   Reno or the person's rules found.
 - **History.** The run history reads the engine's step journal (`lib/history.ts`). Runs, and the engine's copy of

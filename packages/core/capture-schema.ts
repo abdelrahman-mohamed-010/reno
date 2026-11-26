@@ -2,6 +2,11 @@ import { z } from 'zod';
 import { databases } from './database';
 
 export const contentLimit = 20_000;
+/**
+ * The largest request body `/ingest` takes, in characters. It leaves room for the longest content once JSON escapes
+ * its quotes and line breaks. The collector shortens the text when a server refuses a body as too large.
+ */
+export const ingestLimit = 64_000;
 
 export const refsSchema = z.object({
   repo: z.string().max(160).optional(), pr: z.number().int().positive().optional(),

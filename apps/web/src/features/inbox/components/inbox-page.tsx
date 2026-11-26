@@ -1,5 +1,5 @@
 import {
-  ActivitySummary, Button, Field, Form, FormActions, GroupByMenu, Hint, Icon, IconButton, Input, Keys, Popover, PopoverContent, PopoverPortal, PopoverTrigger,
+  Button, Field, Form, FormActions, GroupByMenu, Hint, Icon, IconButton, Input, Keys, Popover, PopoverContent, PopoverPortal, PopoverTrigger,
 } from '@reno/ui';
 import { useShell } from '@/features/app-shell';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
@@ -21,23 +21,26 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const layout = useReviewLayout();
   const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, shown, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
-    showItem, showShortcuts, hasUnreviewed, markLoadedReviewed, advance, shortcuts, density, afterSnooze, view } = useInbox(attention);
+    showItem, showShortcuts, hasUnreviewed, markLoadedReviewed, advance, shortcuts, density, afterSnooze, view, chosen } = useInbox(attention);
   const above = useNewAbove(feed.results, filterKey);
   const viewTitle = attention ? 'Needs attention' : 'All actions';
-  const summary = snapshot.activity;
   const count = feed.results.length;
   const exhausted = feed.status === 'Exhausted';
+  // One meaning for every count: how many there are, never how many happen to be loaded. Needs attention says the same
+  // number as the sidebar; a list still loading more says nothing rather than "24+".
+  const unread = snapshot.unread;
+  const total = feed.status === 'LoadingFirstPage' ? undefined : exhausted ? (count || undefined)
+    : attention && !filtered && !view.current && unread?.attention ? `${unread.attention}${unread.partial ? '+' : ''}` : undefined;
 
   return <InboxLayout compact={compact} expanded={layout.expanded} listPanel={layout.listPanel} onListResize={layout.resizeList}
     list={<section className="inbox" data-density={density} aria-label={viewTitle}>
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
-        <h1>{view.current?.name ?? viewTitle} {feed.status !== 'LoadingFirstPage' && (count > 0 || exhausted) && <span>{count}{exhausted ? '' : '+'}</span>}</h1>
+        <h1>{view.current?.name ?? viewTitle} {total !== undefined && <span>{total}</span>}</h1>
         <Button size="sm" variant="ghost" disabled={!hasUnreviewed} onClick={markLoadedReviewed}>
-          <Icon name="checks" size={15}/>{exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed'}
+          <Icon name="checks" size={15}/>{exhausted ? 'Mark all reviewed' : 'Mark these reviewed'}
         </Button>
       </header>
-      {summary && summary.total > 0 && <ActivitySummary {...summary}/>}
       <div className="filters">
         {search && <Hint label="Clear the search"><Button size="sm" className="searchChip" aria-label={`Clear the search for ${search}`} onClick={() => changeFilters('q')}>
           <Icon name="search" size={13}/><span>{search}</span><Icon name="x" size={12}/>
@@ -82,6 +85,6 @@ export function InboxPage({ attention }: { attention: boolean }) {
     detail={<ReviewPane item={selected?.item} session={selected?.session} loading={loadingSelection || feed.status === 'LoadingFirstPage'}
       viewTitle={viewTitle} pager={{ index: Math.max(0, pageIndex), total: pageIndex < 0 ? 1 : shown, onMove: move }}
       sessionHref={selected && workspaceHref(sessionUrl(selected.item.sessionId), workspaceId)} onSessionLink={closeDetail}
-      openItem={openItem} advance={advance} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem} onSnoozed={afterSnooze}
+      openItem={openItem} advance={advance} markOnView={chosen} onBack={closeDetail} onReview={reviewAndNext} onShow={showItem} onSnoozed={afterSnooze}
       expanded={sidebarHidden} onExpand={compact ? undefined : toggleSidebar}/>}/>;
 }

@@ -79,7 +79,7 @@ describe('views in the app', () => {
   it('suggest a name from the filters', () => {
     const none = { review: undefined, result: undefined, agent: undefined, claims: undefined, note: undefined, snooze: undefined };
     expect(viewName({ attention: false, apps: ['slack'], sessions: [], search: '', advanced: { ...none, claims: 'false' }, date: { preset: '7d' } }))
-      .toBe('Not true claims in Slack · Last 7 days');
+      .toBe('Claims that didn’t match in Slack · Last 7 days');
     expect(viewName({ attention: true, apps: [], sessions: [], search: '', advanced: { ...none, result: 'error' } })).toBe('Failed writes');
   });
 });

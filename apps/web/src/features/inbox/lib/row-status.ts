@@ -1,23 +1,29 @@
-import { checkLabel, claimAlarm, claimNotes, claimStateLabels, plainPreview, slackToMarkdown, type Action, type ClaimCheck, type ClaimState } from '@reno/core';
+import {
+  checkLabel, claimNotes, claimStateLabels, commentOperation, displayTitle, itemResolved, openClaimAlarm, plainPreview, slackToMarkdown,
+  type Action, type ClaimCheck, type ClaimState,
+} from '@reno/core';
 import type { Tone } from '@reno/ui';
 
 export type StatusChip = { label: string; tone: Tone; claim?: boolean };
 
 /**
- * What a row says about its item: its problems, most serious first, so they stand out. An everyday action says
- * nothing (no "Captured" or "No claims"); an undone one says so, and one still being checked says that.
+ * What a row says about its item: its problems now, most serious first, so they stand out. An everyday action says
+ * nothing (no "Captured" or "No claims"); an undone one says so, and one still being checked says that. A claim that
+ * didn't match and resolved since (true now, fixed, deleted) is history: a quiet "Resolved".
+ * Color: amber means "this needs you" (failed, didn't match); red is kept for what destroys data, so it stays rare.
  */
 export function rowStatus(item: Action): StatusChip[] {
   if (item.undone && item.result !== 'error') return [{ label: 'Undone', tone: 'mute' }];
   const database = item.app === 'database';
   const problems: (StatusChip | false | undefined)[] = [
-    item.result === 'error' && { label: 'Failed', tone: 'bad' },
-    claimAlarm(item.claimState) && { label: claimStateLabels[item.claimState!], tone: 'bad', claim: true },
-    database && item.refs.destructive && { label: 'Destructive', tone: 'bad' },
+    database && item.refs.destructive && { label: 'Deletes data', tone: 'bad' },
+    item.result === 'error' && { label: 'Failed', tone: 'warn' },
+    openClaimAlarm(item) && { label: claimStateLabels[item.claimState!], tone: 'warn', claim: true },
     item.claimState === 'partly' && { label: claimStateLabels.partly, tone: 'warn', claim: true },
     Boolean(item.sentryOutcome?.events) && { label: 'New events', tone: 'warn' },
     Boolean(item.workflowFlag && !item.reviewed) && { label: 'Flagged', tone: 'warn' },
     database && !item.refs.destructive && item.refs.environment === 'production' && { label: 'Production', tone: 'warn' },
+    itemResolved(item) && { label: 'Resolved', tone: 'mute' },
   ];
   const found = problems.filter((chip): chip is StatusChip => Boolean(chip));
   if (found.length) return found;
@@ -44,8 +50,59 @@ export function claimEvidence(claims: ClaimForPreview[], limit = 2) {
     });
 }
 
-/** What a row or a timeline step previews: what the agent wrote, else its error, else where it went. */
-export function previewOf(item: Pick<Action, 'app' | 'content' | 'error' | 'destination' | 'slackNames'>) {
-  const text = item.content && plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content);
-  return text || item.error || item.destination;
+const slackId = /^[CDGUW][A-Z0-9]{7,}$/;
+const shellTool = /^(?:bash|powershell)$/i;
+
+/** Links said the way people say them: acme/web#24, ENG-12. Other links stay as they are. */
+const readableLinks = (text: string) => text
+  .replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)[^\s)]*/g, '$1#$2')
+  .replace(/https:\/\/linear\.app\/[^/\s]+\/issue\/([a-z][a-z0-9]*-\d+)[^\s)]*/gi, (_, key: string) => key.toUpperCase());
+
+type Previewed = Pick<Action, 'app' | 'type' | 'tool' | 'content' | 'error' | 'destination' | 'slackNames' | 'refs'>;
+
+/** Where an item is, by name: the Slack channel or person, or a destination that isn't a raw ID. Never a raw ID. */
+function placeByName(item: Previewed) {
+  if (item.app === 'slack') {
+    if (item.slackNames?.channel) return item.slackNames.channel;
+    if (item.destination && !slackId.test(item.destination)) return item.destination;
+    return (item.refs.channel ?? item.destination)?.startsWith('D') ? 'Direct message' : undefined;
+  }
+  return item.destination && !slackId.test(item.destination) ? item.destination : undefined;
+}
+
+/**
+ * What a row or a timeline step previews: what the agent wrote, with links said by name; else its error; else where it
+ * was. Never a raw Slack ID, and never a raw command (a push or a delete run in the shell shows where, not the command).
+ */
+export function previewOf(item: Previewed) {
+  return written(item) || item.error || placeByName(item);
+}
+
+function written(item: Previewed) {
+  const operation = commentOperation(item);
+  const command = shellTool.test(item.tool) && operation !== 'post' && operation !== 'edit';
+  const text = !command && item.content && plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content);
+  return text ? readableLinks(text) : undefined;
+}
+
+/** A row's second line: like `previewOf`, but when the title already says where (#27), the repository instead of "PR #27". */
+export function rowPreview(item: Previewed) {
+  return written(item) || item.error || (rowPlace(item) && item.refs.repo) || placeByName(item);
+}
+
+/** Where an action happened, said short for its row: #24, ENG-12, a Slack channel or person. */
+function rowPlace(item: Previewed) {
+  if (item.app === 'github') {
+    const number = item.refs.pr ?? Number(item.refs.issue?.match(/#?(\d+)$/)?.[1]);
+    return number ? `#${number}` : undefined;
+  }
+  if (item.app === 'linear') return item.refs.issue?.toUpperCase();
+  if (item.app === 'slack') return placeByName(item);
+}
+
+/** A row's title: what was done, and where when the title doesn't already say it ("Commented on a pull request · #24"). */
+export function rowTitle(item: Previewed & Pick<Action, 'title'>) {
+  const title = displayTitle(item);
+  const place = rowPlace(item);
+  return place && !title.includes(place) ? `${title} · ${place}` : title;
 }

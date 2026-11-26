@@ -118,7 +118,7 @@ describe('readiness', () => {
 
   it('lets Undo and corrections run only on confirmed false claims, after opting in', () => {
     const unsure = graph([node('t', 'trigger.claim_unsure'), node('u', 'act.undo', { optIn: true })], [edge('t', 'u')]);
-    expect(checkWorkflow(unsure, everything)).toEqual([{ nodeId: 'u', message: 'This step only runs on claims Reno confirmed are false. Start the workflow with “Claim isn’t true”.' }]);
+    expect(checkWorkflow(unsure, everything)).toEqual([{ nodeId: 'u', message: 'This step only runs on claims that didn’t match when sent. Start the workflow with “Claim didn’t match”.' }]);
     const notOptedIn = graph([node('t', 'trigger.claim_false'), node('u', 'act.undo'), node('c', 'act.correction')], [edge('t', 'u'), edge('u', 'c')]);
     expect(checkWorkflow(notOptedIn, everything).map(({ field }) => field)).toEqual(['optIn', 'optIn']);
     const nothing = graph([node('t', 'trigger.claim_false'), node('u', 'act.undo', { optIn: true, comments: false })], [edge('t', 'u')]);

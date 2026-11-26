@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
 import {
-  action, capture, changeMade, claimFields, folderStatus, githubInstallation, integrationProvider, legacyClaim, slackAccountConnection, pendingChange, provider, runStatus, sentryConnection,
+  action, capture, changeMade, claimFields, claimState, feedbackReason, folderStatus, githubInstallation, integrationProvider, legacyClaim, slackAccountConnection, pendingChange, provider, runStatus, sentryConnection,
   preferences, settings, workflowDefinition, workflowEvent, workspaceId,
 } from './validators';
 
@@ -54,6 +54,11 @@ export default defineSchema({
     .index('by_user_id', ['userId', 'id']).index('by_user_workspace', ['userId', 'workspaceId']).index('by_at', ['capture.at']),
   actions: defineTable({ userId: v.string(), workspaceId, ...action.fields,
     commentEditLease: v.optional(v.object({ id: v.string(), until: v.number() })),
+    // One Undo at a time: held while an Undo (yours or a workflow's) reads and deletes, so two can't run at once.
+    undoLease: v.optional(v.object({ id: v.string(), until: v.number() })),
+    // When Reno next looks at a message the agent sent for changes made outside it (+1 h, +6 h, +24 h after capture,
+    // only while the item is in Needs attention). Unset once there's nothing left to look at. See inbox/lib/live.ts.
+    liveWatch: v.optional(v.number()),
   })
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_session', ['userId', 'sessionId'])
     .index('by_user_workspace_reviewed_at', ['userId', 'workspaceId', 'reviewed', 'at'])
@@ -61,7 +66,7 @@ export default defineSchema({
     .index('by_user_workspace_session_at', ['userId', 'workspaceId', 'sessionId', 'at'])
     .index('by_user_workspace_comment', ['userId', 'workspaceId', 'app', 'refs.commentId'])
     .index('by_user_workspace_message', ['userId', 'workspaceId', 'app', 'refs.channel', 'refs.messageId'])
-    .index('by_user_id', ['userId', 'id']).index('by_at', ['at']),
+    .index('by_user_id', ['userId', 'id']).index('by_at', ['at']).index('by_live_watch', ['liveWatch']),
   // Retired claims feature, unchanged so existing rows stay valid until retention removes them. New claims use `statements`.
   claims: defineTable({ userId: v.string(), workspaceId, ...legacyClaim.fields, rechecks: v.optional(v.array(v.id('_scheduled_functions'))) })
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']).index('by_user_session', ['userId', 'sessionId'])
@@ -71,13 +76,27 @@ export default defineSchema({
     .index('by_user_workspace_at', ['userId', 'workspaceId', 'at'])
     .index('by_user_action_archive', ['userId', 'actionId', 'archivedAt'])
     .index('by_user_id', ['userId', 'id']).index('by_user_share', ['userId', 'shareKey']).index('by_at', ['at']),
+  // "Was Reno right?" on claims that didn't match: how Reno measures its own accuracy. No message text, quote or names.
+  // Retention doesn't remove these (no `by_at` index): the answers outlive the 7-day activity window on purpose.
+  claimFeedback: defineTable({
+    userId: v.string(), workspaceId, actionId: v.string(), statementId: v.string(), shareKey: v.string(),
+    // The check that didn't match ('pr.merged'), the verdict rated, and how long after the message Reno first looked.
+    check: v.string(), verdict: claimState, lagMs: v.number(),
+    right: v.boolean(), reason: v.optional(feedbackReason), at: v.number(),
+  }).index('by_user_statement', ['userId', 'statementId']).index('by_user_action', ['userId', 'actionId'])
+    .index('by_user_workspace_at', ['userId', 'workspaceId', 'at']),
   // AI calls and tokens per person, workspace and month (UTC). Rows from before workspaces were counted have none.
   aiUsage: defineTable({ userId: v.string(), workspaceId, month: v.string(), calls: v.number(), inputTokens: v.number(), outputTokens: v.number() })
     .index('by_user_month', ['userId', 'month']),
   deliveries: defineTable({ provider, id: v.string(), at: v.number() })
     .index('by_provider_id', ['provider', 'id']).index('by_at', ['at']),
-  notifications: defineTable({ userId: v.string(), key: v.string(), at: v.number(), target: v.optional(v.string()), channel: v.optional(v.string()), ts: v.optional(v.string()) })
-    .index('by_user_key', ['userId', 'key']).index('by_at', ['at']),
+  // Messages Reno sent, once per key. A thread Reno started about an item (`thread:<item>:<destination>`) also names the
+  // item (`actionId`), so a follow-up finds every thread about it.
+  notifications: defineTable({
+    userId: v.string(), key: v.string(), at: v.number(), target: v.optional(v.string()), channel: v.optional(v.string()), ts: v.optional(v.string()),
+    actionId: v.optional(v.string()),
+  })
+    .index('by_user_key', ['userId', 'key']).index('by_user_action', ['userId', 'actionId']).index('by_at', ['at']),
   // What Reno does when something happens. See docs/workflows-plan.md.
   workflows: defineTable({
     userId: v.string(), workspaceId, name: v.string(), enabled: v.boolean(),

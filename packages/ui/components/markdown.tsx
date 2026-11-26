@@ -1,7 +1,8 @@
+import { useRef, useState, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
-import { Icon, Textarea, type IconName } from '../primitives';
+import { Icon, IconButton, Textarea, type IconName } from '../primitives';
 
 // GitHub's alerts: a quote that starts with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION].
 const alerts: Record<string, { title: string; icon: IconName }> = {
@@ -29,6 +30,23 @@ function remarkAlerts() {
   return walk;
 }
 
+/** A code block, as Slack and GitHub show one: on a tint, no frame, with Copy when you point at it (always on touch). */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const block = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    const text = block.current?.textContent ?? '';
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }, () => undefined);
+  };
+  return <div className="mdCode">
+    <pre ref={block}>{children}</pre>
+    <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy code'} size="sm" className="mdCodeCopy" onClick={copy}/>
+  </div>;
+}
+
 // Agent-written text is untrusted: raw HTML is never rendered (react-markdown escapes it), only safe link
 // protocols are kept (react-markdown's default), and remote images are never loaded, so a comment can't track readers.
 const components: Components = {
@@ -43,6 +61,7 @@ const components: Components = {
   h5: ({ children }) => <p className="mdHeading">{children}</p>,
   h6: ({ children }) => <p className="mdHeading">{children}</p>,
   table: ({ children }) => <div className="mdTable"><table>{children}</table></div>,
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   input: ({ checked }) => <input type="checkbox" checked={Boolean(checked)} disabled readOnly aria-label={checked ? 'Done' : 'Not done'}/>,
   blockquote: ({ node, children }) => {
     const alert = alerts[String(node?.properties?.dataAlert ?? '')];

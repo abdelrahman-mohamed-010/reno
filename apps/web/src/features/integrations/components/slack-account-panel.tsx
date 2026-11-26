@@ -25,7 +25,7 @@ export function SlackAccountPanel({ scope, connection }: { scope: Pick<Workspace
         description={slack.editable.length
           ? `Delete messages the agent sent as you. Edit them in: ${slack.editable.join(', ').toLowerCase()}.`
           : 'Delete messages the agent sent as you. To edit them too, add a history scope such as channels:history.'}/>
-      <SettingRow label="Post corrections as you" description="Corrections are written as you (“I’m looking into it”). Off: they come from the Reno app.">
+      <SettingRow label="Post corrections as you" description="Corrections you post go out from your Slack account, as you. Off: they come from the Reno app.">
         <Switch label="Post corrections as you" checked={account.correctionsAsYou} disabled={slack.busy} onChange={slack.setCorrectionsAsYou}/>
       </SettingRow>
       {account.warning && <Callout size="sm" tone="warn">{account.warning}</Callout>}

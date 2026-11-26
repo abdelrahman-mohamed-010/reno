@@ -71,7 +71,6 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
   const saved = useSavedViews();
   const inWorkflows = /^\/workflows(?:\/(?!(?:runs|templates|settings)(?:\/|$))[^/]+.*)?$/.test(pathname);
   const overview = snapshot.unread;
-  const total = overview?.total ?? 0;
   const attention = overview?.attention ?? 0;
   const count = (value: number) => value ? overview?.partial ? `${value}+` : value : undefined;
   const collectorLinked = snapshot.machines.some((machine) => !machine.revokedAt);
@@ -97,7 +96,8 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <nav className="nav" aria-label="Workspace" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.inbox)} icon="attention" count={count(attention)}
         hot={attention > 0} keys="g>i" active={saved.viewOpen ? false : undefined}>Needs attention</NavItem>
-      <NavItem href={pageUrl(routes.all)} icon="layers" count={count(total)} keys="g>a" active={saved.viewOpen ? false : undefined}>All actions</NavItem>
+      {/* Only Needs attention has a count: it's the queue. Everything agents did isn't a to-do list. */}
+      <NavItem href={pageUrl(routes.all)} icon="layers" keys="g>a" active={saved.viewOpen ? false : undefined}>All actions</NavItem>
       {saved.views.length > 0 && <>
         <div className="navLabel">Views</div>
         {saved.views.map((view) => <div key={view.id} className="viewItem">

@@ -54,57 +54,6 @@
 .inboxBar > .uiButton:last-child {
   @apply ml-auto;
 }
-.digest {
-  @apply bg-panel-2;
-  @apply [border:1px_solid_var(--line)];
-  @apply rounded-(--radius-card);
-  @apply [margin:var(--space-6)_var(--space-6)_var(--space-2)];
-  @apply [padding:var(--space-5)_var(--space-6)];
-}
-.digest strong {
-  @apply text-[length:var(--text-xl)];
-  @apply font-semibold;
-}
-.stack {
-  @apply flex;
-  @apply h-[6px];
-  @apply gap-[1px];
-  @apply rounded-(--radius-chip);
-  @apply overflow-hidden;
-  @apply [margin:var(--space-4)_0_var(--space-3)];
-}
-.stack i {
-  @apply flex-1;
-}
-.stack .bad, .swatch.bad {
-  @apply bg-bad;
-}
-.stack .warn, .swatch.warn {
-  @apply bg-warn-mark;
-}
-.stack .ok, .swatch.ok {
-  @apply bg-ok;
-}
-.legend {
-  @apply flex;
-  @apply flex-wrap;
-  @apply [gap:var(--space-2)_var(--space-5)];
-  @apply text-ink-3;
-  @apply text-[length:var(--text-xs)];
-}
-.legend > span {
-  @apply inline-flex;
-  @apply items-center;
-  @apply gap-(--space-2);
-}
-.legendSessions {
-  @apply ml-auto;
-}
-.swatch {
-  @apply w-[7px];
-  @apply h-[7px];
-  @apply rounded-(--radius-chip);
-}
 .filters {
   @apply flex;
   @apply flex-wrap;
@@ -202,8 +151,12 @@
   @apply text-brand;
   @apply [font:600_var(--text-xs)/1_var(--mono)];
 }
+/* Not reviewed yet: a dot in the row's left margin, beside the app icon, so the title never shifts. */
 .unreadDot {
-  @apply flex-none;
+  @apply absolute;
+  @apply left-[5px];
+  @apply top-1/2;
+  @apply -translate-y-1/2;
   @apply w-[6px];
   @apply h-[6px];
   @apply rounded-[50%];
@@ -214,7 +167,8 @@
   @apply text-right;
   @apply whitespace-nowrap;
   @apply text-ink-3;
-  @apply [font:var(--text-xs)/1_var(--mono)];
+  /* Times read in the normal font, like Slack and GitHub: rows, the card, the timeline. */
+  @apply [font:var(--text-sm)/1_var(--font)];
 }
 .rowStatus {
   @apply justify-self-end;
@@ -264,6 +218,11 @@
   @apply text-ink-3;
   @apply [font:var(--text-xs)/1_var(--mono)];
 }
+/* A fixed width, so the arrows and the tools beside them don't move from "9 / 24" to "10 / 24". */
+.pager > span {
+  @apply min-w-[8ch];
+  @apply text-right;
+}
 .pager .uiIconButton {
   @apply w-[26px];
 }
@@ -279,6 +238,7 @@
 .reviewCard {
   @apply mx-auto max-w-[920px];
 }
+/* The row above the title: the agent, the session, the item's chips, and when. */
 .reviewMeta {
   @apply flex;
   @apply items-center;
@@ -286,6 +246,7 @@
   @apply [padding:var(--space-6)_var(--space-8)];
   @apply [border-bottom:1px_solid_var(--line-2)];
   @apply flex-wrap;
+  @apply min-w-0;
 }
 .agent, .reviewSub span {
   @apply inline-flex;
@@ -297,6 +258,20 @@
   @apply font-semibold;
   @apply whitespace-nowrap;
 }
+.reviewSub {
+  @apply flex;
+  @apply flex-wrap;
+  @apply [gap:var(--space-4)_var(--space-6)];
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
+  @apply mt-(--space-3);
+}
+.inlineLink {
+  @apply text-brand;
+  @apply underline;
+  @apply [text-underline-offset:2px];
+}
+/* A session's full name, shortened only when the row can't fit it. */
 .sessionTag {
   @apply inline-flex;
   @apply items-center;
@@ -306,8 +281,15 @@
   @apply text-[length:var(--text-xs)];
   @apply [border:1px_solid_var(--line)];
   @apply rounded-(--radius-input);
-  @apply max-w-[150px];
+  @apply max-w-full;
+  @apply min-w-0;
   @apply overflow-hidden;
+  @apply whitespace-nowrap;
+}
+.sessionLabel, a.sessionTag > span:last-child {
+  @apply min-w-0;
+  @apply overflow-hidden;
+  @apply text-ellipsis;
   @apply whitespace-nowrap;
 }
 a.sessionTag:hover {
@@ -320,8 +302,15 @@ a.sessionTag:hover {
   @apply whitespace-nowrap;
 }
 .reviewTime time {
-  @apply [font-family:var(--mono)];
   @apply whitespace-nowrap;
+}
+/* Undo in the item's toolbar, when it can run: red, since it removes what the agent posted. */
+.undoTool.uiIconButton {
+  @apply text-bad;
+}
+.undoTool.uiIconButton:hover:not(:disabled, [aria-disabled="true"]) {
+  @apply bg-bad-bg;
+  @apply text-bad;
 }
 .openIcon.uiButton {
   @apply min-h-[18px];
@@ -329,7 +318,7 @@ a.sessionTag:hover {
   @apply p-0;
 }
 .reviewBody {
-  @apply p-(--space-8);
+  @apply [padding:var(--space-8)_var(--space-8)_var(--space-10)];
 }
 .reviewTitle {
   @apply flex;
@@ -343,25 +332,18 @@ a.sessionTag:hover {
   @apply [overflow-wrap:anywhere];
 }
 .destination {
-  @apply [font:500_var(--text-xl)/1.35_var(--mono)];
+  @apply font-medium;
   @apply text-ink-2;
-}
-.reviewSub {
-  @apply flex;
-  @apply flex-wrap;
-  @apply [gap:var(--space-4)_var(--space-6)];
-  @apply text-[length:var(--text-sm)];
-  @apply text-ink-3;
-  @apply mt-(--space-3);
 }
 .reviewSection {
   @apply mt-(--space-7);
 }
 .sectionLabel {
   @apply flex;
+  @apply flex-wrap;
   @apply items-center;
   @apply justify-between;
-  @apply gap-(--space-4);
+  @apply [gap:var(--space-1)_var(--space-4)];
   @apply text-ink-3;
   @apply text-[length:var(--text-sm)];
   @apply mb-(--space-3);
@@ -375,6 +357,8 @@ a.sessionTag:hover {
   @apply text-[length:var(--text-sm)];
 }
 .sectionLabel > span {
+  @apply min-w-0;
+  @apply max-w-full;
   @apply overflow-hidden;
   @apply text-ellipsis;
   @apply whitespace-nowrap;
@@ -384,19 +368,30 @@ a.sessionTag:hover {
   @apply rounded-(--radius-card);
   @apply overflow-hidden;
 }
-.messageHead {
-  @apply flex;
-  @apply items-center;
-  @apply gap-(--space-3);
-  @apply [padding:var(--space-3)_var(--space-5)];
-  @apply [border-bottom:1px_solid_var(--line-2)];
-  @apply bg-panel-2;
-  @apply text-[length:var(--text-sm)];
+.message {
+  @apply relative;
 }
-.messageHead span {
-  @apply ml-auto;
+/* The message's menu, at the end of its author line, in the frame's top corner. Content keeps clear of it. */
+.messageMenu {
+  @apply absolute;
+  @apply top-(--space-4);
+  @apply right-(--space-4);
+  @apply [z-index:1];
+}
+.message[data-menu] .messageAuthor {
+  @apply pr-(--space-11);
+}
+.message[data-menu] .messagePlaceholder, .message[data-menu] .messageSkeleton, .message[data-menu] .commentEditorBar {
+  @apply pr-[40px];
+}
+.messageBadge {
   @apply text-ink-3;
+  @apply text-[length:var(--text-sm)];
   @apply whitespace-nowrap;
+}
+.messageBadge::before {
+  @apply [content:"·"];
+  @apply mr-(--space-3);
 }
 .messageContent {
   @apply flex;
@@ -425,7 +420,7 @@ a.sessionTag:hover {
 .messageAuthor time {
   @apply text-ink-3;
   @apply whitespace-nowrap;
-  @apply [font:var(--text-xs)/1_var(--mono)];
+  @apply [font:var(--text-sm)/1_var(--font)];
 }
 .messageContent p {
   @apply text-[length:var(--text-xl)];
@@ -454,11 +449,106 @@ a.sessionTag:hover {
   @apply [margin:var(--space-1)_0_0];
   @apply [overflow-wrap:anywhere];
 }
-.reviewFooter {
+/* Details: one label and value per row. */
+.properties.rows {
+  @apply [grid-template-columns:minmax(0,1fr)];
+}
+.properties.rows div {
+  @apply grid;
+  @apply [grid-template-columns:minmax(96px,150px)_minmax(0,1fr)];
+  @apply gap-(--space-6);
+}
+.properties.rows div+div {
+  @apply [border-left:0];
+  @apply [border-top:1px_solid_var(--line-2)];
+}
+.properties.rows dt {
+  @apply text-[length:var(--text-sm)];
+}
+.properties.rows dd {
+  @apply m-0;
+}
+/* The actions stay at the bottom of the pane, lined up with the card above. */
+.reviewBar {
   @apply flex;
-  @apply gap-(--space-3);
+  @apply flex-none;
   @apply flex-wrap;
-  @apply px-(--space-8) pb-(--space-8);
+  @apply items-center;
+  @apply [gap:var(--space-4)_var(--space-3)];
+  @apply [padding:var(--space-5)_max(var(--space-8),calc((100%_-_920px)/2_+_var(--space-8)))];
+  @apply [border-top:1px_solid_var(--line)];
+  @apply bg-panel;
+}
+.reviewBar .barMore {
+  @apply ml-auto;
+}
+.barReason {
+  @apply [flex:1_1_220px];
+  @apply min-w-0;
+  @apply text-ink-3;
+  @apply text-[length:var(--text-sm)];
+}
+.barReason a {
+  @apply text-brand;
+  @apply underline;
+  @apply [text-underline-offset:2px];
+  @apply whitespace-nowrap;
+}
+/* What needs you: one plain sentence per reason, then the most useful action. */
+.needsList {
+  @apply grid;
+  @apply gap-(--space-4);
+}
+.needsList pre {
+  @apply mt-(--space-3);
+  @apply max-h-[180px];
+  @apply whitespace-pre-wrap;
+  @apply [overflow-wrap:anywhere];
+}
+.needsActions {
+  @apply flex;
+  @apply flex-wrap;
+  @apply items-center;
+  @apply gap-(--space-3);
+  @apply mt-(--space-5);
+}
+.quietLine {
+  @apply flex;
+  @apply items-start;
+  @apply gap-(--space-3);
+  @apply mt-(--space-7);
+  @apply text-ink-3;
+}
+.quietLine > svg {
+  @apply mt-[2px] flex-none;
+}
+/* What happened to the record since: edits, deletes, earlier versions. */
+.recordHistory {
+  @apply grid;
+  @apply gap-(--space-3);
+  @apply mt-(--space-5);
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
+}
+.recordHistory li {
+  @apply flex;
+  @apply items-start;
+  @apply gap-(--space-3);
+}
+.recordHistory li > svg {
+  @apply mt-[1px] flex-none;
+}
+.confirmBody {
+  @apply grid;
+  @apply gap-(--space-5);
+}
+.confirmQuote {
+  @apply [border-left:3px_solid_var(--line)];
+  @apply [padding:var(--space-3)_var(--space-6)];
+  @apply bg-panel-2;
+  @apply rounded-(--radius-input);
+  @apply text-ink;
+  @apply [overflow-wrap:anywhere];
 }
 .footnote {
   @apply flex;
@@ -524,7 +614,7 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .timelineDot {
   position: absolute; left: 11px; width: 9px; height: 9px; border: 1.5px solid var(--ink-4); border-radius: 50%; background: var(--panel);
 }
-.timelineRow time { flex: none; width: var(--clock, 5ch); white-space: nowrap; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
+.timelineRow time { flex: none; width: var(--clock, 5ch); white-space: nowrap; color: var(--ink-3); font: var(--text-sm)/1 var(--font); }
 .timelineRow > img, .timelineRow > svg { flex: none; }
 .timelineTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timelineEnd { display: flex; flex: none; align-items: center; gap: var(--space-3); margin-left: auto; padding-left: var(--space-3); }
@@ -536,7 +626,7 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 [data-current] .timelineDot {
   border-color: var(--brand); background: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent);
 }
-.timelineGap { display: block; padding: var(--space-2) 0 var(--space-2) 32px; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
+.timelineGap { display: block; padding: var(--space-2) 0 var(--space-2) 32px; color: var(--ink-3); font: var(--text-xs)/1 var(--font); }
 .timelineMore { padding-left: 24px; }
 .timelineMore .uiButton { color: var(--ink-3); }
 .timelineWhole { display: inline-block; margin: var(--space-3) 0 0 32px; font-size: var(--text-sm); }
@@ -551,7 +641,7 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .stepPeekHead { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .stepPeekHead > img, .stepPeekHead > svg { flex: none; }
 .stepPeekHead strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.stepPeekHead time { flex: none; margin-left: auto; color: var(--ink-3); font: var(--text-xs)/1 var(--mono); }
+.stepPeekHead time { flex: none; margin-left: auto; color: var(--ink-3); font: var(--text-sm)/1 var(--font); }
 .stepPeekText { display: -webkit-box; overflow: hidden; color: var(--ink-2); line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow-wrap: anywhere; }
 .stepPeekFoot { display: flex; align-items: center; gap: var(--space-3); min-height: 28px; }
 .stepPeekFoot .uiButton { gap: var(--space-2); margin-left: auto; margin-right: calc(var(--space-3) * -1); }

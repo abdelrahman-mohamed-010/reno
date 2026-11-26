@@ -29,6 +29,7 @@ function firstDay(start: Preferences['weekStart']): 0 | 1 | 2 | 3 | 4 | 5 | 6 | 
 
 // The person's formats, set by the workspace shell from their preferences before the page renders.
 let applied = '';
+let hour12: boolean | undefined = defaultPreferences.timeFormat === 'system' ? undefined : defaultPreferences.timeFormat === '12h';
 let time = clock(defaultPreferences.timeFormat);
 let day = calendar(defaultPreferences.dateFormat);
 let week = firstDay(defaultPreferences.weekStart);
@@ -38,6 +39,7 @@ export function applyFormats({ timeFormat, dateFormat, weekStart }: Format) {
   if (key === applied) return;
   applied = key;
   time = clock(timeFormat);
+  hour12 = timeFormat === 'system' ? undefined : timeFormat === '12h';
   day = calendar(dateFormat);
   week = firstDay(weekStart);
 }
@@ -49,8 +51,16 @@ export const dateExample = (format: Preferences['dateFormat'], value = Date.now(
 export const timeOf = (value: number) => time(value);
 export const dateOf = (value: number) => day(value);
 export const weekStartsOn = () => week;
-/** The inbox's day heading: "Today", or the date. */
-export const dayTitle = (value: number) => new Date(value).toDateString() === new Date().toDateString() ? 'Today' : dateOf(value);
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+/** The inbox's day heading: "Today", "Yesterday", or the day and date ("Tue, Nov 24"), in the person's date format. */
+export function dayTitle(value: number, now = Date.now()) {
+  const day = new Date(value).toDateString();
+  if (day === new Date(now).toDateString()) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === yesterday.toDateString()) return 'Yesterday';
+  return `${weekday.format(value)}, ${dateOf(value)}`;
+}
 export const activityTime = (value: number) => ({ text: timeOf(value), dateTime: new Date(value).toISOString() });
 
 /** "14:05" today, "Nov 18, 14:05" on another day. */
@@ -65,6 +75,23 @@ export function fullWhenOf(value: number) {
   const year = String(new Date(value).getFullYear());
   return `${date.includes(year) ? date : `${date} ${year}`}, ${timeOf(value)}`;
 }
+
+/** "just now", "2 min ago", "3 h ago", or the day and time for anything older than a day. */
+export function agoOf(value: number, now = Date.now()) {
+  const minutes = Math.round((now - value) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.round(minutes / 60)} h ago`;
+  return whenOf(value, now);
+}
+
+/** The browser's time zone, so the server writes times (a correction's "posted at 5:31 PM") the way you read them. */
+export function browserTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
+}
+
+/** How you read times, for words written by @reno/core (an Undo's reason, a resolved claim): your zone and clock. */
+export const readerTime = () => ({ timeZone: browserTimeZone(), hour12 });
 
 /** "in 8 min" or "in 45 s" until a time, never negative. */
 export function untilOf(value: number, now = Date.now()) {

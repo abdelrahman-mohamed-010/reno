@@ -3,7 +3,9 @@
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { checkable, claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext } from '../../packages/core/index';
+import {
+  checkable, claimMode, claimNotes, claimSource, combine, firstRunAt, groundStatements, sentAt, shareSignature, textReferences, type Action, type ClaimCheck, type ClaimContext,
+} from '../../packages/core/index';
 import { githubCommentLocation, linearReviewLocation } from '../../packages/core/comments';
 import { aiMonth } from '../../packages/core/index';
 import { aiMonthlyLimit, aiSetup, limitReached } from '../model/ai';
@@ -216,7 +218,8 @@ export const save = internalMutation({
     if (!item || item.workspaceId !== workspaceId || item.agentEdit?.revision !== revision) return;
     if (await currentClaims(ctx, userId, actionId).first()) return;
     const now = Date.now();
-    const at = item.agentEdit?.at ?? item.at;
+    // Claims are judged as of this moment: Slack's own time for the message when Reno has it.
+    const at = sentAt(item);
     for (const [index, statement] of statements.entries()) {
       const checks = statement.checks.map((check) => ({ ...check, nextAt: firstRunAt(check as ClaimCheck, at, now) }));
       const { state, verified } = combine(checks as ClaimCheck[]);

@@ -13,7 +13,7 @@ export const messageFields = {
   repository: { needs: 'item', label: 'The repository', sample: 'acme/web' },
   agent: { needs: 'item', label: 'The agent', sample: 'Claude Code' },
   claim: { needs: 'claim', label: 'What the agent claimed', sample: '#42 is merged' },
-  result: { needs: 'claim', label: 'What Reno found', sample: 'Not true' },
+  result: { needs: 'claim', label: 'What Reno found', sample: 'Didn’t match' },
   correction: { needs: 'claim', label: 'Reno’s suggested correction', sample: 'Correction: #42 isn’t merged yet.' },
 } as const satisfies Record<string, { needs?: EventSubject; label: string; sample: string }>;
 export type MessageField = keyof typeof messageFields;

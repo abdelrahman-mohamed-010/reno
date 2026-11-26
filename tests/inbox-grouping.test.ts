@@ -23,8 +23,8 @@ describe('grouping the inbox', () => {
     const [, api] = groups;
     expect(api.rows.map(({ item }) => item.id)).toEqual(['api-1', 'api-2', 'api-3']);
     expect(api).toMatchObject({ title: 'fix/session-timeout', detail: 'acme/api', latest: 40, unreviewed: 2,
-      problems: [{ label: '1 false claim', tone: 'bad' }] });
-    expect(groups[0].problems).toEqual([{ label: '1 failed', tone: 'bad' }]);
+      problems: [{ label: '1 didn’t match', tone: 'warn' }] });
+    expect(groups[0].problems).toEqual([{ label: '1 failed', tone: 'warn' }]);
   });
 
   it('groups by repository, newest first, counting sessions', () => {

@@ -110,11 +110,11 @@ describe('statements are only checked for what they say', () => {
       .toMatchObject({ state: 'unavailable', unavailable: 'not_linked' });
   });
 
-  it('checks a file the message says changed', () => {
+  it('lists what a change contains as not checked: it isn’t a claim about state', () => {
     const text = 'The auth-flow SKILL.md lines are updated to match.';
     const subject = { repo: 'acme/web', pr: 314 };
     expect(groundStatements([statement(text, [{ name: 'pr.diff_contains', pr: 314, terms: ['SKILL.md'] }])], context(text, { subject, prs: [subject] }))[0].checks[0])
-      .toMatchObject({ state: 'pending', args: { pr: 314, terms: ['SKILL.md'] } });
+      .toMatchObject({ name: 'unsupported', state: 'unavailable', unavailable: 'unsupported', args: { what: 'what the pull request changes' } });
   });
 });
 
@@ -137,11 +137,10 @@ describe('checks against GitHub', () => {
     expect(await runCheck(check, connections(), Date.now())).toMatchObject({ state: 'unavailable', unavailable: 'not_linked' });
   });
 
-  it('finds a changed file among the pull request’s files', async () => {
+  it('finishes a diff check saved before Reno stopped checking them as not checked, never false', async () => {
     github({ '/repos/acme/web/pulls/314': { ...pull, html_url: 'https://github.com/acme/web/pull/314' },
       '/pulls/314/files': [{ filename: '.claude/skills/auth-flow/SKILL.md', status: 'modified', patch: '@@\n+new line' }] });
-    const check = (terms: string[]) => ({ name: 'pr.diff_contains' as const, args: { repo: 'acme/web', pr: 314, terms }, state: 'pending' as const, evidence: [], runs: 0, done: false });
-    expect(await runCheck(check(['SKILL.md']), connections(), Date.now())).toMatchObject({ state: 'holds' });
-    expect(await runCheck(check(['README.md']), connections(), Date.now())).toMatchObject({ state: 'fails' });
+    const check = { name: 'pr.diff_contains' as const, args: { repo: 'acme/web', pr: 314, terms: ['README.md'] }, state: 'pending' as const, evidence: [], runs: 0, done: false };
+    expect(await runCheck(check, connections(), Date.now())).toMatchObject({ state: 'unavailable', unavailable: 'unsupported' });
   });
 });

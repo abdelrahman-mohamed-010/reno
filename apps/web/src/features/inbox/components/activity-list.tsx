@@ -15,8 +15,8 @@ export function ActivityList({ listRef, feed, filtered, selected, selectItem, se
   const { empty } = useActivityList({ feed, filtered, attention });
   // Phones get swipes; wider screens keep plain rows.
   const compact = useCompactLayout();
-  const rows = (group: Inbox['groups'][number]) => group.rows.map(({ item, session }) => {
-    const row = <FeedRow key={item.id} item={item} session={session} active={item.id === selected?.item.id} selected={selection.includes(item.id)}
+  const rows = (group: Inbox['groups'][number]) => group.rows.map(({ item }) => {
+    const row = <FeedRow key={item.id} item={item} active={item.id === selected?.item.id} selected={selection.includes(item.id)}
       onOpen={() => selectItem(item)} onSelect={() => toggleSelect(item)}/>;
     return compact
       ? <SwipeRow key={item.id} reviewed={Boolean(item.reviewed)} onReview={() => toggleReviewed(item)} onOpen={() => selectItem(item)}>{row}</SwipeRow>

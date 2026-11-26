@@ -63,7 +63,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
   await accountDialog.getByRole('button', { name: 'Delete my data' }).click();
   await page.getByRole('alertdialog', { name: 'Delete my data' }).getByRole('button', { name: 'Cancel' }).click();
   await expect(accountDialog).toBeVisible();
-  await accountDialog.getByRole('button', { name: 'Close dialog' }).click();
+  await accountDialog.getByRole('button', { name: 'Close settings' }).click();
   await expect(accountDialog).toHaveCount(0);
   await expect(accountMenu).toBeFocused();
   const themeToggle = page.locator('.sidebarActions').getByRole('button', { name: 'Dark mode' });
@@ -112,10 +112,10 @@ test('mobile live workspace and integration setup fit at 390px', async ({ page }
   await register(page);
   await page.getByRole('link', { name: 'Open inbox' }).click();
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'You’re caught up' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing needs you' })).toBeVisible();
   expect(await page.locator('body').evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: 'Open navigation' }).click();
-  await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^No agent linked/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dark mode' })).toBeVisible();
   const navigation = page.getByRole('navigation', { name: 'Workspace' });
   await expect(navigation).toHaveCSS('scrollbar-width', 'none');
@@ -239,7 +239,7 @@ test('updates a workspace profile from the expandable Settings menu', async ({ p
   await expect(page).toHaveURL(/\/settings\/rules$/);
   await page.getByRole('link', { name: 'Needs attention' }).click();
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
-  await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^No agent linked/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
   await expect(sidebar.getByRole('link', { name: 'Sessions', exact: true })).toHaveCount(0);
   const inbox = page.getByRole('region', { name: 'Needs attention' });
@@ -412,8 +412,10 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByRole('heading', { name: 'No actions yet' })).toBeVisible();
     await cli(['capture'], payload);
     await cli(['capture'], payload);
-    await expect(page.getByRole('heading', { name: 'Post to Slack · #reno-test' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'Sent a message in #reno-test' })).toBeVisible({ timeout: 15_000 });
+    // Rows are looked up in the list: the open item's session timeline names the same actions as buttons.
+    const actionList = page.getByRole('region', { name: 'All actions', exact: true });
+    await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(1);
     await expect(page.getByText('/private/example.txt')).toHaveCount(0);
     // Cursor's agent: its own hook records the call. The same call arriving through the imported Claude hook is ignored.
     // It reuses the test's session ID so the session filters checked below still see one Project Alpha session.
@@ -422,10 +424,11 @@ test('installs with npx across Claude profiles and routes activity to the right 
       tool_input: JSON.stringify({ channel: '#cursor-test', text: 'Sent from Cursor.' }), result_json: JSON.stringify({ ok: true, channel: 'C012345', ts: '12345678.000002' }) };
     await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command], cursorCall);
     await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cursorCommand], cursorCall);
-    await expect(page.getByRole('button', { name: /Sent a message in #cursor-test/ })).toHaveCount(1, { timeout: 15_000 });
-    await page.getByRole('button', { name: /Sent a message in #cursor-test/ }).click();
+    await expect(actionList.getByRole('button', { name: /Sent a message in #cursor-test/ })).toHaveCount(1, { timeout: 15_000 });
+    await actionList.getByRole('button', { name: /Sent a message in #cursor-test/ }).click();
     await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Cursor', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'All actions 2', exact: true })).toBeVisible();
+    // Both actions landed in this workspace: once the list has them all, its heading says how many there are.
+    await expect(actionList.getByRole('heading', { name: 'All actions 2', exact: true })).toBeVisible();
     // Expanding the review hides the sidebar and keeps the action list.
     await page.getByRole('button', { name: 'Expand review', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Main navigation' })).toBeHidden();
@@ -437,26 +440,29 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Show sidebar' }).click();
     await expect(page.getByRole('complementary', { name: 'Main navigation' })).toBeVisible();
-    await page.getByRole('button', { name: /Mark reviewed/ }).click();
-    await expect(page.getByRole('button', { name: /Unmark reviewed/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'All actions 1', exact: true })).toBeVisible();
+    // Opening an item marks it reviewed after a moment, like reading an email; the menu takes the mark off again.
+    await page.getByRole('button', { name: 'More action options' }).click();
+    await page.getByRole('menuitem', { name: /Mark as not reviewed/ }).click();
+    await page.getByRole('button', { name: 'More action options' }).click();
+    await expect(page.getByRole('menuitem', { name: /^Mark reviewed/ })).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'More filter', exact: true }).click();
     await selectOption(page, 'Agent', 'Cursor');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page).toHaveURL(/agent=cursor/);
-    await expect(page.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(0);
+    await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Remove Agent filter' }).click();
-    await expect(page.getByRole('button', { name: /Sent a message in #reno-test/ })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toBeVisible();
     const githubCommentUrl = 'https://github.com/example/fixture/pull/12#issuecomment-4100';
     const linearCommentUrl = 'https://linear.app/example/issue/DEMO-42/fixture#comment-bab2bab2';
     const comment = { hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'PowerShell',
       tool_use_id: 'first-comment', tool_input: { command: "gh pr comment 12 --body 'Fixture GitHub comment'" },
       tool_response: { stdout: githubCommentUrl } };
     await cli(['capture'], comment);
-    const githubRow = page.getByRole('button', { name: /Commented on a pull request/ });
+    const githubRow = actionList.getByRole('button', { name: /Commented on a pull request/ });
     await expect(githubRow).toHaveCount(1);
     await githubRow.click();
-    await expect(page.getByRole('heading', { name: 'Captured comment' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'As sent' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Fixture GitHub comment', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open comment in GitHub' }).first()).toHaveAttribute('href', githubCommentUrl);
     const githubReview = page.url();
@@ -468,13 +474,13 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(reviewDetail.getByText('Updated GitHub comment', { exact: true })).toBeVisible();
     await expect(reviewDetail.getByText('Edited by agent', { exact: true })).toBeVisible();
     await expect(page).toHaveURL(githubReview);
-    await expect(page.getByRole('button', { name: /Edited a comment/ })).toHaveCount(0);
+    await expect(actionList.getByRole('button', { name: /Edited a comment/ })).toHaveCount(0);
     await cli(['capture'], {
       ...comment, tool_use_id: 'linear-comment', tool_name: 'mcp__linear__create_comment',
       tool_input: { issueId: 'DEMO-42', body: 'Fixture Linear comment' },
       tool_response: { comment: { body: 'Fixture Linear comment', url: linearCommentUrl, user: { name: 'Fixture User' } } },
     });
-    await page.getByRole('button', { name: /Commented on an issue/ }).click();
+    await actionList.getByRole('button', { name: /Commented on an issue/ }).click();
     await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Fixture User', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open comment in Linear' }).first()).toHaveAttribute('href', linearCommentUrl);
     const sentryIssueUrl = 'https://fixture-sentry.sentry.io/issues/247/';
@@ -482,7 +488,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
       tool_input: { name: 'update_issue', arguments: { issueUrl: sentryIssueUrl, status: 'resolved' } },
       tool_response: { structuredContent: { updated: true, changes: { status: { to: 'resolved' } } } },
     });
-    const sentryRow = page.getByRole('button', { name: /Resolved a Sentry issue/ });
+    const sentryRow = actionList.getByRole('button', { name: /Resolved a Sentry issue/ });
     await expect(sentryRow).toHaveCount(1);
     await sentryRow.click();
     await expect(page.getByRole('heading', { name: 'Sentry check' })).toBeVisible();
@@ -493,7 +499,6 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('checkbox', { name: 'Linear', exact: true }).click();
     await expect(page.getByRole('button', { name: 'App filter, 2 selected' })).toBeVisible();
     await page.getByRole('button', { name: 'Done' }).click();
-    const actionList = page.getByRole('region', { name: 'All actions' });
     await expect(actionList.getByRole('button', { name: /Commented on a pull request/ })).toBeVisible();
     await expect(actionList.getByRole('button', { name: /Commented on an issue/ })).toBeVisible();
     await expect(actionList.getByRole('button', { name: /Resolved a Sentry issue/ })).toHaveCount(0);
@@ -516,21 +521,21 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await cli(['capture'], { ...comment, tool_use_id: 'second-comment', tool_input: { command: 'gh pr comment 13' }, tool_response: undefined });
     await cli(['capture'], { ...comment, tool_use_id: 'branch-push', tool_input: { command: 'git push' }, tool_response: undefined });
     await page.getByRole('link', { name: 'All actions' }).click();
-    await expect(page.getByRole('button', { name: /Pushed to GitHub/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Commented on a pull request/ })).toHaveCount(1);
+    await expect(actionList.getByRole('button', { name: /Pushed to GitHub/ })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Commented on a pull request/ })).toHaveCount(1);
     // One command, two writes: both reach Reno, not only the first.
     await cli(['capture'], { ...comment, tool_use_id: 'push-and-open',
       tool_input: { command: 'git push -u origin fixture-branch && gh pr create --repo example/fixture --title "Fixture change" --body "Adds the fixture."' },
       tool_response: { stdout: 'https://github.com/example/fixture/pull/14', stderr: 'To https://github.com/example/fixture.git\n * [new branch]      fixture-branch -> fixture-branch' } });
-    await expect(page.getByRole('button', { name: /Opened pull request #14/ })).toHaveCount(1, { timeout: 15_000 });
-    await expect(page.getByRole('button', { name: /Pushed fixture-branch to fixture/ })).toHaveCount(1);
+    await expect(actionList.getByRole('button', { name: /Opened pull request #14/ })).toHaveCount(1, { timeout: 15_000 });
+    await expect(actionList.getByRole('button', { name: /Pushed fixture-branch to fixture/ })).toHaveCount(1);
     await cli(['capture'], {
       hook_event_name: 'PostToolUseFailure', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'mcp__slack__post_message',
       tool_use_id: 'failed-message', tool_input: { channel: '#weekly-notes', text: 'Weekly notes.' }, error: 'not_in_channel',
     });
     await cli(['capture'], { hook_event_name: 'Stop', session_id: 'e2e-session', cwd: firstFolder, last_assistant_message: 'Posted the weekly notes in #weekly-notes.' });
     await cli(['capture'], { hook_event_name: 'SessionEnd', session_id: 'e2e-session', cwd: firstFolder });
-    await page.getByRole('button', { name: /Tried to post in #weekly-notes/ }).click();
+    await actionList.getByRole('button', { name: /Tried to post in #weekly-notes/ }).click();
     const sessionLink = page.getByRole('region', { name: 'Review detail' }).locator('.sessionTag');
     const href = await sessionLink.getAttribute('href');
     const sessionId = new URL(href!, page.url()).searchParams.get('session');
@@ -541,11 +546,16 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.goto('/sessions/' + encodeURIComponent(sessionId!) + '?workspace=' + workspace);
     await expect(page).toHaveURL(/\/all\?session=/);
     await actionList.getByRole('button', { name: /Tried to post in #weekly-notes/ }).click();
-    await expect(page.getByRole('heading', { name: 'Attempted Slack post · #weekly-notes' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Claims checked' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Tried to post in #weekly-notes' })).toBeVisible();
+    // Opened before, so it's reviewed: the record shows the tool's own error (What needs you shows it while unreviewed).
+    await expect(page.getByRole('region', { name: 'Review detail' }).getByRole('heading', { name: 'Error' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'What it said about PRs and tickets' })).toHaveCount(0);
     await expect(page.getByText('not_in_channel', { exact: true }).first()).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Captured action' })).toBeVisible();
+    // The tool, in words, with its raw name once, in Details.
+    await page.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(page.getByText('Slack (MCP)', { exact: true })).toBeVisible();
+    await expect(page.getByText('mcp__slack__post_message', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Switch workspace, Sample Alpha' })).toBeVisible();
     await openSettingsSection(page, 'Devices');
     await expect(page.getByRole('heading', { name: 'Devices', exact: true })).toBeVisible();
@@ -553,7 +563,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('alertdialog', { name: 'Unlink folder' }).getByRole('button', { name: 'Unlink folder' }).click();
     await expect(page.getByText(firstRoot, { exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: 'All actions' }).click();
-    await expect(page.getByRole('button', { name: /Tried to post in #weekly-notes/ })).toBeVisible();
+    await expect(actionList.getByRole('button', { name: /Tried to post in #weekly-notes/ })).toBeVisible();
     await switchWorkspace('Personal');
     await openSettingsSection(page, 'Devices');
     await page.getByRole('button', { name: 'Link folder', exact: true }).click();
@@ -579,15 +589,15 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await cli(['capture'], { ...supabase, tool_use_id: 'db-drop', tool_input: { project_id: 'acme-fixture', query: 'drop table carts' } });
     await switchWorkspace('Sample Beta');
     await page.getByRole('link', { name: /^Needs attention/ }).click();
-    const dropped = page.getByRole('button', { name: /Dropped table carts/ });
+    const dropped = page.getByRole('region', { name: 'Needs attention', exact: true }).getByRole('button', { name: /Dropped table carts/ });
     await expect(dropped).toHaveCount(1, { timeout: 15_000 });
-    await expect(dropped.getByText('Destructive', { exact: true })).toBeVisible();
+    await expect(dropped.getByText('Deletes data', { exact: true })).toBeVisible();
     await dropped.click();
     await expect(page.getByRole('heading', { name: 'Statement' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Review detail' }).getByText('drop table carts', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /select \* from carts/ })).toHaveCount(0);
     await expect(cli(['logout'])).resolves.toContain('Reno is unlinked');
-    await expect(page.getByText('Collector disconnected', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^No agent linked/ })).toBeVisible();
     expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');
     expect(readFileSync(settingsFile, 'utf8')).not.toContain('agent-review.mjs');
     expect(readFileSync(cursorSettings, 'utf8')).not.toContain('agent-review.mjs');
@@ -595,7 +605,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     expect(JSON.parse(readFileSync(cursorHooks, 'utf8'))).toEqual({ version: 1, hooks: { afterFileEdit: [{ command: './format.sh' }] } });
   } finally {
     const relativeSandbox = relative(resolve(tmpdir()), resolve(sandbox));
-    if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (relativeSandbox.startsWith('reno-e2e-') && !isAbsolute(relativeSandbox)) rmSync(sandbox, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
@@ -722,7 +732,7 @@ test('builds a workflow from a template, saves it, and sees it run on a captured
   await expect(page.getByText('Put it in Needs attention.')).toBeVisible();
   await expect(page.getByText('You approved.')).toBeVisible();
   await page.getByRole('link', { name: 'Open the item in the inbox' }).click();
-  await expect(page.getByText('Workflow: Fixture force push')).toBeVisible();
+  await expect(page.getByText('The workflow “Fixture force push” flagged it.')).toBeVisible();
 
   // Every run, in one table, filtered by status and workflow.
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Runs', exact: true }).click();

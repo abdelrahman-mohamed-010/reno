@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { httpAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { clean, redact } from '../packages/core/index';
-import { captureSchema } from '../packages/core/capture-schema';
+import { captureSchema, ingestLimit } from '../packages/core/capture-schema';
 import { folderCheck } from '../packages/core/folders';
 import { randomToken, sha256 } from './model/crypto';
 import { auth } from './auth';
@@ -62,7 +62,7 @@ http.route({
     const tokenHash = await machineToken(request);
     if (!tokenHash) return fail(401);
     const raw = await request.text();
-    if (raw.length > 16000) return fail(413);
+    if (raw.length > ingestLimit) return fail(413);
     const body = readJson(raw);
     const payload = scopedCapture.safeParse(body);
     if (!payload.success) return fail(captureSchema.safeParse(body).success ? 426 : 400);

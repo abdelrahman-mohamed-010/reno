@@ -1,10 +1,11 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import { createContext, useContext, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Avatar } from '../primitives/avatar';
 import { RichText } from './markdown';
 import { Icon, Logo, type IconName } from '../primitives/icon';
 
-export function DataList({ items, ...props }: ComponentPropsWithoutRef<'dl'> & { items: { label: string; value: ReactNode }[] }) {
-  return <dl className="properties" {...props}>
+/** Labeled values: side by side in columns (`grid`), or one per row with the label first (`rows`). */
+export function DataList({ items, layout = 'grid', ...props }: ComponentPropsWithoutRef<'dl'> & { items: { label: string; value: ReactNode }[]; layout?: 'grid' | 'rows' }) {
+  return <dl className={layout === 'rows' ? 'properties rows' : 'properties'} {...props}>
     {items.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
   </dl>;
 }
@@ -39,29 +40,39 @@ export function Skeleton({ className }: { className: string }) {
   return <span aria-hidden="true" className={`bg-mute-bg rounded-(--radius-input) ${className}`}/>;
 }
 
-export function MessageSurface({ service, destination, badge, showBadgeOnMobile, menu, actions, children }: {
-  service: string; destination: string; badge?: string; showBadgeOnMobile?: boolean;
-  menu?: ReactNode; actions?: ReactNode; children: ReactNode;
+const MessageBadge = createContext<string | undefined>(undefined);
+
+/**
+ * A message as it was sent, in a frame. There's no header bar: the item's title already says where it went, so the
+ * frame doesn't repeat it. The author line carries the badge ("Edited by agent"), and the menu sits at its end, in the
+ * frame's top corner, where it stays while the message loads or is edited.
+ */
+export function MessageSurface({ badge, menu, actions, children }: {
+  badge?: string; menu?: ReactNode; actions?: ReactNode; children: ReactNode;
 }) {
-  return <div className="message">
-    <div className="messageHead"><Logo name={service} size={14}/><strong>{destination}</strong>
-      {badge && <span data-show-mobile={showBadgeOnMobile || undefined}>{badge}</span>}
-      {/* The badge already sits at the end; the menu follows it instead of splitting the space. */}
-      {menu && <div className={badge ? 'shrink-0' : 'ml-auto shrink-0'}>{menu}</div>}
+  return <MessageBadge.Provider value={badge}>
+    <div className="message" data-menu={menu ? '' : undefined}>
+      {menu && <div className="messageMenu">{menu}</div>}
+      {children}
+      {actions && <div className="flex flex-wrap items-center gap-2 px-(--space-6) pb-(--space-5)">{actions}</div>}
     </div>
-    {children}
-    {actions && <div className="flex flex-wrap items-center gap-2 px-(--space-6) pb-(--space-5)">{actions}</div>}
-  </div>;
+  </MessageBadge.Provider>;
 }
 
 /** A message as people saw it: sent as `author`, and, when an agent wrote it, "via" that agent (whose logo is the avatar). */
 export function MessageBody({ author, via, service, time, children }: {
   author: string; via?: string; service: string; time?: { text: string; dateTime: string }; children: ReactNode;
 }) {
+  const badge = useContext(MessageBadge);
   return <div className="messageContent">
     <Avatar name={author} appearance="message" decorative fallback={<Logo name={service} size={18}/>}/>
-    <div className="min-w-0">
-      <div className="messageAuthor"><strong>{author}</strong>{via && <span className="messageVia">via {via}</span>}{time && <time dateTime={time.dateTime}>{time.text}</time>}</div>
+    {/* The full width beside the avatar, so a code block or a table spans the message, not just its first line. */}
+    <div className="min-w-0 flex-1">
+      <div className="messageAuthor">
+        <strong>{author}</strong>{via && <span className="messageVia">via {via}</span>}
+        {time && <time dateTime={time.dateTime}>{time.text}</time>}
+        {badge && <span className="messageBadge">{badge}</span>}
+      </div>
       {/* Text the agent wrote is Markdown (GitHub, Linear and Slack all use it); anything else renders as given. */}
       {typeof children === 'string' ? <div className="messageText"><RichText>{children}</RichText></div> : <p>{children}</p>}
     </div>
@@ -70,11 +81,11 @@ export function MessageBody({ author, via, service, time, children }: {
 
 /** Lines of text while a message loads, in its place. */
 export function MessageSkeleton({ label }: { label: string }) {
-  return <div role="status" aria-label={label} className="grid gap-(--space-3) px-(--space-6) py-(--space-5) motion-safe:animate-pulse">
+  return <div role="status" aria-label={label} className="messageSkeleton grid gap-(--space-3) px-(--space-6) py-(--space-5) motion-safe:animate-pulse">
     <Skeleton className="h-3 w-full"/><Skeleton className="h-3 w-4/5"/><Skeleton className="h-3 w-2/5"/>
   </div>;
 }
 
 export function MessagePlaceholder({ children }: { children: ReactNode }) {
-  return <p className="px-(--space-6) py-(--space-5) text-ink-3">{children}</p>;
+  return <p className="messagePlaceholder px-(--space-6) py-(--space-5) text-ink-3">{children}</p>;
 }

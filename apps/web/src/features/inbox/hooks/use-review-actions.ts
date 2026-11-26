@@ -1,7 +1,28 @@
+import { useEffect, useRef } from 'react';
 import { useMutation } from 'convex/react';
 import { api } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { useWorkspace } from '@/lib/workspace';
+
+/**
+ * Marks an item reviewed once it has been open for a moment, the way opening an email marks it read. Quiet: no toast,
+ * since it happens on every item you look at. Skimming past with J and K doesn't count, and unmarking an item while it's
+ * open isn't undone by this.
+ */
+export function useMarkOnView(item?: { id: string; reviewed?: boolean }, delay = 1500) {
+  const review = useMutation(api.inbox.items.review);
+  const { workspaceId } = useWorkspace();
+  const reviewed = useRef(item?.reviewed);
+  reviewed.current = item?.reviewed;
+  const id = item?.id;
+  useEffect(() => {
+    if (!id || reviewed.current) return;
+    const timer = setTimeout(() => {
+      if (!reviewed.current) void review({ ids: [id], reviewed: true, workspaceId }).catch(() => undefined);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [id, delay, review, workspaceId]);
+}
 
 /** Marks items reviewed (or not). The toast offers Undo; `onUndo` also runs then, such as going back to the item. */
 export function useReviewActions() {

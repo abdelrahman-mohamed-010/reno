@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import { registerWorkflow } from './support/workflow-test';
+import { loadModules } from './support/convex-modules';
 import { playbooks } from './support/workflow-playbooks';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
@@ -13,8 +14,11 @@ import { defaultSettings, needsAttention, type Action } from '../packages/core/i
 import { normalize } from '../packages/cli/hooks';
 import { eventSubject } from '../convex/workflows/lib/subject';
 
+const modules = import.meta.glob('../convex/**/*.ts');
+beforeAll(() => loadModules(modules), 60_000);
+
 function instance() {
-  const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
+  const t = convexTest(schema, modules);
   retrier.register(t);
   limiter.register(t);
   workpool.register(t, 'claimChecks');

@@ -96,8 +96,8 @@ export function FormatField({ value, onChange }: { value: 'detailed' | 'short'; 
 /** What Reno's own message says for each kind of trigger, with sample values, for the preview. */
 const sampleBody: Record<'claim' | 'item' | 'session' | 'schedule', { detailed: string[]; short: string[] }> = {
   claim: {
-    detailed: ['Acme · A claim isn’t true', 'In Commented on a pull request · PR #42', '“#42 is merged”', '• #42 is open.', 'Suggested correction: Correction: #42 isn’t merged yet.'],
-    short: ['Acme · A claim isn’t true: “#42 is merged” in Commented on a pull request · PR #42'],
+    detailed: ['Acme · A claim didn’t match', 'In Commented on a pull request · PR #42', '“#42 is merged”', '• #42 is open, not merged.', 'Suggested correction: Correction: #42 wasn’t merged when this was posted (3:01 PM).'],
+    short: ['Acme · A claim didn’t match: “#42 is merged” in Commented on a pull request · PR #42'],
   },
   item: {
     detailed: ['Acme · Needs attention', 'Force-pushed a branch · acme/web', 'Your capture rule requires review.'],
@@ -108,8 +108,8 @@ const sampleBody: Record<'claim' | 'item' | 'session' | 'schedule', { detailed: 
     short: ['Acme · Session summary: 3 actions reached shared tools (github: 2, slack: 1).'],
   },
   schedule: {
-    detailed: ['Acme · Digest for the last 24 hours', 'Agents took 12 actions in shared tools (github: 8, slack: 4).', '2 need attention:', '• Force-pushed a branch · acme/web', '1 message had a claim that wasn’t true.'],
-    short: ['Acme · Digest for the last 24 hours: 12 actions, 2 need attention, 1 with a false claim.'],
+    detailed: ['Acme · Digest for the last 24 hours', 'Agents took 12 actions in shared tools (github: 8, slack: 4).', '2 need attention:', '• Force-pushed a branch · acme/web', '1 message had a claim that didn’t match.'],
+    short: ['Acme · Digest for the last 24 hours: 12 actions, 2 need attention, 1 with a claim that didn’t match.'],
   },
 };
 

@@ -41,6 +41,7 @@ export const reserve = internalMutation({
     if (!item || item.workspaceId !== scope.workspaceId) throw new ConvexError('This action is unavailable.');
     editable(item);
     if (item.commentEditLease && item.commentEditLease.until > Date.now()) throw new ConvexError('A save is already in progress for this comment.');
+    if (item.undoLease && item.undoLease.until > Date.now()) throw new ConvexError('Reno is undoing this comment right now, so it can’t be edited.');
     await ctx.db.patch('actions', item._id, { commentEditLease: { id: lease, until: Date.now() + 120_000 } });
     return toAction(item);
   },

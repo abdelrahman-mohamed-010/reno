@@ -1,21 +1,18 @@
-import { ActivitySection, Button, Form, FormError, MessageBody, MessageSkeleton, MessageSurface, SlackTextEditor } from '@reno/ui';
-import type { Action } from '@reno/core';
-import type { Id } from '@/lib/convex';
-import { useSlackMessage } from '../hooks/use-slack-message';
+import { ActivitySection, Button, Form, FormError, MessageBody, MessageSurface, SlackTextEditor } from '@reno/ui';
+import type { useMessage } from '../hooks/use-message';
 import { CommentMenu } from './comment-menu';
+import { EditInPlace } from './edit-in-place';
 
-/** The message the agent sent to Slack as you, with Edit, Copy and Open in Slack. */
-export function SlackMessage({ item, workspaceId, title, place, badge, author, via, service, time, content, href }: {
-  item: Action; workspaceId?: Id<'workspaces'>; title: string; place: string; badge?: string;
-  author: string; via?: string; service: string; time: { text: string; dateTime: string }; content?: string; href?: string;
+/** The message the agent sent to Slack as you, as it was sent: the record, with its own menu (Edit, Copy, Open in Slack). */
+export function SlackMessage({ message, title, badge, author, service, time, href }: {
+  message: ReturnType<typeof useMessage>; title: string; badge?: string; href?: string;
+  author: string; service: string; time: { text: string; dateTime: string };
 }) {
-  const { edit, editing, text, edited, setupHref } = useSlackMessage(item, content, workspaceId);
-  return <ActivitySection title={title} detail={item.tool}>
-    <MessageSurface service="slack" destination={place} badge={editing ? 'Editing' : edited ? 'Edited in Reno' : badge} showBadgeOnMobile
-      menu={<CommentMenu label="Message options" copy={text ? () => void edit.copy(text) : undefined} edit={edit.canEdit ? edit.open : undefined}
-        setup={setupHref ? { href: setupHref, label: 'Add your Slack account to edit' } : undefined}
-        href={href} sourceLabel="Open in Slack" service="slack" disabled={editing || edit.loading}/>}
-      actions={edit.loadError && <FormError className="w-full">{edit.loadError}</FormError>}>
+  const { edit, editing, slackText: text } = message;
+  return <ActivitySection title={title}>
+    <MessageSurface badge={edit.current ? 'Edited in Reno' : badge}
+      menu={<CommentMenu label="Message options" copy={text ? () => void edit.copy(text) : undefined} href={href} sourceLabel="Open in Slack" service="slack"
+        edit={{ label: 'Edit', icon: 'edit', can: message.editCan, run: edit.open, fixHref: message.fixHref }} disabled={editing || edit.loading}/>}>
       {editing ? <Form className="gap-0" onSubmit={(event) => { event.preventDefault(); edit.submit(); }}>
         <SlackTextEditor value={edit.draft ?? ''} onChange={edit.setDraft} disabled={edit.saving}/>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
@@ -23,10 +20,11 @@ export function SlackMessage({ item, workspaceId, title, place, badge, author, v
           <Button size="sm" type="button" disabled={edit.saving} onClick={edit.cancel}>Cancel</Button>
           <Button size="sm" type="submit" variant="primary" disabled={!edit.canSave}>{edit.saving ? 'Saving…' : 'Save changes'}</Button>
         </div>
-      </Form> : edit.loading ? <MessageSkeleton label="Loading the message from Slack"/>
-        : <MessageBody service={service} author={author} via={edited ? undefined : via} time={time}>
+      </Form> : <EditInPlace loading={edit.loading} error={edit.loadError} onCancel={edit.cancel}>
+        <MessageBody service={service} author={author} time={time}>
           {text === undefined ? 'Edited message text was unavailable.' : text || 'Empty message body'}
-        </MessageBody>}
+        </MessageBody>
+      </EditInPlace>}
     </MessageSurface>
   </ActivitySection>;
 }

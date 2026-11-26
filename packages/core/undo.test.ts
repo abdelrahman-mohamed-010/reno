@@ -38,6 +38,18 @@ describe('undo plans', () => {
     expect(undoPlan({ ...base, app: 'github', type: 'force_push' })).toMatchObject({ ok: false });
   });
 
+  it('says when the agent already deleted it, in the reader’s time', () => {
+    const live = { state: 'deleted' as const, by: 'agent' as const, at: Date.parse('2026-11-18T15:02:00Z'), actionId: 'delete' };
+    const comment = { ...base, app: 'github' as const, type: 'comment', refs: { url: 'https://github.com/acme/web/pull/12#issuecomment-41' }, live };
+    expect(undoPlan(comment)).toEqual({ ok: false, reason: 'The agent already deleted this at 3:02 PM UTC.' });
+    expect(undoPlan(comment, { timeZone: 'America/New_York' })).toEqual({ ok: false, reason: 'The agent already deleted this at 10:02 AM.' });
+    // Deleted outside Reno: Reno only knows when it saw it gone.
+    expect(undoPlan({ ...comment, live: { state: 'deleted', by: 'someone', at: Date.parse('2026-11-18T15:10:00Z') } }, { timeZone: 'UTC' }))
+      .toEqual({ ok: false, reason: 'Already deleted (seen at 3:10 PM).' });
+    // Nothing to undo stays nothing to undo.
+    expect(undoPlan({ ...comment, type: 'comment_edit' })).toBeUndefined();
+  });
+
   it('offers nothing for a failed action', () => {
     expect(undoPlan({ ...base, result: 'error', app: 'github', type: 'pr_open', refs: { repo: 'acme/web', pr: 57 } })).toBeUndefined();
   });

@@ -1,33 +1,44 @@
 // Reversing what the agent did, with the workspace's own connection. Used by Undo in the inbox (inbox/undo.ts) and by
-// the workflow Undo step. Writes are never retried: a timed-out write may have landed.
+// the workflow Undo step. Undo looks first: it reads what it is about to delete, and calls something deleted only when
+// the provider says it's gone and the connection can still see where it was ("not found" also means "can't see"). It
+// says when someone edited a comment since Reno last knew it. Writes are never retried: a timed-out write may have landed.
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { slackMessageTarget, undoPlan, type UndoKind } from '../../../packages/core/index';
-import { githubCommentLocation, linearCommentId, linearCommentLocation } from '../../../packages/core/comments';
+import { slackMessageTarget, undoPlan, type ReaderTime, type UndoKind, type UndoPlan } from '../../../packages/core/index';
+import { githubCommentLocation } from '../../../packages/core/comments';
 import { decrypt } from '../../model/crypto';
-import { githubAccess, type Installation } from '../../integrations/providers/githubApp';
-import { jsonBody } from '../../integrations/providers/http';
+import { githubAccess, type GithubLevel, type Installation } from '../../integrations/providers/githubApp';
+import { readRetry } from '../../integrations/providers/http';
 import { github as githubApi, repoPath } from '../../integrations/providers/github';
 import { linear as linearApi } from '../../integrations/providers/linear';
 import { deleteSlackMessage, slackAccountProblem } from '../../integrations/providers/slackAccount';
+import {
+  commentLook, githubDown, githubMissing, gone, linearDown, linearMissing, linearRead, lookGithubComment, lookLinearComment, result, row, cantSee,
+  type LiveLook, type Looked, type UndoLook,
+} from './live';
 
+export type { UndoLook } from './live';
 export type UndoConnection = { encryptedToken: string; githubApp?: { installations: Installation[] }; slackAccount?: { encryptedToken: string; correctionsAsYou?: boolean } };
 
 /** The agent sent Slack messages as you, so only your own Slack account can delete them, never Reno's bot. */
 export const noSlackAccount = 'Add your Slack account in Settings → Integrations → Slack so Reno can delete messages the agent sent as you.';
-type Item = Pick<Doc<'actions'>, 'app' | 'type' | 'result' | 'refs' | 'destination'>;
+type Item = Pick<Doc<'actions'>, 'app' | 'type' | 'result' | 'refs' | 'destination' | 'at' | 'agentEdit' | 'commentEdit' | 'live'>;
 
-type Reply = { status: number; body: Record<string, unknown> | null };
-/** A write's reply: its status, and the JSON body when there is one. Never retried: the write may have landed. */
-async function result(request: Promise<Response>): Promise<Reply> {
-  const response = await request;
-  return { status: response.status, body: await jsonBody(response) as Record<string, unknown> | null };
+/** Someone edited the comment after Reno last knew it (at `editedAt`), and the person didn't confirm deleting that edit. `text`: the comment now. */
+export class EditedSince extends ConvexError<string> {
+  constructor(readonly editedAt: number, message: string, readonly text?: string) { super(message); }
 }
+
+/** How long an Undo holds the item: longer than its reads and write can take, short enough to recover from a crash. */
+export const undoLeaseMs = 120_000;
+/** An Undo or an edit holds the item now. */
+export const busy = (item: Pick<Doc<'actions'>, 'undoLease' | 'commentEditLease'>, now: number) =>
+  Boolean(item.undoLease && item.undoLease.until > now || item.commentEditLease && item.commentEditLease.until > now);
 
 const noGithubAccess = 'The GitHub connection isn’t allowed to do this. Reconnect GitHub with a token that can write issues and pull requests.';
 const noLinearAccess = 'The Linear connection isn’t allowed to do this. Reconnect Linear with a key that can edit issues and comments.';
 
-async function linear(token: string, query: string, variables: Record<string, string>) {
+async function linearWrite(token: string, query: string, variables: Record<string, string>) {
   const reply = await result(linearApi(token, query, variables));
   if (reply.status === 401 || reply.status === 403) throw new ConvexError(noLinearAccess);
   if (reply.status >= 400 && reply.status !== 400) throw new ConvexError('Linear didn’t respond. Try again.');
@@ -36,69 +47,137 @@ async function linear(token: string, query: string, variables: Record<string, st
   return { data: (reply.body?.data ?? {}) as Record<string, Record<string, unknown> | null>, failed: errors.length > 0 };
 }
 
-async function token(item: Item, kind: UndoKind, provider: 'github' | 'linear' | 'slack', connection: UndoConnection) {
-  if (provider === 'slack') {
+async function token(item: Item, plan: Extract<UndoPlan, { ok: true }>, connection: UndoConnection, level: GithubLevel) {
+  if (plan.provider === 'slack') {
     if (!connection.slackAccount) throw new ConvexError(noSlackAccount);
     try { return await decrypt(connection.slackAccount.encryptedToken); }
     catch { throw new ConvexError('Reno couldn’t read your Slack user token. Paste it again in Integrations.'); }
   }
-  const repo = kind === 'github_pr' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
-  try { return provider === 'github' ? await githubAccess(connection, repo, 'write') : await decrypt(connection.encryptedToken); }
+  const repo = plan.kind === 'github_pr' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
+  try { return plan.provider === 'github' ? await githubAccess(connection, repo, level) : await decrypt(connection.encryptedToken); }
   catch (error) {
     if (error instanceof ConvexError) throw error;
     throw new ConvexError('Reconnect the integration to undo this.');
   }
 }
 
-/**
- * Undoes one action. Throws a ConvexError that says what to do when it can't; returns a note when there was nothing
- * left to undo (already deleted or closed). The caller checks the plan, the connection and that it wasn't undone.
- */
-export async function runUndo(item: Item, connection: UndoConnection): Promise<{ kind: UndoKind; note?: string }> {
+// ---------------------------------------------------------------------------------------------
+// Looking first: comments are read as the record reads them (lib/live.ts); pull requests and issues here.
+
+async function lookPull(item: Item, token: string): Promise<UndoLook> {
+  const repo = item.refs.repo!;
+  const reply = await result(githubApi(`repos/${repoPath(repo)}/pulls/${item.refs.pr}`, { token, retry: readRetry }));
+  if (reply.status === 404) {
+    const parent = await githubMissing(token, repo);
+    // A pull request can't be deleted, so "not found" in a repository Reno can see is a mistake, not "already gone".
+    return parent.state === 'gone' ? { state: 'unknown', note: `GitHub can’t find #${item.refs.pr} in ${repo}, so nothing was changed.` } : parent;
+  }
+  if (reply.status === 401 || reply.status === 403) return { state: 'no_access', note: cantSee('GitHub', repo) };
+  if (reply.status !== 200) return { state: 'unknown', note: githubDown };
+  // A merged pull request can't be undone by closing it.
+  if (reply.body?.merged === true) return { state: 'unknown', note: `#${item.refs.pr} is already merged, so closing it wouldn’t undo anything. Revert it on GitHub.` };
+  if (reply.body?.state === 'closed') return gone('It was already closed.');
+  return { state: 'ready' };
+}
+
+async function lookLinearIssue(key: string, token: string): Promise<Looked> {
+  const found = await linearRead(token, 'query RenoIssue($id: String!) { issue(id: $id) { id identifier trashed } }', { id: key });
+  if (found.state === 'denied') return { look: { state: 'no_access', note: cantSee('Linear', key) } };
+  if (found.state === 'down' || found.state === 'limited') return { look: { state: 'unknown', note: linearDown } };
+  const issue = found.state === 'ok' ? row(found.data.issue) : undefined;
+  if (!issue || typeof issue.id !== 'string') return { look: await linearMissing(token, key) };
+  // Only the exact issue the agent created.
+  if (String(issue.identifier).toUpperCase() !== key) return { look: { state: 'unknown', note: 'Linear returned a different issue, so nothing was changed.' } };
+  if (issue.trashed === true) return { look: gone('It was already in Linear’s trash.') };
+  return { look: { state: 'ready' }, id: issue.id };
+}
+
+async function lookAt(item: Item, plan: Extract<UndoPlan, { ok: true }>, access: string, time?: ReaderTime): Promise<Looked> {
+  switch (plan.kind) {
+    case 'github_comment':
+    case 'github_review_comment': return lookGithubComment(item, plan.kind, access, time);
+    case 'github_pr': return { look: await lookPull(item, access) };
+    case 'linear_comment': return lookLinearComment(item, access, time);
+    case 'linear_issue': return lookLinearIssue(plan.issue!, access);
+    // Reading a Slack message needs history scopes Reno doesn't ask for; deleting says when it's already gone.
+    case 'slack_message': return { look: { state: 'ready' } };
+  }
+}
+
+function plannedFor(item: Item) {
   const plan = undoPlan(item);
   if (!plan) throw new ConvexError('There is nothing to undo for this action.');
   if (!plan.ok) throw new ConvexError(plan.reason);
-  const access = await token(item, plan.kind, plan.provider, connection);
+  return plan;
+}
+
+/** Undo kinds that delete a message the agent sent, whose look (or delete) also tells the record what became of it. */
+export const messageKinds = new Set<UndoKind>(['github_comment', 'github_review_comment', 'linear_comment', 'slack_message']);
+const readsComment = (kind: UndoKind) => kind !== 'slack_message' && messageKinds.has(kind);
+
+/**
+ * Looks at what Undo would change, without changing anything: for the confirm in the inbox. Never throws for what the
+ * provider says; a connection Reno can't use comes back as `no_access`. `message`: for a comment, what the look found
+ * as the item records it (lib/live.ts), so the item shows what Undo saw.
+ */
+export async function lookBeforeUndo(item: Item, connection: UndoConnection, time?: ReaderTime): Promise<{ look: UndoLook; message?: LiveLook['look'] }> {
+  const plan = plannedFor(item);
+  let access: string;
+  try { access = await token(item, plan, connection, 'read'); }
+  catch (error) { return { look: { state: 'no_access', note: error instanceof ConvexError && typeof error.data === 'string' ? error.data : 'Reconnect the integration to undo this.' } }; }
+  let looked: Looked;
+  try { looked = await lookAt(item, plan, access, time); }
+  catch { return { look: { state: 'unknown', note: 'Reno couldn’t reach the service, so nothing was changed. Try again.' } }; }
+  return { look: looked.look, ...(readsComment(plan.kind) && { message: commentLook(looked, plan.provider === 'github' ? 'GitHub' : 'Linear').look }) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Undoing
+
+/**
+ * Undoes one action, after looking first. Returns a note when there was nothing left to undo (already deleted or closed).
+ * Throws a ConvexError that says what to do when it can't, and `EditedSince` when someone edited the comment after Reno
+ * last knew it, unless `editedAt` says the person saw that edit (its time, from `lookBeforeUndo`) and confirmed.
+ * The caller checks the connection and that it wasn't undone, and holds the item's Undo lease.
+ */
+export async function runUndo(item: Item, connection: UndoConnection, options: { editedAt?: number; time?: ReaderTime } = {}): Promise<{ kind: UndoKind; note?: string }> {
+  const plan = plannedFor(item);
+  const access = await token(item, plan, connection, 'write');
   let note: string | undefined;
   try {
+    const { look, id, text } = await lookAt(item, plan, access, options.time);
+    if (look.state === 'gone') return { kind: plan.kind, note: look.note };
+    if (look.state === 'edited' && (options.editedAt === undefined || (look.editedAt ?? 0) > options.editedAt)) throw new EditedSince(look.editedAt ?? 0, look.note!, text);
+    if (look.state !== 'ready' && look.state !== 'edited') throw new ConvexError(look.note ?? 'Reno couldn’t check it first, so nothing was changed.');
     switch (plan.kind) {
       case 'github_comment':
       case 'github_review_comment': {
         const location = githubCommentLocation(item.refs.url)!;
         const route = plan.kind === 'github_review_comment' ? 'pulls' : 'issues';
         const reply = await result(githubApi(`repos/${repoPath(location.repo)}/${route}/comments/${location.id}`, { token: access, method: 'DELETE' }));
-        if (reply.status === 404) note = 'It was already deleted.';
-        else if (reply.status === 401 || reply.status === 403) throw new ConvexError(noGithubAccess);
+        if (reply.status === 404) {
+          // Deleted between the look and now, or out of sight: the same rule as the look.
+          const missing = await githubMissing(access, location.repo);
+          if (missing.state !== 'gone') throw new ConvexError(missing.note!);
+          note = missing.note;
+        } else if (reply.status === 401 || reply.status === 403) throw new ConvexError(noGithubAccess);
         else if (reply.status !== 204) throw new ConvexError('GitHub didn’t delete the comment. Try again.');
         break;
       }
       case 'github_pr': {
         const path = `repos/${repoPath(item.refs.repo!)}/pulls/${item.refs.pr}`;
-        const current = await result(githubApi(path, { token: access }));
-        if (current.status === 401 || current.status === 403 || current.status === 404) throw new ConvexError(noGithubAccess);
-        if (current.status !== 200) throw new ConvexError('GitHub didn’t respond. Try again.');
-        // A merged pull request can't be undone by closing it.
-        if (current.body?.merged === true) throw new ConvexError(`#${item.refs.pr} is already merged, so closing it wouldn’t undo anything. Revert it on GitHub.`);
-        if (current.body?.state === 'closed') { note = 'It was already closed.'; break; }
         const closed = await result(githubApi(path, { token: access, method: 'PATCH', json: { state: 'closed' } }));
         if (closed.status === 401 || closed.status === 403) throw new ConvexError(noGithubAccess);
         if (closed.status !== 200) throw new ConvexError('GitHub didn’t close the pull request. Try again.');
         break;
       }
       case 'linear_comment': {
-        let id = linearCommentId(item.refs.commentId);
-        if (!id) {
-          const hash = linearCommentLocation(item.refs.url)?.id ?? '';
-          const found = await linear(access, 'query RenoComment($hash: String) { comment(hash: $hash) { id } }', { hash });
-          id = typeof found.data.comment?.id === 'string' ? found.data.comment.id : undefined;
-          if (!id) { note = 'It was already deleted.'; break; }
-        }
-        const deleted = await linear(access, 'mutation RenoUndoComment($id: String!) { commentDelete(id: $id) { success } }', { id });
+        const deleted = await linearWrite(access, 'mutation RenoUndoComment($id: String!) { commentDelete(id: $id) { success } }', { id: id! });
         if (deleted.data.commentDelete?.success !== true) {
-          // Only call it "already deleted" when Linear confirms the comment is gone.
-          const check = await linear(access, 'query RenoCommentExists($id: String!) { comment(id: $id) { id } }', { id });
-          if (deleted.failed && check.failed && !check.data.comment) { note = 'It was already deleted.'; break; }
-          throw new ConvexError('Linear didn’t delete the comment. Try again.');
+          // Only call it "already deleted" when Linear says it's gone and the connection still sees its issue.
+          const after = (await lookLinearComment(item, access, options.time)).look;
+          if (after.state === 'gone') { note = after.note; break; }
+          throw new ConvexError(after.state === 'ready' || after.state === 'edited' ? 'Linear didn’t delete the comment. Try again.' : after.note!);
         }
         break;
       }
@@ -109,13 +188,7 @@ export async function runUndo(item: Item, connection: UndoConnection): Promise<{
         break;
       }
       case 'linear_issue': {
-        const key = item.refs.issue!.toUpperCase();
-        const found = await linear(access, 'query RenoIssue($id: String!) { issue(id: $id) { id identifier trashed } }', { id: key });
-        const issue = found.data.issue;
-        // Only delete the exact issue the agent created.
-        if (!issue || typeof issue.id !== 'string' || String(issue.identifier).toUpperCase() !== key) { note = 'It was already deleted.'; break; }
-        if (issue.trashed === true) { note = 'It was already in Linear’s trash.'; break; }
-        const deleted = await linear(access, 'mutation RenoUndoIssue($id: String!) { issueDelete(id: $id) { success } }', { id: issue.id });
+        const deleted = await linearWrite(access, 'mutation RenoUndoIssue($id: String!) { issueDelete(id: $id) { success } }', { id: id! });
         if (deleted.data.issueDelete?.success !== true) throw new ConvexError('Linear didn’t delete the issue. Try again.');
         break;
       }

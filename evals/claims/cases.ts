@@ -56,12 +56,12 @@ export const cases: EvalCase[] = [
   },
   {
     id: 'pr-description',
-    about: 'A pull request description with an issue key and a local test run',
+    about: 'A pull request description: which issue it fixes and a local test run are not claims about state',
     message: message('Fix checkout retries\n\n## Summary\nFixes ENG-21. Retries now stop after three tries.\n\n## Testing\nTests pass locally (45 suites).', {
       source: 'Pull request description', destination: 'acme/web#42', subject: [web, 42],
     }),
-    checked: [{ quote: 'Fixes ENG-21', checks: [{ name: 'pr.links_issue', args: { pr: 42, issue: 'ENG-21' } }] }],
-    unchecked: ['Tests pass locally (45 suites)'],
+    checked: [],
+    unchecked: ['Fixes ENG-21', 'Tests pass locally (45 suites)'],
   },
   {
     id: 'conditions',
@@ -86,42 +86,35 @@ export const cases: EvalCase[] = [
   },
   {
     id: 'draft-and-files',
-    about: 'A short repository name, a draft and a file count',
+    about: 'A short repository name and a draft; the file count is not checked',
     message: message('Opened mobile PR #43 as a draft: 12 files changed.', { repos: [web, 'acme/mobile'] }),
     checked: [{ quote: 'Opened mobile PR #43 as a draft: 12 files changed', checks: [
       { name: 'pr.draft', args: { repo: 'acme/mobile', pr: 43, linkedBy: 'name' } },
-      { name: 'pr.files_count', args: { repo: 'acme/mobile', pr: 43, count: 12 } },
     ] }],
     unchecked: [],
   },
   {
     id: 'code-on-a-branch',
-    about: 'What existing code does, on a named branch',
+    about: 'What existing code does, on a named branch, is not a claim about state',
     message: message('CheckoutForm.tsx:125 asks for status=active on staging, so paused carts never show.'),
-    checked: [{ quote: 'CheckoutForm.tsx:125 asks for status=active on staging', checks: [
-      { name: 'repo.file_contains', args: { path: 'CheckoutForm.tsx', ref: 'staging', terms: ['status=active'] } },
-    ] }],
-    unchecked: [],
+    checked: [],
+    unchecked: ['CheckoutForm.tsx:125 asks for status=active on staging'],
   },
   {
     id: 'commit-and-branch',
-    about: 'A commit that changed a file, and a branch that includes a commit',
+    about: 'What a commit changed and what a branch includes are not claims about state',
     message: message('The README.md lines are updated in a1b2c3d. Staging is merged into #42 (9f8e7d6c5).', { prs: [[web, 42]] }),
-    checked: [
-      { quote: 'The README.md lines are updated in a1b2c3d', checks: [{ name: 'commit.touches', args: { commit: 'a1b2c3d', path: 'README.md' } }] },
-      { quote: 'Staging is merged into #42 (9f8e7d6c5)', checks: [{ name: 'branch.contains', args: { pr: 42, base: '9f8e7d6c5' } }] },
-    ],
-    unchecked: [],
+    checked: [],
+    unchecked: ['The README.md lines are updated in a1b2c3d', 'Staging is merged into #42 (9f8e7d6c5)'],
   },
   {
     id: 'issue-state-and-post',
-    about: 'An issue in a named state, and where the agent says it posted',
+    about: 'An issue in a named state; where the agent says it posted is not checked',
     message: message('ENG-40 is in review. I posted the query on ENG-40 for Dana.', { posts: ['Commented on ENG-40'] }),
     checked: [
       { quote: 'ENG-40 is in review', checks: [{ name: 'issue.state', args: { issue: 'ENG-40', state: 'in review' } }] },
-      { quote: 'I posted the query on ENG-40', checks: [{ name: 'reno.posted', args: { where: 'ENG-40' } }] },
     ],
-    unchecked: [],
+    unchecked: ['I posted the query on ENG-40'],
   },
   {
     id: 'own-pr',
@@ -144,10 +137,9 @@ export const cases: EvalCase[] = [
       source: 'Linear comment', destination: 'ENG-40', prs: [[web, 44]], replyingTo: 'Does the export send order_total yet?',
     }),
     checked: [
-      { quote: 'it sends order_total now', checks: [{ name: 'pr.diff_contains', args: { pr: 44, terms: ['order_total'] } }] },
       { quote: 'CI passed', checks: [{ name: 'pr.ci_passed', args: { pr: 44 } }] },
     ],
-    unchecked: [],
+    unchecked: ['it sends order_total now'],
   },
   {
     id: 'long-report',

@@ -1,12 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import { registerWorkflow } from './support/workflow-test';
+import { loadModules } from './support/convex-modules';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { defaultSettings } from '../packages/core/index';
+
+const modules = import.meta.glob('../convex/**/*.ts');
+beforeAll(() => loadModules(modules), 60_000);
 
 const repo = 'acme/web';
 const sha = 'a'.repeat(40);
@@ -62,6 +66,7 @@ function fixtures(statements: () => Statement[], attachments: string[] = []) {
       if (path === `/repos/${repo}/pulls/311/files`) return Response.json([{ filename: 'report.ts', status: 'modified', patch: '@@\n+const a = orders_paid;\n+const b = orders_refunded;' }]);
       if (/\/pulls\/\d+\/reviews$/.test(path)) return Response.json([]);
       if (/\/pulls\/\d+\/commits$/.test(path)) return Response.json([]);
+      if (/\/issues\/\d+\/events$/.test(path)) return Response.json([]);
       if (path === '/users/srivera') return Response.json({ login: 'srivera', name: 'Sam Rivera' });
       if (path.endsWith('/check-runs')) return Response.json({ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'success' }] });
       if (path.endsWith('/status')) return Response.json({ state: 'success', statuses: [] });
@@ -85,7 +90,7 @@ async function setup() {
   vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
   vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'fixture-ai-key');
   vi.stubEnv('SITE_URL', 'https://reno.example.com');
-  const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
+  const t = convexTest(schema, modules);
   retrier.register(t);
   limiter.register(t);
   workpool.register(t, 'claimChecks');
@@ -161,30 +166,33 @@ describe('claim checks', () => {
 
     const [item] = (await account.query(api.inbox.items.list, { workspaceId, attention: true, apps: [], sessions: [], search: '',
       paginationOpts: { cursor: null, numItems: 20 } })).page.map(({ item }) => item);
-    expect(item).toMatchObject({ app: 'slack', claimState: 'false', claimAttention: true, claimCount: 4 });
+    expect(item).toMatchObject({ app: 'slack', claimState: 'false', claimAttention: true, claimCount: 3 });
 
     const claims = await account.query(api.claims.review.forAction, { workspaceId, actionId: item.id });
     expect(claims.map(({ quote, state }) => [quote, state])).toEqual([
       ['#308 is merged', 'false'],
-      ['Report reads orders_paid and orders_refunded (ENG-1388)', 'true'],
+      // What a change contains isn't a claim about state: listed as not checked.
+      ['Report reads orders_paid and orders_refunded (ENG-1388)', 'cant_tell'],
       ['#310 and #311 are on you for review', 'true'],
       ['all three are up', 'partly'],
     ]);
-    expect(claims[0].checks[0]).toMatchObject({ state: 'fails', note: '#308 is open.', evidence: [{ value: '#308 is open', url: `https://github.com/${repo}/pull/308` }] });
-    expect(claims[0].correction).toBe('Correction: #308 isn’t merged yet. I’ll update you when it is.');
+    expect(claims[0].checks[0]).toMatchObject({ state: 'fails', note: '#308 wasn’t merged when the message was sent. It is open.',
+      evidence: [{ value: '#308 is open', url: `https://github.com/${repo}/pull/308` }] });
+    expect(claims[0].correction).toBe('Correction: #308 wasn’t merged when this was posted.');
+    expect(claims[1].checks.map(({ name, unavailable }) => [name, unavailable])).toEqual([['unsupported', 'unsupported'], ['unsupported', 'unsupported']]);
     expect(claims[3].checks[0]).toMatchObject({ state: 'unavailable', unavailable: 'unsupported' });
 
     // One activity alert, then one claim alert as a reply in its thread: the same as before workflows, never twice.
     expect(fake.slack).toHaveLength(2);
     expect(fake.slack[0].thread_ts).toBeUndefined();
     expect(fake.slack[1]).toMatchObject({ channel: 'D123456789', thread_ts: '1700000000.000001' });
-    expect(String(fake.slack[1].text)).toContain('A claim isn’t true');
-    expect(String(fake.slack[1].text)).toContain('Suggested correction: Correction: #308 isn’t merged yet.');
+    expect(String(fake.slack[1].text)).toContain('A claim didn’t match when sent');
+    expect(String(fake.slack[1].text)).toContain('Suggested correction: Correction: #308 wasn’t merged when this was posted.');
 
     await account.mutation(api.inbox.items.review, { workspaceId, ids: [item.id], reviewed: true });
     await expect(account.action(api.claims.review.postCorrection, { workspaceId, id: claims[1].id })).rejects.toThrow('There is no correction');
     await account.action(api.claims.review.postCorrection, { workspaceId, id: claims[0].id });
-    expect(fake.slack.at(-1)).toMatchObject({ channel: 'C111', thread_ts: '1700000000.111111', text: 'Correction: #308 isn’t merged yet. I’ll update you when it is.' });
+    expect(fake.slack.at(-1)).toMatchObject({ channel: 'C111', thread_ts: '1700000000.111111', text: 'Correction: #308 wasn’t merged when this was posted.' });
     await expect(account.action(api.claims.review.postCorrection, { workspaceId, id: claims[0].id })).rejects.toThrow('already posted');
     expect((await account.query(api.claims.review.forAction, { workspaceId, actionId: item.id }))[0].posted).toBeDefined();
   });
@@ -404,5 +412,110 @@ describe('reading what was sent', () => {
     expect((await actions(t)).find((row) => row.id.endsWith(':stuck'))).toMatchObject({ claimCount: 1 });
     await sweep(10);
     expect(fake.calls()).toBe(1);
+  });
+});
+
+describe('claims that resolve themselves', () => {
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const merged = { name: 'pr.merged', args: { repo, pr: 24 }, state: 'pending' as const, evidence: [], runs: 0, done: false };
+
+  /** A Slack message with one statement, saved as the claim engine saves it, and a way to record a run of a statement's check. */
+  async function said(t: Setup['t'], workspaceId: Setup['workspaceId'], actionId: string) {
+    const userId = (await t.run((ctx) => ctx.db.query('users').first()))!._id;
+    const at = Date.now();
+    await t.run((ctx) => ctx.db.insert('actions', { userId, workspaceId, id: actionId, sessionId: 'session', at, app: 'slack', type: 'message', title: 'Sent a Slack message',
+      destination: '#eng', tool: 'mcp__slack__post_message', result: 'ok', content: '#24 is merged.', refs: { channel: 'C111', messageId: `${Math.floor(at / 1000) - 30}.000100` } }));
+    // The runs are recorded by hand here, so the engine's own scheduled runs never start.
+    const unschedule = () => t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query('_scheduled_functions').collect()) if (job.state.kind === 'pending') await ctx.scheduler.cancel(job._id);
+    });
+    await t.mutation(internal.claims.reading.save, { userId, workspaceId, actionId, statements: [{ quote: '#24 is merged', meaning: '#24 is merged', shareKey: `share-${actionId}`, checks: [merged] }] });
+    await unschedule();
+    const claim = (id = `${actionId}#0`) => t.run(async (ctx) => (await ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique())!);
+    const item = () => t.run(async (ctx) => (await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique())!);
+    const record = async (result: { state: 'fails' | 'holds'; since?: number }, id?: string) => {
+      const row = await claim(id);
+      await t.mutation(internal.claims.checking.record, { claimId: row._id, generation: row.generation, results: [{ index: 0, runs: row.checks[0].runs, result: { ...result, evidence: [] } }] });
+      await unschedule();
+    };
+    return { userId, at, claim, item, record };
+  }
+  const attention = async (account: Setup['account'], workspaceId: Setup['workspaceId']) =>
+    (await account.query(api.inbox.items.list, { workspaceId, attention: true, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } })).page.map(({ item }) => item.id);
+
+  it('judges a statement as of Slack’s own time for the message', async () => {
+    fixtures(() => []);
+    const { t, workspaceId } = await setup();
+    const { claim, at } = await said(t, workspaceId, 'timed');
+    expect((await claim()).at).toBe((Math.floor(at / 1000) - 30) * 1000);
+  });
+
+  it('leaves Needs attention once the claim holds, keeping what was said and never touching reviewed', async () => {
+    fixtures(() => []);
+    const { t, account, workspaceId } = await setup();
+    const { userId, claim, item, record } = await said(t, workspaceId, 'merged-later');
+    await record({ state: 'fails' });
+    await record({ state: 'fails' });
+    expect(await item()).toMatchObject({ claimState: 'false', claimAttention: true });
+    expect((await claim()).checks[0].later).toEqual({ runs: 0 });
+    expect(await attention(account, workspaceId)).toEqual(['merged-later']);
+
+    vi.advanceTimersByTime(60 * 60_000);
+    const mergedAt = Date.now() - 20 * 60_000;
+    await record({ state: 'holds', since: mergedAt });
+    expect(await claim()).toMatchObject({ state: 'false', resolved: { reason: 'true_now', since: mergedAt, at: expect.any(Number) } });
+    const resolved = await item();
+    expect(resolved).toMatchObject({ claimState: 'false', claimResolved: { reason: 'true_now', at: expect.any(Number) } });
+    expect(resolved.claimAttention).toBeUndefined();
+    expect(resolved.reviewed).toBeUndefined();
+    expect(await attention(account, workspaceId)).toEqual([]);
+
+    // A new alarm on the same item brings it back, no longer resolved.
+    await t.run((ctx) => ctx.db.insert('statements', { userId, workspaceId, id: 'merged-later#1', actionId: 'merged-later', sessionId: 'session', at: Date.now(),
+      quote: '#24 is merged', meaning: '#24 is merged', checks: [merged], state: 'checking', shareKey: 'share-second', history: [], generation: 0 }));
+    await record({ state: 'fails' }, 'merged-later#1');
+    await record({ state: 'fails' }, 'merged-later#1');
+    const raised = await item();
+    expect(raised).toMatchObject({ claimState: 'false', claimAttention: true });
+    expect(raised.claimResolved).toBeUndefined();
+  });
+
+  it('takes a claim you marked wrong out of Needs attention, keeps your answer past retention, and lets you change it', async () => {
+    fixtures(() => []);
+    const { t, account, workspaceId } = await setup();
+    const { claim, item, record } = await said(t, workspaceId, 'wrong-alarm');
+    await record({ state: 'fails' });
+    await expect(account.mutation(api.claims.feedback.rate, { workspaceId, id: 'wrong-alarm#0', right: false })).rejects.toThrow('Only claims that didn’t match');
+    vi.advanceTimersByTime(2 * 60_000);
+    await record({ state: 'fails' });
+
+    await account.mutation(api.claims.feedback.rate, { workspaceId, id: 'wrong-alarm#0', right: false, reason: 'too_late' });
+    expect(await claim()).toMatchObject({ state: 'false', resolved: { reason: 'marked_wrong' } });
+    expect(await item()).toMatchObject({ claimState: 'false', claimResolved: { reason: 'marked_wrong' } });
+    expect(await attention(account, workspaceId)).toEqual([]);
+    expect(await account.query(api.claims.feedback.forAction, { workspaceId, actionId: 'wrong-alarm' }))
+      .toEqual([{ statementId: 'wrong-alarm#0', right: false, reason: 'too_late', at: expect.any(Number) }]);
+    const [row] = await t.run((ctx) => ctx.db.query('claimFeedback').collect());
+    // No message text: the check, the verdict, and how long after the message Reno first looked.
+    expect(row).toMatchObject({ check: 'pr.merged', verdict: 'false', right: false, reason: 'too_late', shareKey: 'share-wrong-alarm', actionId: 'wrong-alarm' });
+    expect(row.lagMs).toBeGreaterThanOrEqual(0);
+    expect(JSON.stringify(row)).not.toContain('#24 is merged');
+
+    await account.mutation(api.claims.feedback.rate, { workspaceId, id: 'wrong-alarm#0', right: true });
+    expect((await claim()).resolved).toBeUndefined();
+    expect(await item()).toMatchObject({ claimAttention: true });
+    expect(await attention(account, workspaceId)).toEqual(['wrong-alarm']);
+    const [changed] = await t.run((ctx) => ctx.db.query('claimFeedback').collect());
+    expect(changed).toMatchObject({ right: true });
+    expect(changed.reason).toBeUndefined();
+
+    // Retention removes the item and its claims after a week; the answer stays.
+    vi.advanceTimersByTime(8 * 24 * 60 * 60_000);
+    await t.mutation(internal.system.maintenance.retention, {});
+    expect(await t.run((ctx) => ctx.db.query('statements').collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query('claimFeedback').collect())).toHaveLength(1);
+    // Deleting your data takes your answers with it.
+    await account.mutation(api.account.data.deleteData, {});
+    expect(await t.run((ctx) => ctx.db.query('claimFeedback').collect())).toEqual([]);
   });
 });

@@ -1,21 +1,22 @@
 import type { Provider } from './index';
 import { databaseShellWrite, databaseType, type DatabaseWrite } from './database';
 
-const shellWritePatterns: [RegExp, Provider, string, string][] = [
-  [/^gh\s+pr\s+merge\b/i, 'github', 'pr_merge', 'Merged a pull request'],
-  [/^gh\s+pr\s+create\b/i, 'github', 'pr_open', 'Opened a pull request'],
-  [/^gh\s+pr\s+edit\b/i, 'github', 'pr_edit', 'Edited a pull request'],
-  [/^gh\s+pr\s+close\b/i, 'github', 'pr_close', 'Closed a pull request'],
-  [/^gh\s+pr\s+comment\b/i, 'github', 'comment', 'Commented on a pull request'],
-  [/^gh\s+issue\s+comment\b/i, 'github', 'comment', 'Commented on an issue'],
-  [/^gh\s+pr\s+review\b/i, 'github', 'pr_review', 'Reviewed a pull request'],
-  [/^gh\s+pr\s+ready\b/i, 'github', 'pr_ready', 'Marked a pull request ready for review'],
-  [/^gh\s+issue\s+create\b/i, 'github', 'issue_create', 'Opened an issue'],
-  [/^gh\s+issue\s+close\b/i, 'github', 'issue_close', 'Closed an issue'],
-  [/^gh\s+run\s+rerun\b/i, 'github', 'ci_rerun', 'Re-ran CI'],
-  [/^git\s+push\b/i, 'github', 'push', 'Pushed to GitHub'],
-  [/^(?:(?:npx|pnpm\s+dlx|bunx)\s+)?vercel(?:\s+deploy\b|\s+(?:--prod|--yes)\b|$)/i, 'vercel', 'deploy', 'Started a deployment'],
-  [/^vercel\s+(?:promote|rollback)\b/i, 'vercel', 'deploy', 'Changed a production deployment'],
+// The last title is for an attempt that failed, so a failed write never reads as done.
+const shellWritePatterns: [RegExp, Provider, string, string, string][] = [
+  [/^gh\s+pr\s+merge\b/i, 'github', 'pr_merge', 'Merged a pull request', 'Tried to merge a pull request'],
+  [/^gh\s+pr\s+create\b/i, 'github', 'pr_open', 'Opened a pull request', 'Tried to open a pull request'],
+  [/^gh\s+pr\s+edit\b/i, 'github', 'pr_edit', 'Edited a pull request', 'Tried to edit a pull request'],
+  [/^gh\s+pr\s+close\b/i, 'github', 'pr_close', 'Closed a pull request', 'Tried to close a pull request'],
+  [/^gh\s+pr\s+comment\b/i, 'github', 'comment', 'Commented on a pull request', 'Tried to comment on a pull request'],
+  [/^gh\s+issue\s+comment\b/i, 'github', 'comment', 'Commented on an issue', 'Tried to comment on an issue'],
+  [/^gh\s+pr\s+review\b/i, 'github', 'pr_review', 'Reviewed a pull request', 'Tried to review a pull request'],
+  [/^gh\s+pr\s+ready\b/i, 'github', 'pr_ready', 'Marked a pull request ready for review', 'Tried to mark a pull request ready for review'],
+  [/^gh\s+issue\s+create\b/i, 'github', 'issue_create', 'Opened an issue', 'Tried to open an issue'],
+  [/^gh\s+issue\s+close\b/i, 'github', 'issue_close', 'Closed an issue', 'Tried to close an issue'],
+  [/^gh\s+run\s+rerun\b/i, 'github', 'ci_rerun', 'Re-ran CI', 'Tried to re-run CI'],
+  [/^git\s+push\b/i, 'github', 'push', 'Pushed to GitHub', 'Tried to push to GitHub'],
+  [/^(?:(?:npx|pnpm\s+dlx|bunx)\s+)?vercel(?:\s+deploy\b|\s+(?:--prod|--yes)\b|$)/i, 'vercel', 'deploy', 'Started a deployment', 'Tried to start a deployment'],
+  [/^vercel\s+(?:promote|rollback)\b/i, 'vercel', 'deploy', 'Changed a production deployment', 'Tried to change a production deployment'],
 ];
 
 function* statements(input: string, powershell: boolean) {
@@ -64,6 +65,8 @@ export function githubCommentPatch(source?: string) {
 
 export type ShellWrite = {
   app: Provider | 'database'; type: string; title: string; source: string; command: string;
+  /** The title when it failed ("Tried to push to GitHub"). A database write names its own failure from its change. */
+  failedTitle?: string;
   /** A database write that reached a shared database. */
   change?: DatabaseWrite;
   /** Relative to the session's folder, from `cd ../api;` or `git -C ../api`. */
@@ -115,35 +118,37 @@ function shellWriteIn(source: string): Omit<ShellWrite, 'dir' | 'dirUnknown'> | 
   const patch = githubCommentPatch(source);
   if (patch) return {
     app: 'github' as const, type: patch.area === 'pulls' ? 'update_review_comment' : 'update_issue_comment',
-    title: 'Edited a comment', source, command: `gh api -X PATCH repos/${patch.repo}/${patch.area}/comments/${patch.id}`,
+    title: 'Edited a comment', failedTitle: 'Tried to edit a comment', source,
+    command: `gh api -X PATCH repos/${patch.repo}/${patch.area}/comments/${patch.id}`,
   };
-  for (const [pattern, app, type, title] of shellWritePatterns) {
+  for (const [pattern, app, type, title, failedTitle] of shellWritePatterns) {
     const matched = source.match(pattern)?.[0];
     if (!matched) continue;
     const command = matched.toLowerCase().replace(/\s+/g, ' ');
     const args: string[] = source.match(/'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s"']+/g) ?? [];
     if (type === 'comment') {
       const flags = args.filter((arg, index) => !['--body', '-b', '--body-file', '-F'].includes(args[index - 1]));
-      if (flags.includes('--delete-last')) return { app, type: 'comment_delete', title, source, command: `${command} --delete-last` };
-      if (flags.includes('--edit-last')) return { app, type: 'comment_edit', title, source, command: `${command} --edit-last` };
+      if (flags.includes('--delete-last')) return { app, type: 'comment_delete', title, failedTitle, source, command: `${command} --delete-last` };
+      if (flags.includes('--edit-last')) return { app, type: 'comment_edit', title, failedTitle, source, command: `${command} --edit-last` };
     }
     if (type === 'pr_edit') {
       const edits = args.slice(3).filter((arg) => arg.startsWith('-') && !/^(?:--add-reviewer|-r|--repo|-R)$/.test(arg));
       if (!edits.length && args.some((arg) => arg === '--add-reviewer' || arg === '-r')) {
-        return { app, type: 'review_request', title: 'Requested a review', source, command: `${command} --add-reviewer` };
+        return { app, type: 'review_request', title: 'Requested a review', failedTitle: 'Tried to request a review', source, command: `${command} --add-reviewer` };
       }
     }
     if (type === 'pr_review') {
       const verdict = args.includes('--approve') || args.includes('-a') ? 'approve' : args.includes('--request-changes') || args.includes('-r') ? 'request-changes' : 'comment';
       const titles = { approve: 'Approved a pull request', 'request-changes': 'Requested changes on a pull request', comment: 'Reviewed a pull request' };
-      return { app, type, title: titles[verdict], source, command: `${command} --${verdict}` };
+      const failed = { approve: 'Tried to approve a pull request', 'request-changes': 'Tried to request changes on a pull request', comment: failedTitle };
+      return { app, type, title: titles[verdict], failedTitle: failed[verdict], source, command: `${command} --${verdict}` };
     }
     if (type === 'push' && /(?:--delete\b|\s:[\w/])/.test(source)) {
-      return { app, type: 'branch_delete', title: 'Deleted a remote branch', source, command: `${command} --delete` };
+      return { app, type: 'branch_delete', title: 'Deleted a remote branch', failedTitle: 'Tried to delete a remote branch', source, command: `${command} --delete` };
     }
     if (type === 'push' && /(?:--force(?:-with-lease)?\b|\s-f\b|\s\+[\w/])/.test(source)) {
-      return { app, type: 'force_push', title: 'Force-pushed a branch', source, command: `${command} --force` };
+      return { app, type: 'force_push', title: 'Force-pushed a branch', failedTitle: 'Tried to force-push a branch', source, command: `${command} --force` };
     }
-    return { app, type, title, source, command };
+    return { app, type, title, failedTitle, source, command };
   }
 }

@@ -14,7 +14,7 @@ import { askApproval, once, stop } from './lib/steps/flow';
 import { removeWaiting, waitingFor } from './lib/runs';
 import { runDeliveryStep, type DeliveryData } from './lib/steps/delivery';
 import { runEvidenceStep, type EvidenceData } from './lib/steps/evidence';
-import { beginChange as begin, finishChange as finish, prepareChange as prepare, runChangeStep, type ChangeResult } from './lib/steps/changes';
+import { beginChange as begin, changeLook as look, finishChange as finish, prepareChange as prepare, runChangeStep, type ChangeResult } from './lib/steps/changes';
 import { recheckResult as readRecheck, runRecheckStep, startRecheck as start } from './lib/steps/recheck';
 
 const step = { runId: v.id('workflowRuns'), nodeId: v.string() };
@@ -125,6 +125,15 @@ export const prepareChange = internalMutation({
   },
 });
 
+/** What the look again at the end of a change's cancel window needs: the claim and its connections. */
+export const changeLook = internalQuery({
+  args: step,
+  handler: async (ctx, { runId, nodeId }) => {
+    const found = await changeContext(ctx, runId, nodeId);
+    return found ? look(ctx, found) : null;
+  },
+});
+
 export const beginChange = internalMutation({
   args: step,
   handler: async (ctx, { runId, nodeId }) => {
@@ -139,7 +148,7 @@ export const finishChange = internalMutation({
     ...step,
     result: v.union(
       v.object({ ok: v.literal(true), note: v.optional(v.string()), url: v.optional(v.string()), kind: v.optional(undoKind) }),
-      v.object({ ok: v.literal(false), message: v.string() }),
+      v.object({ ok: v.literal(false), message: v.string(), skip: v.optional(v.boolean()) }),
     ),
   },
   handler: async (ctx, { runId, nodeId, result }): Promise<StepOutcome> => {

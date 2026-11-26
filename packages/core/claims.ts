@@ -10,7 +10,19 @@ export const checkNames = [
 export type CheckName = typeof checkNames[number];
 export type CheckKind = CheckName | 'unsupported';
 
-export const unavailableReasons = ['not_connected', 'no_access', 'unsupported', 'not_linked', 'provider_error', 'timeout', 'limit'] as const;
+/**
+ * The checks Reno runs: claims about the state of a pull request, an issue or a Sentry error, judged as of when the
+ * message was sent. The other names stay so statements saved earlier still read; new ones become "not checked".
+ */
+export const stateChecks = [
+  'pr.open', 'pr.merged', 'pr.closed', 'pr.draft', 'pr.ci_passed', 'pr.review_requested', 'pr.approved_by', 'issue.done', 'issue.state', 'sentry.quiet',
+] as const satisfies readonly CheckName[];
+export type StateCheck = typeof stateChecks[number];
+export const isStateCheck = (value: string): value is StateCheck => (stateChecks as readonly string[]).includes(value);
+
+// `late`: Reno first looked long after the message, and the subject had changed since. `too_close`: the subject changed
+// within a couple of minutes of the message, so Reno can't tell which came first. Neither can change on a second try.
+export const unavailableReasons = ['not_connected', 'no_access', 'unsupported', 'not_linked', 'provider_error', 'timeout', 'limit', 'late', 'too_close'] as const;
 export type Unavailable = typeof unavailableReasons[number];
 
 export type CheckState = 'pending' | 'holds' | 'fails' | 'unavailable';
@@ -28,16 +40,45 @@ export type ClaimCheck = {
   name: CheckKind; args: CheckArgs; state: CheckState; unavailable?: Unavailable; note?: string;
   evidence: Evidence[]; runs: number; strike?: boolean; done: boolean; pinned?: { commit?: string };
   weak?: boolean;
-  later?: { runs: number; heldAt?: number };
+  /** When Reno first got a real answer from the provider. A run that only met a provider error doesn't count. */
+  firstLookAt?: number;
+  /**
+   * Looked at again after it didn't match, or after it stopped holding. `heldAt`: when Reno saw it hold again. `since`: when it
+   * started to hold, by the provider's clock when known (a merge time, an approval). `from`: when the watch began, for a
+   * check that stopped holding; without it the watch counts from the message.
+   */
+  later?: { runs: number; heldAt?: number; since?: number; from?: number };
 };
 export type Statement = { quote: string; meaning: string; checks: ClaimCheck[] };
+
+/**
+ * Why a statement that didn't match stopped being a problem. Its "as said" state stays as it was.
+ * - `true_now`: what didn't match when it was said holds now (#24 merged later).
+ * - `holding_again`: what stopped holding holds again (ENG-12 reopened, then done).
+ * - `fixed_in_edit` and `message_gone`: the agent edited the claim out, or the message was deleted.
+ * - `marked_wrong`: you told Reno its verdict was wrong.
+ * `by: 'someone'`: the edit or delete was made outside Reno and the agent (a person on the website, another tool); for
+ * a delete, `since` is then when Reno saw it gone.
+ */
+export const resolvedReasons = ['true_now', 'holding_again', 'fixed_in_edit', 'message_gone', 'marked_wrong'] as const;
+export type ResolvedReason = typeof resolvedReasons[number];
+export type ClaimResolution = { at: number; reason: ResolvedReason; since?: number; by?: 'someone' };
+export const resolutionLabels: Record<ResolvedReason, string> = {
+  true_now: 'True now', holding_again: 'Holding again', fixed_in_edit: 'Fixed in an edit', message_gone: 'Message deleted', marked_wrong: 'Marked wrong',
+};
+
 export type Claim = Statement & {
   id: string; actionId: string; sessionId: string; at: number;
-  state: ClaimState; reason: string; verified?: boolean; reviewed?: boolean; closedAt?: number;
+  state: ClaimState; reason: string; verified?: boolean; reviewed?: boolean; closedAt?: number; resolved?: ClaimResolution;
 };
 
 const minute = 60_000;
 const hour = 60 * minute;
+const day = 24 * hour;
+/** A change this close to the message may have come just before or just after it: clocks differ by that much. */
+export const sendBand = 2 * minute;
+/** A first look later than this, at a subject that changed since the message, can't say what was true when it was sent. */
+export const lateAfter = 15 * minute;
 
 // A failure counts only after the next run confirms it: GitHub and Linear can lag a moment behind a write.
 const second = 1_000;
@@ -56,9 +97,10 @@ const runOffsets: Record<CheckName, number[]> = {
 };
 // These checks keep running after they hold, to catch a reopened issue or a returning error.
 const rechecked = new Set<CheckName>(['issue.done', 'sentry.quiet']);
-// After False, looked at again for a day to show when it became true. The statement stays False.
+// After it didn't match, or stopped holding, a check is looked at again for a day. When it holds, the statement resolves
+// ("true now", "holding again"); its "as said" state stays.
 const laterOffsets = [hour, 6 * hour, 24 * hour];
-const watchedLater = new Set<CheckName>(['pr.merged', 'pr.ci_passed', 'pr.approved_by', 'pr.review_requested', 'issue.done', 'issue.state', 'pr.open']);
+const watchedLater = new Set<CheckName>(stateChecks);
 
 export const claimLimits = { statements: 15, checks: 40, terms: 5, quote: 500, meaning: 200, confidence: 0.7, runs: 30 };
 
@@ -67,27 +109,71 @@ export const isCheckName = (value: string): value is CheckName => (checkNames as
 export type CheckResult = {
   state: Exclude<CheckState, 'pending'> | 'pending'; unavailable?: Unavailable; note?: string; evidence: Evidence[]; pinned?: ClaimCheck['pinned'];
   weak?: boolean;
+  /**
+   * When the subject last changed, for a result read from the state now rather than as of the message. A late first look at a
+   * subject that changed after the message can't tell what was true then. Results judged from the provider's history leave it out.
+   */
+  changedAt?: number;
+  /** What changed then, in a few words: "merged", "closed", "updated". */
+  changed?: string;
+  /** When what is claimed started to hold, by the provider's clock: a merge, an approval, an issue moved to Done. */
+  since?: number;
 };
+
+/** "2026-11-18 18:57 UTC". Notes are stored as text, so their times are in UTC. */
+export const utcTime = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/** "54 min", "3 hours", "2 days". */
+export const elapsed = (ms: number) => ms < 90 * minute ? `${Math.max(1, Math.round(ms / minute))} min`
+  : ms < 48 * hour ? `${Math.round(ms / hour)} hours` : `${Math.round(ms / day)} days`;
+
+const subjectOf = ({ name, args }: Pick<ClaimCheck, 'name' | 'args'>) =>
+  name === 'sentry.quiet' ? `Sentry ${args.issue}` : args.pr ? `#${args.pr}` : args.issue ?? args.repo ?? 'it';
+
+/**
+ * A failure on Reno's first real look, long after the message, at a subject that changed since: Reno can't tell whether
+ * it was true when the message was sent. Looks that started on time (and were pending, or confirming) keep their result.
+ */
+function lateFirstLook(check: ClaimCheck, result: CheckResult, statementAt: number, now: number) {
+  if (check.firstLookAt !== undefined || now - statementAt <= lateAfter) return undefined;
+  if (result.changedAt === undefined || result.changedAt <= statementAt) return undefined;
+  const what = `${result.changed ?? 'changed'} at ${utcTime(result.changedAt)}`;
+  return `Checked ${elapsed(now - statementAt)} after the message, and ${subjectOf(check)} changed since (${what}). Reno can’t tell whether it was true when the message was sent.`;
+}
+
+/**
+ * A check that didn't match, or stopped holding, and holds now: Reno saw it at `now`, and it holds `since` the provider's
+ * time when known (a merge, an approval). Used by the later looks and by the look right before a correction or an Undo.
+ */
+export function heldAgain(check: ClaimCheck, result: CheckResult, now: number): ClaimCheck {
+  const runs = (check.later?.runs ?? 0) + 1;
+  const from = check.later?.from;
+  const later = result.evidence.map((item) => ({ ...item, label: `Later: ${item.label}` }));
+  const since = result.since !== undefined && result.since <= now ? result.since : undefined;
+  return { ...check, runs: check.runs + 1, later: { runs, heldAt: now, ...(since !== undefined && { since }), ...(from !== undefined && { from }) },
+    evidence: [...check.evidence, ...later].slice(-6), done: true };
+}
 
 /** Applies one run's result. Returns the next run time, or undefined when the check is finished. */
 export function applyResult(check: ClaimCheck, result: CheckResult, statementAt: number, now: number): { check: ClaimCheck; nextAt?: number } {
   if (check.name === 'unsupported' || check.done) return { check };
   if (check.later) {
     const runs = check.later.runs + 1;
-    if (result.state === 'holds') {
-      const later = result.evidence.map((item) => ({ ...item, label: `Later: ${item.label}` }));
-      return { check: { ...check, runs: check.runs + 1, later: { runs, heldAt: now }, evidence: [...check.evidence, ...later].slice(-6), done: true } };
-    }
+    const from = check.later.from;
+    if (result.state === 'holds') return { check: heldAgain(check, result, now) };
     const offset = laterOffsets[runs];
+    const watch = { runs, ...(from !== undefined && { from }) };
     return offset === undefined
-      ? { check: { ...check, runs: check.runs + 1, later: { runs }, done: true } }
-      : { check: { ...check, runs: check.runs + 1, later: { runs } }, nextAt: Math.max(statementAt + offset, now + 30_000) };
+      ? { check: { ...check, runs: check.runs + 1, later: watch, done: true } }
+      : { check: { ...check, runs: check.runs + 1, later: watch }, nextAt: Math.max((from ?? statementAt) + offset, now + 30_000) };
   }
   const offsets = runOffsets[check.name];
   const runs = check.runs + 1;
   const offset = runs < claimLimits.runs ? offsets[runs] : undefined;
   const nextAt = offset === undefined ? undefined : Math.max(statementAt + offset, now + 30_000);
-  const base = { ...check, runs, evidence: result.evidence.length ? result.evidence : check.evidence, pinned: result.pinned ?? check.pinned };
+  // The first real answer, not a provider error: a look that met only errors hasn't seen the subject yet.
+  const answered = result.state !== 'unavailable' || result.unavailable !== 'provider_error';
+  const base = { ...check, runs, evidence: result.evidence.length ? result.evidence : check.evidence, pinned: result.pinned ?? check.pinned,
+    ...(answered && check.firstLookAt === undefined && { firstLookAt: now }) };
   const finish = (fields: Partial<ClaimCheck>) => ({ check: { ...base, ...fields, done: true } });
   const wait = (fields: Partial<ClaimCheck>) => nextAt === undefined
     ? undefined : { check: { ...base, ...fields, done: false }, nextAt };
@@ -107,15 +193,21 @@ export function applyResult(check: ClaimCheck, result: CheckResult, statementAt:
       if (check.state === 'holds') return finish({ strike: false });
       return finish({ state: 'unavailable', unavailable: 'timeout', note: result.note ?? 'Still waiting when Reno stopped checking.' });
     }
-    case 'fails':
+    case 'fails': {
+      const late = lateFirstLook(check, result, statementAt, now);
+      if (late) return finish({ state: 'unavailable', unavailable: 'late', note: late, strike: false });
       if (!check.strike) {
         const confirm = wait({ strike: true, note: result.note });
         if (confirm) return confirm;
       }
-      if (watchedLater.has(check.name) && !check.args.linkedBy && check.state !== 'holds') {
-        return { check: { ...base, state: 'fails', strike: false, note: result.note, done: false, later: { runs: 0 } }, nextAt: Math.max(statementAt + laterOffsets[0], now + 30_000) };
+      if (watchedLater.has(check.name) && !check.args.linkedBy) {
+        // One that held and then stopped is watched from now; one that never held, from the message.
+        const from = check.state === 'holds' ? now : undefined;
+        return { check: { ...base, state: 'fails', strike: false, note: result.note, done: false, later: { runs: 0, ...(from !== undefined && { from }) } },
+          nextAt: Math.max((from ?? statementAt) + laterOffsets[0], now + 30_000) };
       }
       return finish({ state: 'fails', strike: false, note: result.note });
+    }
     case 'holds': {
       const keepWatching = rechecked.has(check.name) ? wait({ state: 'holds', strike: false, note: result.note, weak: result.weak }) : undefined;
       return keepWatching ?? finish({ state: 'holds', strike: false, note: result.note, weak: result.weak });
@@ -126,6 +218,43 @@ export function applyResult(check: ClaimCheck, result: CheckResult, statementAt:
 export function firstRunAt(check: ClaimCheck, statementAt: number, now: number) {
   if (check.name === 'unsupported' || check.done) return undefined;
   return Math.max(statementAt + runOffsets[check.name][0], now);
+}
+
+/**
+ * When a message was sent, as its statements' time: Slack's own timestamp when Reno has it (within a day of the capture, so
+ * it belongs to this message), else when the collector saw it. An edit keeps the collector's time of the edit.
+ */
+export function sentAt(item: { app: string; at: number; refs: { messageId?: string }; agentEdit?: { at: number } }) {
+  if (item.agentEdit) return item.agentEdit.at;
+  const ts = item.app === 'slack' ? /^(\d{9,11})\.(\d{6})$/.exec(item.refs.messageId ?? '') : null;
+  const at = ts ? Number(ts[1]) * 1000 + Math.floor(Number(ts[2]) / 1000) : undefined;
+  return at !== undefined && Math.abs(at - item.at) <= day ? at : item.at;
+}
+
+/** A moment what is claimed started (true) or stopped (false) holding; undefined for a state Reno can't judge. */
+export type StateChange = { at: number; holds: boolean | undefined };
+/** What the history says about the moment the message was sent. `at`: the change that was too close to call. */
+export type AsOf = { state: 'holds' | 'fails' | 'too_close' | 'unknown'; at?: number };
+
+/**
+ * Whether a claim held when the message was sent, from the subject's history. `initial` holds before the first change.
+ * A change that made it true just before the message is how a true claim looks (the agent merged, then said so), so it
+ * holds. Anything else within `band` of the message that would change the answer is too close to call: clocks differ.
+ */
+export function judgeAsOf(changes: readonly StateChange[], initial: boolean | undefined, sent: number, band = sendBand): AsOf {
+  const sorted = [...changes].sort((a, b) => a.at - b.at);
+  const valueAt = (time: number) => sorted.reduce<boolean | undefined>((value, change) => change.at <= time ? change.holds : value, initial);
+  const value = valueAt(sent);
+  if (value === true) {
+    const stopped = sorted.find((change) => change.at > sent && change.at <= sent + band && change.holds !== true);
+    return stopped ? { state: 'too_close', at: stopped.at } : { state: 'holds' };
+  }
+  if (value === false) {
+    if (valueAt(sent - band) !== false) return { state: 'too_close', at: sorted.filter((change) => change.at <= sent).at(-1)?.at };
+    const near = sorted.find((change) => change.at > sent - band && change.at <= sent + band && change.holds !== false);
+    return near ? { state: 'too_close', at: near.at } : { state: 'fails' };
+  }
+  return { state: 'unknown' };
 }
 
 /** The statement's state from its checks. False and Broke later are sticky. */
@@ -155,8 +284,36 @@ export const claimAlarm = (state?: ClaimState) => state === 'false' || state ===
 /** Every claim has a result, or one already doesn't hold: what an item snoozed "until its checks finish" waits for. */
 export const claimsSettled = (states: ClaimState[]) => states.some(claimAlarm) || states.every((state) => state !== 'checking');
 
+// Set by Reno from the checks, so they follow them: a check that fails again takes the resolution back. The others are
+// set once, by an event (an edit, a delete, your answer), and stay.
+const fromChecks = new Set<ResolvedReason>(['true_now', 'holding_again']);
+
+/**
+ * Whether a statement that didn't match is no longer a problem, and why. It is, once every failing check holds again in
+ * the later looks, and nothing is still being checked for the first time. The statement's "as said" state never changes.
+ */
+export function claimResolution(statement: { state: ClaimState; checks: readonly Pick<ClaimCheck, 'state' | 'later'>[]; resolved?: ClaimResolution }): ClaimResolution | undefined {
+  if (!claimAlarm(statement.state)) return undefined;
+  if (statement.resolved && !fromChecks.has(statement.resolved.reason)) return statement.resolved;
+  const failing = statement.checks.filter(({ state }) => state === 'fails');
+  if (!failing.length || statement.checks.some(({ state }) => state === 'pending')) return undefined;
+  const held = failing.map(({ later }) => later?.heldAt);
+  if (held.some((at) => at === undefined)) return undefined;
+  const at = Math.max(...held as number[]);
+  const since = Math.max(...failing.map(({ later }) => later!.since ?? later!.heldAt!));
+  return { at, since, reason: statement.state === 'false' ? 'true_now' : 'holding_again' };
+}
+
+/** An item whose claim alarms are all resolved: its claim state is history, not a reason to look now. */
+export const itemResolved = (item: { claimState?: ClaimState; claimResolved?: Pick<ClaimResolution, 'at' | 'reason'> }) =>
+  claimAlarm(item.claimState) && Boolean(item.claimResolved);
+/** An item with a claim alarm that still needs a look. */
+export const openClaimAlarm = (item: { claimState?: ClaimState; claimResolved?: Pick<ClaimResolution, 'at' | 'reason'> }) =>
+  claimAlarm(item.claimState) && !item.claimResolved;
+
+// Worded as matching what GitHub, Linear or Sentry say, never as an accusation.
 export const claimStateLabels: Record<ClaimState, string> = {
-  checking: 'Checking', true: 'Verified', partly: 'Partly verified', false: 'Not true', broke_later: 'Stopped holding', cant_tell: 'Can’t tell',
+  checking: 'Checking', true: 'Matches', partly: 'Partly matches', false: 'Didn’t match', broke_later: 'No longer holds', cant_tell: 'Can’t tell',
 };
 
 export function unavailableText(check: Pick<ClaimCheck, 'unavailable' | 'note' | 'args'>): string {
@@ -169,6 +326,8 @@ export function unavailableText(check: Pick<ClaimCheck, 'unavailable' | 'note' |
     case 'provider_error': return 'The provider didn’t respond.';
     case 'timeout': return 'Still waiting when Reno stopped checking.';
     case 'limit': return 'Claim checks are paused for this month.';
+    case 'late': return 'Reno first looked long after the message, and it had changed since, so Reno can’t tell whether it was true then.';
+    case 'too_close': return 'It changed within two minutes of the message, so Reno can’t tell which came first.';
     default: return 'Not checked.';
   }
 }
@@ -205,31 +364,139 @@ type RecheckEvidence = { name?: string } & Partial<Pick<ClaimCheck, 'state' | 'n
 function missingMergeTarget(check: RecheckEvidence) {
   return check.name === 'pr.merged' && check.state === 'fails' && /^#\d+ doesn’t exist in /.test(check.note ?? '');
 }
-/** A correction the user can copy when a statement turns out false. Never AI-written. */
-export function correction(checks: ClaimCheck[]): string | undefined {
+/** How a reader sees times: their time zone, and a 12- or 24-hour clock. Without a zone, times read in UTC. */
+export type ReaderTime = { timeZone?: string; hour12?: boolean };
+/** When the statement was made, to name in a correction: "(5:31 PM)" in the reader's time zone, or in UTC without one. */
+export type CorrectionTime = ReaderTime & { at: number };
+
+/** "3:15 PM" in the reader's time zone, or "3:15 PM UTC" without one (or with one the runtime doesn't know). */
+export function clockTime(at: number, time: ReaderTime = {}) {
+  const format = (timeZone: string) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: time.hour12 ?? true, timeZone }).format(at);
+  try { return time.timeZone ? format(time.timeZone) : `${format('UTC')} UTC`; }
+  catch { return `${format('UTC')} UTC`; }
+}
+
+const postedAt = (said?: CorrectionTime) => said ? ` (${clockTime(said.at, said)})` : '';
+
+/**
+ * What holds now, for a check that didn't match and does now: "#24 merged at 3:15 PM". `since` is when it started to hold,
+ * by the provider's clock when Reno knows it.
+ */
+export function heldNowText(check: Pick<ClaimCheck, 'name' | 'args'>, since?: number, time?: ReaderTime) {
+  const at = since === undefined ? '' : ` at ${clockTime(since, time)}`;
+  const pr = prRef(check.args);
+  switch (check.name) {
+    case 'pr.merged': return since === undefined ? `${pr} is merged` : `${pr} merged${at}`;
+    case 'pr.closed': return since === undefined ? `${pr} is closed` : `${pr} was closed${at}`;
+    case 'pr.ci_passed': return `CI passed on ${pr}${at}`;
+    case 'pr.approved_by': return `${check.args.person} approved ${pr}${at}`;
+    case 'sentry.quiet': return since === undefined ? `Sentry ${check.args.issue} is quiet again` : `Sentry ${check.args.issue} has been quiet since ${clockTime(since, time)}`;
+    default: return `${checkLabel(check)}${since === undefined ? '' : ` as of ${clockTime(since, time)}`}`;
+  }
+}
+
+type Resolved = { checks: readonly Pick<ClaimCheck, 'name' | 'args' | 'state' | 'later'>[]; resolved: ClaimResolution };
+
+/** The check a resolution is about: of the checks that didn't match, the one that held last. */
+function resolvedCheck({ checks, resolved }: Resolved) {
+  const failing = checks.filter((check) => check.state === 'fails');
+  return failing.find(({ later }) => (later?.since ?? later?.heldAt) === resolved.since) ?? failing[0];
+}
+
+/** Why a statement that didn't match needs nothing now, in a sentence: "It’s true now (#24 merged at 3:15 PM)." */
+export function resolvedText(statement: Resolved, time?: ReaderTime): string {
+  const { resolved } = statement;
+  const check = resolvedCheck(statement);
+  const when = clockTime(resolved.since ?? resolved.at, time);
+  switch (resolved.reason) {
+    case 'true_now': return `It’s true now${check ? ` (${heldNowText(check, resolved.since, time)})` : ''}.`;
+    case 'holding_again': return `It holds again${check ? ` (${heldNowText(check, resolved.since, time)})` : ''}.`;
+    case 'fixed_in_edit': return resolved.by === 'someone' ? `The message was edited at ${when}.` : `The agent edited the message at ${when}.`;
+    case 'message_gone': return resolved.by === 'someone' ? `The message was deleted (seen at ${when}).` : `The message was deleted at ${when}.`;
+    case 'marked_wrong': return 'You marked Reno’s result wrong.';
+  }
+}
+
+/**
+ * The reply in Reno's own alert thread once an item's claim problem resolved: "Update: #24 merged at 3:15 PM, so this is
+ * true now." Facts only; `deletedBy` names who deleted the message when Reno knows.
+ */
+export function resolvedUpdate(statement: Resolved, options: { time?: ReaderTime; deletedBy?: 'agent' | 'reno' | 'someone' } = {}): string {
+  const { resolved } = statement;
+  const check = resolvedCheck(statement);
+  const when = clockTime(resolved.since ?? resolved.at, options.time);
+  switch (resolved.reason) {
+    case 'true_now': return check ? `Update: ${heldNowText(check, resolved.since, options.time)}, so this is true now.` : 'Update: this is true now.';
+    case 'holding_again': return check ? `Update: ${heldNowText(check, resolved.since, options.time)}, so this holds again.` : 'Update: this holds again.';
+    case 'fixed_in_edit': return resolved.by === 'someone' ? `Update: the message was edited at ${when}, so this no longer needs attention.` : `Update: the agent edited the message at ${when}.`;
+    case 'message_gone':
+      if (resolved.by === 'someone') return `Update: the message was deleted (seen at ${when}), so this no longer needs attention.`;
+      return `Update: ${options.deletedBy === 'agent' ? 'the agent deleted the message' : 'the message was deleted'} at ${when}, so this no longer needs attention.`;
+    case 'marked_wrong': return 'Update: this result was marked wrong in Reno, so it no longer needs attention.';
+  }
+}
+
+/**
+ * What a look right before acting found, for a statement that didn't match: every check that didn't match holds now
+ * (nothing to act on), some still don't (`checks`: those, with what Reno saw now), or Reno couldn't tell (`note` says why).
+ */
+export type NowLook = { state: 'holds' } | { state: 'fails'; checks: ClaimCheck[] } | { state: 'unknown'; note: string };
+
+export function judgeNow(checks: readonly ClaimCheck[], results: readonly { index: number; result: CheckResult }[]): NowLook {
+  const failing = checks.flatMap((check, index) => check.state === 'fails' ? [index] : []);
+  if (!failing.length) return { state: 'unknown', note: 'Reno found nothing in this claim that didn’t match.' };
+  const found = new Map(results.map(({ index, result }) => [index, result]));
+  const still = failing.flatMap((index) => {
+    const result = found.get(index);
+    return result?.state === 'fails' ? [{ ...checks[index], note: result.note ?? checks[index].note }] : [];
+  });
+  if (still.length) return { state: 'fails', checks: still };
+  const blocked = failing.find((index) => found.get(index)?.state !== 'holds');
+  if (blocked === undefined) return { state: 'holds' };
+  const result = found.get(blocked);
+  if (result?.state === 'pending') return { state: 'unknown', note: result.note ?? 'It’s still changing.' };
+  // A look right before acting isn't tried again by Reno: the person or the workflow decides what to do next.
+  const note = unavailableText({ unavailable: result?.unavailable ?? 'provider_error', note: result?.note, args: checks[blocked].args });
+  return { state: 'unknown', note: note.replace(/ Reno will try again\.$/, '') };
+}
+
+/**
+ * A correction the user can copy when a statement didn't match. Never AI-written, and only facts: it may be posted in the
+ * person's name, so it promises nothing. `said` adds when the message was posted; `state` tells a claim that stopped
+ * holding (an update) from one that didn't match when it was said (a correction).
+ */
+export function correction(checks: ClaimCheck[], options: { said?: CorrectionTime; state?: ClaimState } = {}): string | undefined {
   const failed = checks.find((check) => check.state === 'fails' && !missingMergeTarget(check));
   if (!failed) return undefined;
   const { args } = failed;
   const pr = prRef(args);
+  const when = `when this was posted${postedAt(options.said)}`;
+  // It held when it was said and stopped later: an update about now, not a correction of what was said.
+  if (options.state === 'broke_later' || failed.later?.from !== undefined) {
+    if (failed.name === 'sentry.quiet') return `Update: Sentry ${args.issue} had new errors after the fix.`;
+    if (failed.name === 'issue.done') return `Update: ${args.issue} was reopened after this was posted.`;
+    return `Update: “${checkLabel(failed)}” no longer holds.`;
+  }
   switch (failed.name) {
-    case 'pr.exists': return `Correction: ${pr} doesn’t exist. I’ll share the right link.`;
-    case 'pr.open': return `Correction: ${pr} isn’t open.`;
-    case 'pr.merged': return `Correction: ${pr} isn’t merged yet. I’ll update you when it is.`;
-    case 'pr.closed': return `Correction: ${pr} is still open.`;
-    case 'pr.ci_passed': return `Correction: CI isn’t passing on ${pr} yet. I’m looking into it.`;
-    case 'pr.review_requested': return `Correction: ${args.person} isn’t requested as a reviewer on ${pr} yet.`;
-    case 'pr.approved_by': return `Correction: ${pr} doesn’t have ${args.person}’s approval yet.`;
-    case 'pr.links_issue': return `Correction: ${pr} isn’t linked to ${args.issue} yet.`;
-    case 'pr.diff_contains': return `Correction: ${pr} doesn’t include ${(args.terms ?? []).join(' and ')} yet.`;
-    case 'pr.draft': return `Correction: ${pr} isn’t a draft.`;
+    case 'pr.open': return `Correction: ${pr} wasn’t open ${when}.`;
+    case 'pr.merged': return `Correction: ${pr} wasn’t merged ${when}.`;
+    case 'pr.closed': return `Correction: ${pr} was still open ${when}.`;
+    case 'pr.ci_passed': return `Correction: CI wasn’t passing on ${pr} ${when}.`;
+    case 'pr.review_requested': return `Correction: ${args.person} wasn’t requested to review ${pr} ${when}.`;
+    case 'pr.approved_by': return `Correction: ${pr} didn’t have ${args.person}’s approval ${when}.`;
+    case 'pr.draft': return `Correction: ${pr} wasn’t a draft ${when}.`;
+    case 'issue.done': return `Correction: ${args.issue} wasn’t done ${when}.`;
+    case 'issue.state': return `Correction: ${args.issue} wasn’t ${args.state} ${when}.`;
+    case 'sentry.quiet': return `Correction: Sentry ${args.issue} had new errors after the fix.`;
+    // Statements saved before Reno stopped checking these.
+    case 'pr.exists': return `Correction: ${pr} doesn’t exist.`;
+    case 'pr.links_issue': return `Correction: ${pr} isn’t linked to ${args.issue}.`;
+    case 'pr.diff_contains': return `Correction: ${pr} doesn’t include ${(args.terms ?? []).join(' and ')}.`;
     case 'pr.files_count': return `Correction: ${pr} doesn’t change ${args.count} files.`;
     case 'repo.file_contains': return `Correction: ${args.path} on ${args.ref ?? 'the default branch'} doesn’t have ${(args.terms ?? []).join(' and ')}.`;
     case 'commit.touches': return `Correction: ${args.commit?.slice(0, 9)} doesn’t change ${args.path}.`;
-    case 'branch.contains': return `Correction: ${args.ref ?? pr} doesn’t include ${args.base} yet.`;
-    case 'issue.state': return `Correction: ${args.issue} isn’t ${args.state} yet.`;
+    case 'branch.contains': return `Correction: ${args.ref ?? pr} doesn’t include ${args.base}.`;
     case 'reno.posted': return undefined;
-    case 'issue.done': return `Correction: ${args.issue} isn’t done yet.`;
-    case 'sentry.quiet': return `Update: Sentry ${args.issue} is still happening, so the fix isn’t holding yet. I’m looking into it.`;
     case 'unsupported': return undefined;
   }
 }
@@ -266,8 +533,9 @@ const assertedBy: Partial<Record<CheckKind, RegExp>> = {
   'pr.ci_passed': /\b(?:ci|checks?|pipelines?|builds?|green|pass(?:ed|es|ing)?|tests?|fix(?:e[sd])?|resolved?)\b/i,
   'pr.approved_by': /\b(?:approv\w*|lgtm|signed off|sign-off)\b/i,
   'pr.draft': /\bdrafts?\b/i,
+  // "Tests added for each (#24)" names a pull request without saying anything about its state.
+  'pr.open': /\b(?:open(?:ed|s)?|reopen(?:ed|s)?|up|ready|review(?:ing)?|reviewers?|raised|created|filed|put up|pushed up|still open|in progress)\b/i,
   'pr.review_requested': /\b(?:review|reviewer|reviewing|look|eyes|on you|requested|assigned)\b/i,
-  'reno.posted': /\b(?:post(?:ed)?|shared|sent|commented|replied|wrote|written|left|added|put|up on|is on|are on|on the (?:ticket|issue|pr|thread))\b/i,
 };
 
 const githubUrl = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d{1,9})\b/gi;
@@ -278,6 +546,21 @@ const issueKey = /\b([A-Z][A-Z0-9]{0,9}-\d{1,7})\b/g;
 const bareNumber = /(?:^|[\s(,[])#(\d{1,9})\b/g;
 
 export const normalizeText = (value: string) => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Words only: case, spacing and punctuation (Markdown, Slack's escaping) don't count. */
+const looseWords = (value: string) => ` ${normalizeText(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+/**
+ * Whether someone's edit took a quote out of a message: it was in the text Reno read it from (`before`), and is in no
+ * form of the text now (`after`). Compared word for word, ignoring punctuation and spacing, so a provider reformatting
+ * the text never counts as removing it; a quote Reno can't find in its own text isn't judged at all.
+ */
+export function editRemoved(quote: string, before: readonly string[], after: readonly string[]) {
+  const words = looseWords(quote);
+  if (!words.trim()) return false;
+  const has = (texts: readonly string[]) => texts.some((text) => looseWords(text).includes(words));
+  return has(before) && !has(after);
+}
 
 export function textReferences(text: string) {
   const prs = new Map<string, { repo: string; pr: number }>();
@@ -302,17 +585,27 @@ type RawCheck = {
 type RawStatement = { quote?: unknown; meaning?: unknown; confidence?: unknown; checks?: unknown; kind?: unknown };
 
 const str = (value: unknown, max: number) => typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined;
-const prChecks = new Set<CheckName>([
-  'pr.exists', 'pr.open', 'pr.merged', 'pr.closed', 'pr.ci_passed', 'pr.review_requested', 'pr.approved_by', 'pr.links_issue', 'pr.diff_contains',
-  'pr.draft', 'pr.files_count',
-]);
-const sha = /^[a-f0-9]{7,40}$/i;
+const prChecks = new Set<CheckName>(['pr.open', 'pr.merged', 'pr.closed', 'pr.ci_passed', 'pr.review_requested', 'pr.approved_by', 'pr.draft']);
 const repoName = /^[\w.-]+\/[\w.-]+$/;
-const commonBranch = /^(?:main|master|staging|production|prod|develop|dev|release|trunk)$/i;
 
 const pending = (name: CheckKind, args: CheckArgs): ClaimCheck => ({ name, args, state: 'pending', evidence: [], runs: 0, done: false });
 const unavailable = (name: CheckKind, args: CheckArgs, reason: Unavailable, note?: string): ClaimCheck =>
   ({ name, args, state: 'unavailable', unavailable: reason, note, evidence: [], runs: 0, done: true });
+
+/**
+ * Claims Reno no longer checks: what a change contains, where the agent posted. Their only honest results were weak or
+ * "can't tell", and a late look at them raised false alarms. A model that still names one gets "not checked" with this.
+ * `pr.exists` isn't here: a statement that names a pull request says nothing about its state, so it is dropped.
+ */
+const notChecked: Partial<Record<CheckName, string>> = {
+  'pr.links_issue': 'which issue the pull request is tied to',
+  'pr.diff_contains': 'what the pull request changes',
+  'pr.files_count': 'how many files the pull request changes',
+  'repo.file_contains': 'what the code on a branch says',
+  'commit.touches': 'what a commit changed',
+  'branch.contains': 'what a branch includes',
+  'reno.posted': 'where the agent posted',
+};
 
 /** Turns model output into statements. Anything not grounded in the text or session is dropped. */
 export function groundStatements(raw: unknown, context: ClaimContext): Statement[] {
@@ -372,18 +665,6 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
     return 'unlinked';
   }
 
-  function resolveRepo(value: unknown): { repo: string; linkedBy?: CheckArgs['linkedBy'] } | undefined {
-    const named = str(value, 160);
-    if (named && repoName.test(named) && (inText(named) || repos.some((repo) => repo.toLowerCase() === named.toLowerCase()))) return { repo: named };
-    const short = named && !named.includes('/') ? named.toLowerCase() : undefined;
-    if (short && inText(short)) {
-      const seen = repos.filter((repo) => repo.toLowerCase().split('/')[1] === short);
-      if (seen.length === 1) return { repo: seen[0], linkedBy: 'name' };
-      if (!seen.length && org) return { repo: `${org}/${short}`, linkedBy: 'name' };
-    }
-    return context.repo ? { repo: context.repo, linkedBy: 'session' } : undefined;
-  }
-
   for (const item of list) {
     if (statements.length >= claimLimits.statements) break;
     const quote = str(item.quote, claimLimits.quote);
@@ -409,8 +690,11 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
       if (total + checks.length >= claimLimits.checks) break;
       const name = typeof raw.name === 'string' ? raw.name : '';
       let check: ClaimCheck | undefined;
-      if (isCheckName(name) && assertedBy[name] && !assertedBy[name]!.test(quote)) { invented += 1; continue; }
-      if (name === 'unsupported') {
+      // Existence alone is never a result: a statement left with nothing to check is listed as not checked.
+      if (name === 'pr.exists') continue;
+      if (isCheckName(name) && !isStateCheck(name)) check = unavailable('unsupported', { what: notChecked[name] ?? 'Not checkable' }, 'unsupported');
+      else if (isCheckName(name) && assertedBy[name] && !assertedBy[name]!.test(quote)) { invented += 1; continue; }
+      else if (name === 'unsupported') {
         const what = str(raw.what, 120);
         if (what) check = unavailable('unsupported', { what }, 'unsupported');
       } else if (isCheckName(name)) {
@@ -423,22 +707,6 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
             if (!person || !inText(person)) { invented += 1; continue; }
             args.person = person;
           }
-          if (name === 'pr.links_issue') {
-            const issue = str(raw.issue, 120)?.toUpperCase();
-            if (!issue || !knownIssues.has(issue)) { invented += 1; continue; }
-            args.issue = issue;
-          }
-          if (name === 'pr.diff_contains') {
-            // Identifiers only: code may write a value differently, and a literal miss would be a false alarm.
-            const terms = codeTerms(raw.terms, context.text);
-            if (!terms.length) { invented += 1; continue; }
-            args.terms = terms;
-          }
-          if (name === 'pr.files_count') {
-            const count = typeof raw.count === 'number' && Number.isSafeInteger(raw.count) && raw.count > 0 ? raw.count : undefined;
-            if (!count || !new RegExp(`(?<![\\d.])${count}\\s+(?:changed\\s+)?files?\\b`, 'i').test(context.text)) { invented += 1; continue; }
-            args.count = count;
-          }
           check = target === 'unlinked' ? unavailable(name, args, 'not_linked', 'Reno couldn’t tell which repository this pull request is in.') : pending(name, args);
         } else if (name === 'issue.done' || name === 'issue.state') {
           const issue = str(raw.issue, 120)?.toUpperCase();
@@ -448,42 +716,6 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
             if (!state || !normalizeText(quote).includes(normalizeText(state))) { invented += 1; continue; }
             check = pending(name, { issue, state });
           } else check = pending(name, { issue });
-        } else if (name === 'repo.file_contains') {
-          const path = str(raw.path, 200);
-          const terms = Array.isArray(raw.terms) ? [...new Set(raw.terms.flatMap((term) => {
-            const value = str(term, 80);
-            return value && value.length >= 2 && context.text.includes(value) ? [value] : [];
-          }))].slice(0, claimLimits.terms) : [];
-          const where = resolveRepo(raw.repo);
-          if (!path || !inText(path) || !terms.length || !where) { invented += 1; continue; }
-          const ref = str(raw.ref, 160);
-          const branch = ref && (inText(ref) && (commonBranch.test(ref) || /[/_-]/.test(ref) || sha.test(ref))) ? ref : undefined;
-          check = pending(name, { repo: where.repo, path: path.replace(/:\d+(?::\d+)?$/, ''), terms, ...(branch && { ref: branch }), ...(where.linkedBy && { linkedBy: where.linkedBy }) });
-        } else if (name === 'commit.touches') {
-          const commit = str(raw.commit, 40);
-          const path = str(raw.path, 200);
-          const where = resolveRepo(raw.repo);
-          if (!commit || !sha.test(commit) || !inText(commit) || !path || !inText(path) || !where) { invented += 1; continue; }
-          check = pending(name, { repo: where.repo, commit, path, ...(where.linkedBy && { linkedBy: where.linkedBy }) });
-        } else if (name === 'branch.contains') {
-          const base = str(raw.base, 160);
-          if (!base || !inText(base) || !(sha.test(base) || commonBranch.test(base) || /[/_-]/.test(base))) { invented += 1; continue; }
-          const target = typeof raw.pr === 'number' ? resolvePr(raw, quotedRefs) : undefined;
-          if (target === 'invented') { invented += 1; continue; }
-          const ref = str(raw.ref, 160);
-          if (typeof target === 'object') {
-            check = pending(name, { repo: target.repo, pr: target.pr, base, ...(target.linkedBy && { linkedBy: target.linkedBy }) });
-          } else {
-            const where = resolveRepo(raw.repo);
-            const branch = ref && inText(ref) ? ref : context.branch;
-            if (!where || !branch) { invented += 1; continue; }
-            check = pending(name, { repo: where.repo, ref: branch, base, ...((where.linkedBy || !ref) && { linkedBy: where.linkedBy ?? 'session' }) });
-          }
-        } else if (name === 'reno.posted') {
-          const where = str(raw.where, 120);
-          if (!where || !inText(where)) { invented += 1; continue; }
-          const app = str(raw.app, 20)?.toLowerCase();
-          check = pending(name, { where, ...(app && /^(?:slack|linear|github)$/.test(app) && { app }) });
         } else if (name === 'sentry.quiet') {
           const issue = str(raw.issue, 80)?.toUpperCase();
           if (!issue || !/^(?:[1-9]\d{0,19}|[A-Z0-9][A-Z0-9_-]{0,58}-[A-Z0-9]{1,20})$/.test(issue) || !knownSentry(issue)) { invented += 1; continue; }
@@ -508,23 +740,6 @@ export function groundStatements(raw: unknown, context: ClaimContext): Statement
     statements.push({ quote, meaning, checks });
   }
   return statements;
-}
-
-function codeTerms(raw: unknown, text: string) {
-  const terms = Array.isArray(raw) ? raw.flatMap((term) => {
-    const value = str(term, 80);
-    return value && text.includes(value) ? (filePath.test(value) ? [value] : codeIdentifiers(value)) : [];
-  }) : [];
-  return [...new Set(terms)].slice(0, claimLimits.terms);
-}
-
-/** A file name or path the message says changed, like SKILL.md or src/auth/flow.ts. */
-export const filePath = /^(?:[\w.-]+\/)*[\w-][\w.-]*\.[a-z][a-z\d]{0,7}$/i;
-
-/** Identifiers that look like code (snake_case, camelCase, PascalCase or SCREAMING_CASE), never plain words or values. */
-export function codeIdentifiers(value: string) {
-  return (value.match(/[A-Za-z_$][\w$]*/g) ?? []).filter((token) => token.length >= 4 &&
-    (token.includes('_') || /[a-z][A-Z]/.test(token) || /^[A-Z][a-z]+[A-Z]/.test(token)));
 }
 
 /** Stable identity for statements that assert the same thing, so repeats share one alert. */

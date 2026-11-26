@@ -85,7 +85,7 @@ export const actionEntries = {
     description: 'Puts the item in Needs attention with this workflow as the reason, or marks it reviewed.',
     summary: (settings) => settings.as === 'attention' ? 'Needs attention' : 'Reviewed',
     notes: (settings) => settings.as === 'reviewed'
-      ? [{ tone: 'info', text: 'Reno never marks an item reviewed while it needs attention for another reason, such as a failed write or a claim that isn’t true.' }]
+      ? [{ tone: 'info', text: 'Reno never marks an item reviewed while it needs attention for another reason, such as a failed write or a claim that didn’t match.' }]
       : [{ tone: 'info', text: 'The item shows “Workflow: <this workflow’s name>” as why it’s there.' }],
     Form: MarkForm,
   },

@@ -5,7 +5,7 @@ import { basename, resolve } from 'node:path';
 import { z } from 'zod';
 import { classify, clean, commentOperation, databaseToolWrite, redact, shellWrites, type Capture, type ShellWrite } from '../core/index';
 import { captureSchema, contentLimit, refsSchema } from '../core/capture-schema';
-import { githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewLocation } from '../core/comments';
+import { githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKeyFromUrl, linearReviewLocation } from '../core/comments';
 import { githubCommentPatch } from '../core/shell';
 import { sentryGroupId, sentryIssueId, sentryIssueLocation, sentryOrganization, sentryToolOperation } from '../core/sentry';
 
@@ -150,11 +150,13 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
 
   const issue = object(comment.issue ?? response.issue);
   const explicitEdit = /(?:^|_)(?:edit|update)_comment$/i.test(base.tool ?? '');
+  // Linear's delete_comment names the comment by `id`: kept, so Reno links the delete to the comment it removed.
+  const explicitDelete = /(?:^|_)(?:delete|remove)_comment$/i.test(base.tool ?? '');
   const requestedId = linearCommentId(string(input.commentId ?? input.comment_id ??
-    (explicitEdit || /(?:^|_)save_comment$/i.test(base.tool ?? '') ? input.id : undefined)))?.toLowerCase();
+    (explicitEdit || explicitDelete || /(?:^|_)save_comment$/i.test(base.tool ?? '') ? input.id : undefined)))?.toLowerCase();
   const returnedId = linearCommentId(string(comment.id ?? comment.commentId))?.toLowerCase();
-  const edited = Boolean(requestedId && (!returnedId || returnedId === requestedId));
-  const id = edited ? requestedId : explicitEdit && requestedId ? undefined : returnedId;
+  const edited = Boolean(requestedId && (!returnedId || returnedId === requestedId)) && !explicitDelete;
+  const id = explicitDelete ? requestedId : edited ? requestedId : explicitEdit && requestedId ? undefined : returnedId;
   const locations = [...returnedLinks, ...outputUrls(raw), string(issue.url) ?? '']
     .flatMap((candidate) => linearCommentLocation(candidate) ?? []);
   const exact = locations.find((location) => location.id && (!id || !linearCommentId(location.id) || location.id.toLowerCase() === id.toLowerCase()));
@@ -205,22 +207,69 @@ function outputText(value: unknown) {
     .flatMap((entry) => typeof entry === 'string' ? [entry.slice(0, 20_000)] : []).join('\n');
 }
 
-export type PushResult = { repo?: string; branch?: string; commit?: string };
+/** What a command printed. When it failed (PostToolUseFailure), its output is in `error` instead of the response. */
+function commandOutput(data: z.infer<typeof hook>) {
+  const response = outputText(data.tool_response);
+  const error = data.error?.slice(0, 20_000);
+  return error && !response.includes(error) ? `${response}\n${error}` : response;
+}
+
+/** What one `git push` printed: where it went, and whether its refs moved. */
+export type PushResult = {
+  repo?: string; branch?: string; commit?: string;
+  /** A ref was created, moved or deleted, or there was nothing to push. */
+  updated?: boolean;
+  /** git's lines for refs it couldn't push, such as "! [rejected] main -> main (fetch first)". */
+  rejected?: string;
+};
+
+const pushTarget = /^To\s+(\S*[/:\\]\S*)$/;
+const githubRemote = /^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i;
+// " * [new branch]  feature -> feature", "   1a2b3c4..5d6e7f8  main -> main" or " + 1a2b3c4...5d6e7f8 main -> main (forced update)".
+const refUpdated = /^[+*-]?\s*(?:[a-f0-9]{7,40}\.\.\.?([a-f0-9]{7,40})|\[[\w\s]+\])\s+\S+\s+->\s+(\S+)/i;
+const refDeleted = /^-\s+\[deleted\]\s+\S+/;
+// "! [rejected]", "! [remote rejected]" and "! [remote failure]". Porcelain lines ("!\trefs/…") aren't read.
+const refRejected = /^!\s+\[[^\]]+\]/;
+
+/**
+ * Each push's result, in the order git printed them: a block that starts with "To <remote>", or "Everything
+ * up-to-date" when there was nothing to push. The repository is named only for GitHub remotes.
+ */
 export function pushResults(output: string): PushResult[] {
   const results: PushResult[] = [];
   let current: PushResult | undefined;
-  for (const line of output.split(/\r?\n/)) {
-    const target = /^To\s+(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?\s*$/i.exec(line.trim());
-    if (target) { current = { repo: `${target[1]}/${target[2]}` }; results.push(current); continue; }
-    const ref = /^\s*[+*-]?\s*(?:([a-f0-9]{7,40})(?:\.\.\.?([a-f0-9]{7,40}))?|\[[\w\s]+\])\s+(\S+)\s+->\s+(\S+)/i.exec(line);
-    if (current && ref && !current.branch) {
-      current.branch = ref[4].replace(/^refs\/heads\//, '');
-      const commit = ref[2] ?? undefined;
-      if (commit) current.commit = commit;
+  for (const raw of output.split(/\r?\n/)) {
+    // Windows PowerShell can print git's first stderr line as an error record: "git : To https://github.com/…".
+    const line = raw.trim().replace(/^git(?:\.exe)?\s+:\s+/i, '');
+    const target = pushTarget.exec(line);
+    if (target) {
+      const github = githubRemote.exec(target[1]);
+      current = github ? { repo: `${github[1]}/${github[2]}` } : {};
+      results.push(current);
+      continue;
+    }
+    if (line === 'Everything up-to-date') {
+      results.push({ updated: true });
+      current = undefined;
+      continue;
+    }
+    if (!current) continue;
+    if (refRejected.test(line)) {
+      current.rejected = [current.rejected, line].filter(Boolean).join('\n');
+      continue;
+    }
+    const ref = refUpdated.exec(line);
+    if (ref || refDeleted.test(line)) current.updated = true;
+    if (ref && !current.branch) {
+      current.branch = ref[2].replace(/^refs\/heads\//, '');
+      if (ref[1]) current.commit = ref[1];
     }
   }
   return results;
 }
+
+/** Writes that run `git push`. Each prints its own result, so they are matched to git's output in order. */
+const pushTypes = new Set(['push', 'force_push', 'branch_delete']);
 
 export function normalizeAll(payload: unknown, at = Date.now()): Normalized[] {
   const parsed = hook.safeParse(payload);
@@ -232,10 +281,14 @@ export function normalizeAll(payload: unknown, at = Date.now()): Normalized[] {
     const one = normalizeOne(parsed.data, at);
     return one ? [one] : [];
   }
-  const pushes = pushResults(outputText(parsed.data.tool_response));
+  const printed = pushResults(commandOutput(parsed.data));
+  // A push that failed before reaching the remote, or a quiet one, prints nothing. When the counts differ, Reno
+  // can't tell which result is whose: it keeps the GitHub destinations in order, as before, and the call's result.
+  const aligned = printed.length === writes.filter(({ type }) => pushTypes.has(type)).length;
+  const pushes = aligned ? printed : printed.flatMap(({ repo, branch, commit }) => repo ? [{ repo, branch, commit }] : []);
   let next = 0;
   return writes.flatMap((write, index) => {
-    const push = /(?:^|_)push$/.test(write.type) ? pushes[next++] : undefined;
+    const push = pushTypes.has(write.type) ? pushes[next++] : undefined;
     return normalizeOne(parsed.data, at, { write, index, push, count: writes.length }) ?? [];
   });
 }
@@ -272,11 +325,16 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     : [];
   const pushed = shell?.push;
   const change = remote?.change ?? (tool?.startsWith('mcp__') ? databaseToolWrite(tool, input) : undefined);
+  const url = safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url ?? response.message_link) ??
+    // With several writes, a printed link may belong to another one.
+    (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]));
   const refs = refsSchema.parse({
     pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
     repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(patch?.repo ?? shellTarget?.repo ?? pushed?.repo, 160),
     issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
-      remote?.source.match(/^gh\s+issue\s+(?:comment|close)\s+#?(\d+)/i)?.[1], 80),
+      remote?.source.match(/^gh\s+issue\s+(?:comment|close)\s+#?(\d+)/i)?.[1], 80) ??
+      // Linear's reply to a new issue often has its key only in the issue's link.
+      (/linear/i.test(tool ?? '') ? linearIssueKeyFromUrl(url) : undefined),
     channel: text(response.channel ?? response.channel_id ?? sent.channel_id ?? input.channel ?? input.channel_id ?? input.channelId, 100),
     messageId: text(response.ts ?? message.ts ?? response.message_ts ?? sent.message_ts, 40),
     threadId: text(message.thread_ts ?? input.thread_ts ?? input.threadTs, 40),
@@ -289,16 +347,17 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     reviewers: reviewers.length ? reviewers : undefined,
     ...(change && { database: change.database, target: text(change.target, 200), environment: change.environment,
       destructive: change.severity === 'destructive' || undefined, change: text(change.title, 200) }),
-    url: safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url ?? response.message_link) ??
-      // With several writes, a printed link may belong to another one.
-      (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0])),
+    url,
   });
   // A Slack upload's title names the file, not the place, so the channel comes first.
   const destination = text(input.channel_name ?? input.channel ?? input.channel_id ?? input.issueId ?? input.title ?? refs.issue ?? refs.channel ?? refs.project, 180);
   const mutation = object(object(response.data).commentCreate ?? object(response.data).commentUpdate);
-  const failed = event === 'PostToolUseFailure' || response.isError === true || response.ok === false || response.success === false ||
+  const callFailed = event === 'PostToolUseFailure' || response.isError === true || response.ok === false || response.success === false ||
     Array.isArray(response.errors) && response.errors.length > 0 ||
     mutation.success === false || (typeof response.exitCode === 'number' && response.exitCode !== 0);
+  // A push says itself whether it worked, whatever the rest of the command did. Other writes keep the call's result:
+  // Reno can't tell which command in it failed.
+  const failed = pushed?.rejected ? true : pushed?.updated ? false : callFailed;
   const sentryRefs = tool && sentryToolOperation(tool) ? sentryResolutionRefs(tool, input, response, failed) : undefined;
   const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command,
     destination: sentryRefs ? sentryRefs.issue : destination,
@@ -338,7 +397,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     ...(printedUrls.length > 1 && { refs: { ...refs, url: undefined } }),
     ...(canonicalPr && !refs.url && !printedUrl && { refs: { ...refs, url: canonicalPr } }),
     ...comment,
-    error: failed && real ? text(data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
+    error: failed && real ? text(pushed?.rejected ?? data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
   });
   return { record: captureSchema.parse(record), cwd, ...(remote?.dir && { dir: remote.dir }), ...(remote?.dirUnknown && { dirUnknown: true }) };
 }

@@ -1,5 +1,6 @@
 import type { Action, Settings } from './index';
 import { actionCaptureRule, captureRuleLabel, type CaptureMode } from './capture-rules';
+import { openClaimAlarm, type ClaimResolution } from './claims';
 
 
 export type ActivityNotifications = 'off' | 'attention' | 'all';
@@ -11,7 +12,9 @@ export function quietHoursActive({ quietStart, quietEnd, quietHoursEnabled }: Pi
   return quietHoursEnabled !== false && Boolean(quietStart && quietEnd && quietStart !== quietEnd);
 }
 
-type Attention = Pick<Action, 'reviewed' | 'result' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'app' | 'type' | 'title' | 'destination'>;
+type Attention = Pick<Action, 'reviewed' | 'result' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'app' | 'type' | 'title' | 'destination'>
+  // Every claim alarm on the item resolved: its claim state is history, not a reason now.
+  & { claimResolved?: Pick<ClaimResolution, 'at' | 'reason'> };
 
 /** Why an item is in Needs attention, most serious first: Reno's built-in rules, then your rules, then workflows. */
 export type FlagReason = { by: 'reno' | 'capture rule' | 'claim rule' | 'workflow'; label: string; message: string };
@@ -20,9 +23,9 @@ export function flagReasons(item: Attention): FlagReason[] {
   if (item.reviewed) return [];
   const reasons: FlagReason[] = [];
   if (item.result === 'error') reasons.push({ by: 'reno', label: 'failed write', message: 'The tool call returned an error.' });
-  const alarm = item.claimState === 'false' || item.claimState === 'broke_later';
-  if (item.claimState === 'false') reasons.push({ by: 'reno', label: 'false claim', message: 'A claim in this message isn’t true.' });
-  if (item.claimState === 'broke_later') reasons.push({ by: 'reno', label: 'claim stopped holding', message: 'A claim in this message stopped holding.' });
+  const alarm = openClaimAlarm(item);
+  if (alarm && item.claimState === 'false') reasons.push({ by: 'reno', label: 'false claim', message: 'A claim in this message isn’t true.' });
+  if (alarm && item.claimState === 'broke_later') reasons.push({ by: 'reno', label: 'claim stopped holding', message: 'A claim in this message stopped holding.' });
   if (item.sentryOutcome?.events) reasons.push({ by: 'reno', label: 'Sentry error came back', message: 'Sentry found new events after resolution.' });
   if (item.reviewRequested) {
     reasons.push({ by: 'capture rule', label: captureRuleLabel(actionCaptureRule(item)), message: 'Your capture rule requires review.' });

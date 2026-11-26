@@ -27,4 +27,4 @@ The collector sends a session ID, timestamps, tool name, success or failure, and
 
 For `gh pr comment` and `gh issue comment`, Reno can capture literal inline text and exact comment links reported by the CLI. The collector keeps local body files private. A connected GitHub account can read the current comment from its exact link on demand.
 
-The local queue retries while active and resumes on the next hook or `status`. Windows protects the machine token using DPAPI under the current account. macOS uses Keychain. Linux requires `secret-tool` and a running Secret Service.
+The local queue retries while active and resumes on the next hook or `status`. When Reno refuses an action as too large, the collector sends it again with its text shortened, then without its text, so the action is still recorded. Windows protects the machine token using DPAPI under the current account. macOS uses Keychain. Linux requires `secret-tool` and a running Secret Service.
