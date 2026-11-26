@@ -47,7 +47,7 @@ export function useFolderLinks({ folders, machines, workspaceId, onError, toast 
       path: String(new FormData(event.currentTarget).get('path') ?? '') });
   }
   return {
-    active, open, device, selected, conflict, pending, submit, setOpen, clearConflict: linkRequest.reset,
+    workspaceId, active, open, device, selected, conflict, pending, submit, setOpen, clearConflict: linkRequest.reset,
     changeDevice: (id: string) => { if (!pending) { setDevice(id); linkRequest.reset(); } },
     begin: () => { setDevice(active[0]?.id ?? ''); linkRequest.reset(); setOpen(true); },
     moveFolder: () => { if (conflict && !pending) moveRequest.mutate(conflict); },

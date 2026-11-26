@@ -317,6 +317,56 @@ describe('Cursor’s agent', async () => {
   });
 });
 
+describe('Codex', async () => {
+  const { codexCommand, codexExitCode, normalizeCodexAll } = await import('./hooks');
+  const common = { session_id: 'codex-1', cwd: '/work/acme', turn_id: 't', model: 'gpt-5-codex', permission_mode: 'default', transcript_path: null };
+  const one = (payload: object, platform: NodeJS.Platform = 'linux') => normalizeCodexAll({ ...common, ...payload }, 1, platform)[0]?.record;
+
+  it('records a shell push as Codex’s agent, with Bash or PowerShell quoting by platform', () => {
+    const push = { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'c1', tool_input: { command: 'git push origin main' },
+      tool_response: 'To https://github.com/acme/web.git\n   1a2b3c4..5d6e7f8  main -> main\n' };
+    expect(one(push)).toMatchObject({ agent: 'codex', sessionId: 'codex-1', tool: 'Bash', result: 'ok', command: 'git push' });
+    expect(one(push, 'win32')).toMatchObject({ tool: 'PowerShell', result: 'ok' });
+    expect(classify(one(push)!)).toMatchObject({ app: 'github', type: 'push' });
+  });
+
+  it('marks a command failed from its exit code, keeping the end of its output as the error', () => {
+    const record = one({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'c2', tool_input: { command: 'gh pr comment 24 --body "Done."' },
+      tool_response: { exit_code: 1, output: 'GraphQL: Could not resolve to a PullRequest with the number of 24.' } });
+    expect(record).toMatchObject({ result: 'error', error: expect.stringContaining('Could not resolve') });
+    expect(codexExitCode('Exit code: 0\nWall time: 0.2 seconds\nOutput:\nok')).toBe(0);
+    expect(codexExitCode('Process exited with code 128\nOutput:\nfatal')).toBe(128);
+    expect(codexExitCode('plain output')).toBeUndefined();
+  });
+
+  it('reads the command from a string or an argv, without the shell wrapper', () => {
+    expect(codexCommand({ command: 'git push' })).toBe('git push');
+    expect(codexCommand({ command: ['bash', '-lc', 'git push origin main'] })).toBe('git push origin main');
+    expect(codexCommand({ command: ['C:\\Program Files\\PowerShell\\7\\pwsh.exe', '-Command', 'git push'] })).toBe('git push');
+    expect(codexCommand({ cmd: 'git status' })).toBe('git status');
+  });
+
+  it('records Slack messages and GitHub connector calls from MCP tools', () => {
+    const slack = one({ hook_event_name: 'PostToolUse', tool_name: 'mcp__slack__slack_send_message', tool_use_id: 'c3',
+      tool_input: { channel_id: 'C0123ABCD', message: 'Merged #42.' }, tool_response: { content: [{ type: 'text', text: '{"ok":true,"ts":"1795000000.0001"}' }] } });
+    expect(slack).toMatchObject({ agent: 'codex', tool: 'mcp__slack__slack_send_message', content: 'Merged #42.', refs: { messageId: '1795000000.0001' } });
+    expect(classify(slack!)).toMatchObject({ app: 'slack', type: 'message' });
+    const pr = one({ hook_event_name: 'PostToolUse', tool_name: 'mcp__codex_apps__github_merge_pull_request', tool_use_id: 'c4',
+      tool_input: { owner: 'acme', repo: 'web', pull_number: 24 }, tool_response: { Ok: { content: [{ type: 'text', text: '{"merged":true}' }] } } });
+    expect(pr).toMatchObject({ result: 'ok', refs: { repo: 'acme/web', pr: 24 } });
+    expect(classify(pr!)).toMatchObject({ app: 'github', type: 'pr_merge' });
+    expect(one({ hook_event_name: 'PostToolUse', tool_name: 'mcp__slack__slack_send_message', tool_use_id: 'c5',
+      tool_input: { channel_id: 'C1', message: 'Hi' }, tool_response: { Err: 'not_in_channel' } })).toMatchObject({ result: 'error', error: 'not_in_channel' });
+  });
+
+  it('never records file edits or reads, and starts and ends sessions', () => {
+    expect(one({ hook_event_name: 'PostToolUse', tool_name: 'apply_patch', tool_use_id: 'c6', tool_input: { command: '*** Begin Patch' }, tool_response: 'ok' })).toBeUndefined();
+    expect(one({ hook_event_name: 'SessionStart', source: 'startup' })).toMatchObject({ kind: 'start', sessionId: 'codex-1', agent: 'codex' });
+    expect(one({ hook_event_name: 'SessionEnd', reason: 'other' })).toMatchObject({ kind: 'end' });
+    expect(one({ hook_event_name: 'Stop', stop_hook_active: false })).toBeUndefined();
+  });
+});
+
 describe('database writes', () => {
   const mcp = (tool_name: string, tool_input: object, tool_response: unknown = { content: [] }) => normalize({
     hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'db-call', tool_input, tool_response,

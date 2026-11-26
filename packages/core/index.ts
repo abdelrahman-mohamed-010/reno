@@ -1,5 +1,7 @@
 import type { Capture, Refs } from './capture-schema';
+import type { Agent, MarkedAgent } from './agents';
 import { shellWrite } from './shell';
+export * from './agents';
 import type { FolderStatus } from './folders';
 import type { CaptureMode, CaptureRules } from './capture-rules';
 import type { ClaimState, ResolvedReason } from './claims';
@@ -56,7 +58,7 @@ export type Action = ActionData & {
   deletes?: { actionId: string };
   commentEdit?: { at: number; body: string };
   agentEdit?: { revision?: string; at: number; tool: string; sessionId: string; original?: string };
-  agent?: 'cursor';
+  agent?: MarkedAgent;
   /** Set when a workflow put the item in Needs attention, naming the workflow as the reason. */
   workflowFlag?: { workflowId: string; name: string; at: number };
   /** The person's own note on the item, in Markdown. */
@@ -78,7 +80,13 @@ export const sessionLabel = (session?: Pick<Session, 'branch' | 'repo' | 'folder
   session?.branch || session?.repo?.split('/').at(-1) || session?.folder || 'Claude Code';
 /** The letter on a session's badge, without a fix/ or feat/ prefix. */
 export const glyph = (session?: Pick<Session, 'branch' | 'repo' | 'folder'>) => sessionLabel(session).replace(/^(?:fix|feat|chore)[/-]/, '').charAt(0).toUpperCase();
-export type Machine = { id: string; label: string; createdAt: number; lastSeenAt?: number; revokedAt?: number; folderRouting?: boolean };
+/** A device the collector reported from: its version and the agents it set up, the last time it checked in. */
+export type CollectorReport = { version: string; agents: Agent[]; at: number };
+export type Machine = {
+  id: string; label: string; createdAt: number; lastSeenAt?: number; revokedAt?: number; folderRouting?: boolean;
+  /** Absent for collectors older than 0.9.5, which don't report. */
+  collector?: CollectorReport;
+};
 export type WorkspaceOption = { id: string; name: string; logo?: string };
 export type LinkedFolder = { id: string; machineId: string; path: string; status: FolderStatus; checkedAt?: number };
 export type Integration = {
@@ -159,7 +167,11 @@ export type Snapshot = {
   unread?: { total: number; attention: number; partial: boolean };
 };
 /** The workspace's recent actions (up to 50): how many, how many need attention, from how many sessions, and when the last was. */
-export type ActivitySummary = { total: number; attention: number; sessions: number; partial: boolean; latest?: number };
+export type ActivitySummary = {
+  total: number; attention: number; sessions: number; partial: boolean; latest?: number;
+  /** Each agent's last action among those recent actions. An agent missing here did nothing recently. */
+  agents?: Partial<Record<Agent, number>>;
+};
 const redactions = [
   /-----BEGIN [^-\r\n]+ PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]+ PRIVATE KEY-----|$)/g,
   /\b(?:sk-(?:ant-|proj-)?[\w-]{12,}|gh[opurs]_[\w]{12,}|github_pat_[\w]{12,}|xox[a-z]-[\w-]{10,}|AIza[\w-]{30,}|AKIA[A-Z0-9]{16}|lin_api_[\w]{12,})\b/g,

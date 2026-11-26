@@ -5,7 +5,7 @@ import { query, mutation, internalMutation, internalQuery, type MutationCtx } fr
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { removeWorkspaceBatch } from '../model/account';
-import { defaultSettings, integrationProviders, needsAttention, viewLimit, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
+import { defaultSettings, integrationProviders, needsAttention, viewLimit, type Agent, type Snapshot, type WorkspaceOption } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction } from '../model/actions';
 import { sessionData } from '../model/sessions';
@@ -111,7 +111,7 @@ export const snapshot = query({
       views: views.map(({ _id, name, path, query }) => ({ id: _id, name, path, query })),
       actions: overviewOnly ? [] : actions.map(toAction),
       sessions: sessions.map((session) => sessionData(session, session.machineId ? machineLabels.get(session.machineId) : undefined)),
-      machines: machines.map(({ _id, label, createdAt, revokedAt, lastSeenAt, folderRouting }) => ({ id: _id, label, createdAt, revokedAt, lastSeenAt, folderRouting })),
+      machines: machines.map(({ _id, label, createdAt, revokedAt, lastSeenAt, folderRouting, collector }) => ({ id: _id, label, createdAt, revokedAt, lastSeenAt, folderRouting, collector })),
       folders: folders.map(({ _id, machineId, path, status, checkedAt }) => ({ id: _id, machineId, path, status, checkedAt })),
       integrations: integrationProviders.map((key) => {
         const row = connections.find((entry) => entry.provider === key);
@@ -123,7 +123,9 @@ export const snapshot = query({
       }),
       settings: workspace?.settings ?? defaultSettings,
       activity: overviewOnly ? { total: recent.length, attention: recent.filter((row) => !row.snoozed && needsAttention(row)).length,
-        sessions: new Set(recent.map(({ sessionId }) => sessionId)).size, partial: actions.length > recent.length, latest: recent[0]?.at } : undefined,
+        sessions: new Set(recent.map(({ sessionId }) => sessionId)).size, partial: actions.length > recent.length, latest: recent[0]?.at,
+        // Newest first, so the first action seen for an agent is its last one.
+        agents: recent.reduce<Partial<Record<Agent, number>>>((last, row) => ({ [row.agent ?? 'claude']: row.at, ...last }), {}) } : undefined,
       unread: overviewOnly ? { total: Math.min(100, unread.length),
         attention: unread.slice(0, 100).filter((row) => !row.snoozed && needsAttention(row)).length, partial: unread.length > 100 } : undefined,
     };

@@ -1,4 +1,5 @@
 import type { Action, Settings } from './index';
+import { agentNames } from './agents';
 import { actionCaptureRule, captureRuleLabel, type CaptureMode } from './capture-rules';
 import { openClaimAlarm, type ClaimResolution } from './claims';
 
@@ -78,7 +79,7 @@ export function displayTitle({ app, title }: Pick<Action, 'app' | 'title'>) {
 }
 
 /** The agent that took the action, as shown to people. */
-export const agentName = ({ agent }: Pick<Action, 'agent'>) => agent === 'cursor' ? 'Cursor' : 'Claude Code';
+export const agentName = ({ agent }: Pick<Action, 'agent'>) => agentNames[agent ?? 'claude'];
 
 /**
  * Slack's mrkdwn as standard Markdown, for display: *bold* → **bold**, ~strike~ → ~~strike~~, <url|label> → [label](url),

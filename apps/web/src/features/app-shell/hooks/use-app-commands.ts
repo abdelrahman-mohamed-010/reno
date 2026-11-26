@@ -30,7 +30,7 @@ export function useAppCommands({ workspaceId, current, workspaces, views, dark, 
     go('integrations', 'Integrations', settingsRoutes.integrations, 'plug', undefined, ['github', 'slack', 'linear', 'sentry', 'vercel', 'connect']),
     go('rules', 'Capture rules', settingsRoutes.rules, 'captureRules'),
     go('automation', 'Automation settings', workflowRoutes.settings, 'zap', undefined, ['quiet hours', 'pause workflows']),
-    go('agents', 'Link agents', routes.onboarding, 'link', undefined, ['claude code', 'cursor', 'collector']),
+    go('agents', 'Link agents', routes.onboarding, 'link', undefined, ['claude code', 'cursor', 'codex', 'collector']),
     go('docs', 'Docs', routes.docs, 'book', undefined, ['help']),
     ...views.map((view): Command => ({
       id: `view.${view.id}`, group: 'Go to', label: view.name, icon: 'filter', keywords: ['view', 'saved'], run: () => void navigate(viewHref(view, workspaceId)),

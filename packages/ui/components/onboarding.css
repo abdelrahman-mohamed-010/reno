@@ -76,6 +76,75 @@
   @apply mt-(--space-4);
   @apply text-[length:var(--text-xs)];
 }
+/* Link agents: a device, a folder or an agent per row, with what it is on the left and how it stands on the right. */
+.setupRows {
+  @apply mt-(--space-5);
+  @apply mb-(--space-4);
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+}
+.setupRow {
+  @apply flex;
+  @apply items-center;
+  @apply gap-(--space-5);
+  @apply [padding:var(--space-5)_var(--space-6)];
+}
+.setupRow + .setupRow {
+  @apply [border-top:1px_solid_var(--line-2)];
+}
+.setupRowIcon {
+  @apply grid;
+  @apply flex-none;
+  @apply place-items-center;
+  @apply size-7;
+  @apply rounded-(--radius-input);
+  @apply bg-panel-2;
+  @apply text-ink-3;
+}
+.setupRowMain {
+  @apply grid;
+  @apply min-w-0;
+  @apply flex-1;
+  @apply gap-(--space-1);
+}
+.setupRowMain strong {
+  @apply flex;
+  @apply items-center;
+  @apply gap-(--space-3);
+  @apply font-medium;
+  @apply text-ink;
+}
+.setupRowMain > span {
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
+}
+.setupRowState {
+  @apply inline-flex;
+  @apply flex-none;
+  @apply items-center;
+  @apply gap-(--space-3);
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
+  @apply whitespace-nowrap;
+}
+/* An agent recording: its status reads in ink, with a green dot. */
+.setupRow[data-state="recording"] .setupRowState {
+  @apply text-ink;
+}
+.setupRow[data-state="recording"] .liveDot {
+  @apply bg-ok;
+  @apply [box-shadow:0_0_0_3px_var(--ok-bg)];
+}
+@media (max-width: 740px) {
+  .setupRow {
+    @apply flex-wrap;
+  }
+  .setupRowState {
+    @apply w-full;
+    @apply pl-[calc(28px_+_var(--space-5))];
+    @apply whitespace-normal;
+  }
+}
 /* Sign in and sign up: a calm form on the left, a still from the product on the right. */
 .auth {
   @apply grid;

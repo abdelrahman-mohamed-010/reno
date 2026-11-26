@@ -3,7 +3,7 @@ import {
   Button, Field, Hint, Icon, IconButton, Input, MultiSelect, Popover, PopoverContent, PopoverPortal, PopoverTrigger, Select, Switch, Textarea, type Choice,
 } from '@reno/ui';
 import {
-  captureGroups, checkNames, claimStateLabels, conditionRule, fieldsFor, messageFields, nodeSpecs, providerNames, providers, sampleMessage,
+  agentNames, agents, captureGroups, checkNames, claimStateLabels, conditionRule, fieldsFor, messageFields, nodeSpecs, providerNames, providers, sampleMessage,
   type CheckName, type ClaimState, type Condition, type ConditionField, type ConditionRule, type SlackEntry, type SlackTarget,
 } from '@reno/core';
 import { useDraftList } from '../hooks/use-draft-list';
@@ -17,7 +17,7 @@ export const appChoices: Choice[] = [
   { value: 'other', label: 'Other tools', icon: 'terminal' },
 ];
 export const categoryChoices: Choice[] = captureGroups.flatMap(({ name, rules }) => rules.map(([value, label]) => ({ value, label, detail: name })));
-export const agentChoices: Choice[] = [{ value: 'claude', label: 'Claude Code', logo: 'claude' }, { value: 'cursor', label: 'Cursor', logo: 'cursor' }];
+export const agentChoices: Choice[] = agents.map((value) => ({ value, label: agentNames[value], logo: value }));
 export const claimStateChoices = (states: ClaimState[]): Choice[] => states.map((state) => ({ value: state, label: claimStateLabels[state] }));
 const checkLabels: Record<CheckName, string> = {
   'pr.exists': 'Pull request exists', 'pr.open': 'Pull request is open', 'pr.merged': 'Pull request merged', 'pr.closed': 'Pull request closed',

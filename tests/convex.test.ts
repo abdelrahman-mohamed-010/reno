@@ -254,6 +254,19 @@ describe('Convex collector and workspace capture', () => {
     expect(overview).toMatchObject({ actions: [], sessions: [], activity: { total: 50, partial: true } });
   });
 
+  it('keeps what a device’s collector reports, its version and agents, for Link agents', async () => {
+    const { t, account, machineId } = await setup();
+    await t.mutation(internal.capture.folders.sync, { tokenHash: 'test-hash', checks: [], collector: { version: '0.9.5', agents: ['claude', 'codex'] } });
+    const first = await t.run((ctx) => ctx.db.get('machines', machineId));
+    expect(first?.collector).toMatchObject({ version: '0.9.5', agents: ['claude', 'codex'] });
+    // The same report again changes nothing; a new version is saved at once.
+    await t.mutation(internal.capture.folders.sync, { tokenHash: 'test-hash', checks: [], collector: { version: '0.9.5', agents: ['claude', 'codex'] } });
+    expect((await t.run((ctx) => ctx.db.get('machines', machineId)))?.collector?.at).toBe(first?.collector?.at);
+    await t.mutation(internal.capture.folders.sync, { tokenHash: 'test-hash', checks: [], collector: { version: '0.9.6', agents: ['claude', 'codex'] } });
+    const overview = await account.query(api.workspaces.manage.snapshot, { overviewOnly: true });
+    expect(overview?.machines).toMatchObject([{ label: 'Test machine', collector: { version: '0.9.6', agents: ['claude', 'codex'] } }]);
+  });
+
   it('checks a captured Sentry resolution on demand with the workspace token and stores evidence on the same action', async () => {
     vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
     const { t, account, machineId, other } = await setup();

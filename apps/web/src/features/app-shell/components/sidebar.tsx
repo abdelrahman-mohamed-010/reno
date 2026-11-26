@@ -82,8 +82,8 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
     <div className="flex items-center gap-(--space-2)">
       <WorkspacePicker workspaces={workspaces} active={workspace} onSelect={onPickWorkspace} onCreate={onCreate}
         onError={(error) => toast(readableError(error))}/>
-      {!collectorLinked && <Hint label="No agent linked: link Claude Code or Cursor to capture activity" side="right">
-        <Link className="collectorDot" to={pageUrl(routes.onboarding)} aria-label="No agent linked. Link Claude Code or Cursor" onClick={onNavigate}><StatusDot/></Link>
+      {!collectorLinked && <Hint label="No agent linked: link Claude Code, Cursor or Codex CLI to capture activity" side="right">
+        <Link className="collectorDot" to={pageUrl(routes.onboarding)} aria-label="No agent linked. Link Claude Code, Cursor or Codex CLI" onClick={onNavigate}><StatusDot/></Link>
       </Hint>}
       <IconButton className="mobileOnly" icon="x" label="Close navigation" onClick={onClose}/>
     </div>
@@ -119,7 +119,7 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       <NavItem href={pageUrl(workflowRoutes.templates)} icon="templates" keys="g>t">Templates</NavItem>
       <div className="navLabel">Setup</div>
       <SettingsMenu active={inSettings}/>
-      <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor']}>Link agents</NavItem>
+      <NavItem href={pageUrl(routes.onboarding)} icon="link" trailing={['claude', 'cursor', 'codex']}>Link agents</NavItem>
     </nav>
     <nav className="shrink-0 pt-(--space-2)" aria-label="Help" onClick={closeOnLink}>
       <NavItem href={pageUrl(routes.docs)} icon="book" end={false}>Docs</NavItem>

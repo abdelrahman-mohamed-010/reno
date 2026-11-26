@@ -2,7 +2,7 @@ import { httpRouter } from 'convex/server';
 import { z } from 'zod';
 import { httpAction } from './_generated/server';
 import { internal } from './_generated/api';
-import { clean, redact } from '../packages/core/index';
+import { agents, clean, redact } from '../packages/core/index';
 import { captureSchema, ingestLimit } from '../packages/core/capture-schema';
 import { folderCheck } from '../packages/core/folders';
 import { randomToken, sha256 } from './model/crypto';
@@ -15,7 +15,15 @@ const readJson = (value: string): unknown => { try { return JSON.parse(value); }
 const fail = (status: number) => new Response(null, { status });
 const pairSchema = z.object({ code: z.string().regex(/^pair_[a-f0-9]{64}$/), label: z.string().min(1).max(80) });
 const scopedCapture = z.object({ folderLinkId: folderCheck.shape.id, folderRevision: z.number().int().nonnegative(), capture: captureSchema });
-const folderSync = z.object({ revision: z.number().int().nonnegative().optional(), checks: z.array(folderCheck).max(100).default([]) });
+// Collectors from 0.9.5 also say which version they are and which agents they set up, for the Link agents page.
+const collector = z.object({
+  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,6}$/), agents: z.array(z.enum(agents)).max(agents.length).transform((list) => [...new Set(list)].sort()),
+});
+const folderSync = z.object({
+  revision: z.number().int().nonnegative().optional(), checks: z.array(folderCheck).max(100).default([]),
+  // A malformed report is dropped, never a reason to refuse the folder sync.
+  collector: collector.optional().catch(undefined),
+});
 function machineToken(request: Request) {
   const token = request.headers.get('Authorization')?.match(/^Bearer (reno_[a-f0-9]{64})$/)?.[1];
   return token ? sha256(token) : null;

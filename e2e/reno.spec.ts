@@ -144,7 +144,7 @@ test('mobile live workspace and integration setup fit at 390px', async ({ page }
   await expect(page.getByRole('link', { name: 'Create a fine-grained GitHub token' })).toHaveAttribute('href', /github\.com\/settings\/personal-access-tokens\/new/);
   await page.getByRole('button', { name: 'Browse docs', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Link agents', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Link Claude Code or Cursor', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Link Claude Code, Cursor or Codex CLI', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Browse docs', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Workspaces and folders', exact: true })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Slack', exact: true }).click();
@@ -295,14 +295,18 @@ test('installs with npx across Claude profiles and routes activity to the right 
   const cursorHooks = join(sandbox, '.cursor', 'hooks.json');
   mkdirSync(dirname(cursorHooks));
   writeFileSync(cursorHooks, JSON.stringify({ version: 1, hooks: { afterFileEdit: [{ command: './format.sh' }] } }));
+  // Codex, with a hook of the person's own that must stay.
+  const codexHooks = join(sandbox, '.codex', 'hooks.json');
+  mkdirSync(dirname(codexHooks));
+  writeFileSync(codexHooks, JSON.stringify({ hooks: { PostToolUse: [{ matcher: '^apply_patch$', hooks: [{ type: 'command', command: 'lint.cmd' }] }] } }));
   const installed = join(collector, 'agent-review.mjs');
   const env = {
     ...process.env, USERPROFILE: sandbox, HOME: sandbox, APPDATA: roaming, CLAUDE_CONFIG_DIR: '',
     RENO_COLLECTOR_HOME: collector, npm_config_cache: join(sandbox, 'npm-cache'), npm_config_audit: 'false',
   };
-  function run(program: string, args: string[], input?: unknown, overrides?: NodeJS.ProcessEnv): Promise<string> {
+  function run(program: string, args: string[], input?: unknown, overrides?: NodeJS.ProcessEnv, verbatim = false): Promise<string> {
     return new Promise((done, reject) => {
-      const child = spawn(program, args, { env: { ...env, ...overrides }, cwd: sandbox, windowsHide: true });
+      const child = spawn(program, args, { env: { ...env, ...overrides }, cwd: sandbox, windowsHide: true, windowsVerbatimArguments: verbatim });
       let result = '';
       child.stdout.on('data', (chunk) => { result += chunk; });
       child.stderr.on('data', (chunk) => { result += chunk; });
@@ -331,9 +335,8 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByRole('list', { name: 'Linked devices' }).getByRole('listitem')).toHaveCount(1);
     await expect(page.getByRole('heading', { name: `Link a folder in ${name}` })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy setup command' })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Link a folder' }).click();
-    await expect(page).toHaveURL(/\/settings\/devices\?workspace=/);
-    await page.getByRole('button', { name: 'Link folder', exact: true }).click();
+    // The folder is linked right here, in the same dialog as Settings → Devices.
+    await page.getByRole('button', { name: 'Link a folder' }).click();
     const dialog = page.getByRole('dialog', { name: 'Link folder' });
     await expect(dialog.getByRole('combobox', { name: 'Device' })).toBeVisible();
     await dialog.getByLabel('Folder path').fill(`"${path}"`);
@@ -352,7 +355,9 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.goto('/');
     await register(page);
     const setup = await setupCommand();
-    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup])).resolves.toMatch(/Claude Code: hooks installed in 2 settings file\(s\)\.\r?\nCursor: hooks installed/);
+    const installedReport = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', setup]);
+    expect(installedReport).toMatch(/Claude Code: hooks installed in 2 settings file\(s\)\.\r?\nCursor: hooks installed/);
+    expect(installedReport).toMatch(/Codex CLI: hooks added to ~\/\.codex\/hooks\.json\. Approve them once: run \/hooks in Codex CLI\./);
     // Cursor's own hooks sit next to the user's, and only run for shell and MCP calls.
     const cursorConfig = JSON.parse(readFileSync(cursorHooks, 'utf8'));
     expect(cursorConfig.version).toBe(1);
@@ -361,6 +366,15 @@ test('installs with npx across Claude profiles and routes activity to the right 
     expect(Object.keys(cursorConfig.hooks).sort()).toEqual(['afterFileEdit', 'afterMCPExecution', 'postToolUse', 'postToolUseFailure', 'sessionEnd', 'sessionStart']);
     const cursorCommand: string = cursorConfig.hooks.afterMCPExecution[0].command;
     expect(cursorCommand).toContain(installed);
+    // Codex's hooks sit next to the person's own, run in the background, and only for shell and MCP calls.
+    const codexConfig = JSON.parse(readFileSync(codexHooks, 'utf8'));
+    expect(codexConfig.hooks.PostToolUse[0]).toEqual({ matcher: '^apply_patch$', hooks: [{ type: 'command', command: 'lint.cmd' }] });
+    expect(codexConfig.hooks.PostToolUse[1]).toEqual({ matcher: 'Bash|mcp__.*', hooks: [{ type: 'command', command: expect.stringMatching(/ --codex$/),
+      timeout: 10, async: true, statusMessage: 'Recording for Reno' }] });
+    expect(codexConfig.hooks.SessionEnd[0].hooks[0]).toMatchObject({ timeout: 5 });
+    expect(codexConfig.hooks.SessionEnd[0].hooks[0].async).toBeUndefined();
+    const codexCommand: string = codexConfig.hooks.PostToolUse[1].hooks[0].command;
+    expect(codexCommand).toContain(installed);
     await expect(page.getByRole('heading', { name: '1 device linked to your account' })).toBeVisible();
     await expect(page.locator('.collectorCard')).toHaveCount(0);
     expect(readFileSync(settingsFile, 'utf8')).toContain('existing hook');
@@ -453,6 +467,19 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Remove Agent filter' }).click();
     await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toBeVisible();
+    // Codex: its hook runs the way Codex runs it on Windows, with cmd.exe /C and the command in quotes.
+    const codexCall = { hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, turn_id: 'turn-1', model: 'gpt-5-codex',
+      permission_mode: 'default', transcript_path: null, tool_name: 'mcp__slack__slack_send_message', tool_use_id: 'codex-call-1',
+      tool_input: { channel: '#codex-test', message: 'Sent from Codex.' },
+      tool_response: { content: [{ type: 'text', text: JSON.stringify({ ok: true, channel: 'C012345', ts: '12345678.000003' }) }] } };
+    await run('cmd.exe', ['/C', `"${codexCommand}"`], codexCall, undefined, true);
+    await expect(actionList.getByRole('button', { name: /Sent a message in #codex-test/ })).toHaveCount(1, { timeout: 15_000 });
+    await actionList.getByRole('button', { name: /Sent a message in #codex-test/ }).click();
+    await expect(page.getByRole('region', { name: 'Review detail' }).getByText('Codex CLI', { exact: true }).first()).toBeVisible();
+    // Link agents shows Codex recording, from its last action.
+    await page.getByRole('link', { name: 'Link agents' }).click();
+    await expect(page.getByRole('list', { name: 'Agents' }).getByRole('listitem').filter({ hasText: 'Codex CLI' })).toContainText('Last action');
+    await page.getByRole('link', { name: 'All actions' }).click();
     const githubCommentUrl = 'https://github.com/example/fixture/pull/12#issuecomment-4100';
     const linearCommentUrl = 'https://linear.app/example/issue/DEMO-42/fixture#comment-bab2bab2';
     const comment = { hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, tool_name: 'PowerShell',

@@ -518,3 +518,82 @@ export function normalizeCursorAll(payload: unknown, at = Date.now()): Normalize
 
 export const normalizeCursor = (payload: unknown, at = Date.now()) => normalizeCursorAll(payload, at)[0] ?? null;
 
+// ---------------------------------------------------------------------------------------------
+// OpenAI Codex (the CLI and the desktop app). Its hooks (https://developers.openai.com/codex/hooks) send Claude Code's
+// shape: session_id, cwd, tool_name, tool_input, tool_response. Tool names are canonical: Bash for shell commands
+// (tool_input.command), apply_patch for file edits, mcp__<server>__<tool> for MCP and ChatGPT app connectors, such as
+// mcp__slack__slack_send_message or mcp__codex_apps__github_create_pull_request. Only shell and MCP calls can act
+// outside the machine; the rest is never recorded.
+
+export const codexHookNames = ['SessionStart', 'PostToolUse', 'SessionEnd'] as const;
+const codexHook = z.object({
+  hook_event_name: z.enum(codexHookNames), session_id: z.string().min(1).max(180), cwd: z.string().optional(),
+  tool_name: z.string().max(180).optional(), tool_use_id: z.string().max(180).optional(),
+  tool_input: z.unknown().optional(), tool_response: z.unknown().optional(),
+});
+// Bash is the canonical name. The others are the underlying tools' names, accepted in case a version reports them.
+const codexShell = /^(?:bash|shell|shell_command|local_shell|exec_command|unified_exec)$/i;
+
+/** The command a Codex shell call ran: a string, or an argv such as ["bash", "-lc", "git push"]. */
+export function codexCommand(input: unknown) {
+  const row = object(jsonValue(input));
+  const value = row.command ?? row.cmd;
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value) || !value.length || !value.every((part) => typeof part === 'string')) return;
+  const [program, option] = value as string[];
+  const wrapped = /^(?:bash|sh|zsh|pwsh|powershell)(?:\.exe)?$/i.test(basename(program.replaceAll('\\', '/'))) &&
+    /^-(?:l?c|lc|command)$/i.test(option ?? '');
+  return wrapped ? value.slice(2).join(' ') : value.join(' ');
+}
+
+/** A Codex tool result: Rust's { Ok } / { Err } wrapper removed when present. */
+function codexResult(value: unknown): { response: unknown; failed: boolean } {
+  const parsed = jsonValue(value);
+  const row = object(parsed);
+  const keys = Object.keys(row);
+  if (keys.length === 1 && keys[0] === 'Ok') return { response: row.Ok, failed: false };
+  if (keys.length === 1 && keys[0] === 'Err') return { response: row.Err, failed: true };
+  return { response: parsed, failed: false };
+}
+
+/**
+ * A shell command's exit code, from what Codex reported: an `exit_code` field, or a line such as "Exit code: 1" or
+ * "Process exited with code 1" in its output. Undefined when Codex didn't say.
+ */
+export function codexExitCode(response: unknown) {
+  const row = object(response);
+  const code = row.exit_code ?? row.exitCode ?? object(row.metadata).exit_code;
+  if (typeof code === 'number' && Number.isInteger(code)) return code;
+  const printed = typeof response === 'string' ? response : string(row.output) ?? string(row.formatted_output) ?? '';
+  const match = /(?:^|\n)[ \t]*(?:Exit code:|Process exited with code)[ \t]*(-?\d+)/i.exec(printed.slice(0, 4000));
+  return match ? Number(match[1]) : undefined;
+}
+
+export function normalizeCodexAll(payload: unknown, at = Date.now(), platform = process.platform): Normalized[] {
+  const parsed = codexHook.safeParse(payload);
+  if (!parsed.success) return [];
+  const event = parsed.data;
+  const session = { session_id: event.session_id, cwd: event.cwd };
+  let translated: Record<string, unknown>;
+  if (event.hook_event_name !== 'PostToolUse') translated = { ...session, hook_event_name: event.hook_event_name };
+  else if (codexShell.test(event.tool_name ?? '')) {
+    const command = codexCommand(event.tool_input);
+    if (!command) return [];
+    const { response, failed } = codexResult(event.tool_response);
+    const code = codexExitCode(response);
+    const output = outputText(response);
+    // On Windows, Codex runs commands in PowerShell, which quotes differently from Bash.
+    translated = { ...session, hook_event_name: failed || code ? 'PostToolUseFailure' : 'PostToolUse',
+      tool_name: platform === 'win32' ? 'PowerShell' : 'Bash', tool_use_id: event.tool_use_id, tool_input: { command },
+      tool_response: response,
+      // The end of the output, where git and gh say what went wrong.
+      ...((failed || code) && { error: output.trim().slice(-480) || `The command exited with code ${code ?? 'an error'}.` }) };
+  } else if (event.tool_name?.startsWith('mcp__')) {
+    const { response, failed } = codexResult(event.tool_response);
+    translated = { ...session, hook_event_name: failed ? 'PostToolUseFailure' : 'PostToolUse', tool_name: event.tool_name,
+      tool_use_id: event.tool_use_id, tool_input: object(jsonValue(event.tool_input)), tool_response: response,
+      ...(failed && { error: outputText(response).trim().slice(0, 480) || 'The tool reported an error.' }) };
+  } else return [];
+  return normalizeAll(translated, at).map((result) => ({ ...result, record: { ...result.record, agent: 'codex' as const } }));
+}
+
