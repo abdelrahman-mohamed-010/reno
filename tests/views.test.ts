@@ -8,7 +8,7 @@ import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
 import type { Id } from '../convex/_generated/dataModel';
 import { viewName } from '../apps/web/src/features/inbox/lib/filters';
-import { currentView } from '../apps/web/src/lib/views';
+import { currentView, viewGlyph } from '../apps/web/src/lib/views';
 import { viewQuery } from '../packages/core/index';
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -81,5 +81,20 @@ describe('views in the app', () => {
     expect(viewName({ attention: false, apps: ['slack'], sessions: [], search: '', advanced: { ...none, claims: 'false' }, date: { preset: '7d' } }))
       .toBe('Claims that didn’t match in Slack · Last 7 days');
     expect(viewName({ attention: true, apps: [], sessions: [], search: '', advanced: { ...none, result: 'error' } })).toBe('Failed writes');
+  });
+
+  it('get an icon from their own filters: what they’re about, and the state they narrow to', () => {
+    const glyph = (query: string, path: 'all' | 'inbox' = 'all') => viewGlyph({ path, query });
+    expect(glyph('app=slack&claims=false')).toEqual({ logo: 'slack', badge: { icon: 'bad', tone: 'warn' } });
+    expect(glyph('app=slack&result=error')).toEqual({ logo: 'slack', badge: { icon: 'alert', tone: 'warn' } });
+    expect(glyph('app=github')).toEqual({ logo: 'github', badge: undefined });
+    expect(glyph('agent=cursor&snooze=only')).toEqual({ logo: 'cursor', badge: { icon: 'snooze', tone: 'mute' } });
+    expect(glyph('app=github&app=slack&when=7d')).toEqual({ icon: 'layers', badge: { icon: 'calendar', tone: 'mute' } });
+    expect(glyph('app=operations')).toEqual({ logo: 'operations', badge: undefined });
+    // Only a state: the state is the icon. No filters: the page's own icon.
+    expect(glyph('claims=cant_tell')).toEqual({ icon: 'help' });
+    expect(glyph('note=with')).toEqual({ icon: 'note' });
+    expect(glyph('', 'inbox')).toEqual({ icon: 'attention' });
+    expect(glyph('app=unknown')).toEqual({ icon: 'layers' });
   });
 });

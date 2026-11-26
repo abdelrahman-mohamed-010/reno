@@ -5,7 +5,7 @@ import type { SavedView } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
 import { focusOpener } from '@/lib/focus';
-import { currentView, viewHref } from '@/lib/views';
+import { currentView, viewGlyph, viewHref } from '@/lib/views';
 import { useWorkspace } from '@/lib/workspace';
 
 /** The sidebar's saved views: which one is open, renaming one, and deleting one (with Undo). */
@@ -20,7 +20,7 @@ export function useSavedViews() {
   const opener = useRef<(event: Event) => void>(undefined);
   const active = currentView(snapshot.views, pathname, new URLSearchParams(search));
   return {
-    views: snapshot.views.map((view) => ({ ...view, href: viewHref(view, workspaceId), active: active?.id === view.id })),
+    views: snapshot.views.map((view) => ({ ...view, href: viewHref(view, workspaceId), active: active?.id === view.id, glyph: viewGlyph(view) })),
     /** A view is open, so the plain Needs attention and All actions links aren't. */
     viewOpen: Boolean(active),
     renaming, cancelRename: () => setRenaming(undefined),
