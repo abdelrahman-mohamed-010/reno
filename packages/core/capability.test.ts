@@ -31,6 +31,15 @@ describe('undo', () => {
     expect(capability(linearIssue, 'undo', nothing)).toMatchObject({ status: 'setup', reason: 'Connect Linear to move this issue to Linear’s trash.' });
   });
 
+  it('removes a review request with GitHub connected, and says what to connect otherwise', () => {
+    const asked = item({ app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24, reviewers: ['sam'] } });
+    expect(capability(asked, 'undo', githubApp('acme', 'all'))).toEqual({ status: 'ready' });
+    // A personal token can't show which repositories it covers ahead of time, as for closing a pull request.
+    expect(capability(asked, 'undo', tokens)).toMatchObject({ status: 'probably' });
+    expect(capability(asked, 'undo', nothing)).toMatchObject({ status: 'setup', reason: 'Connect GitHub to remove this review request.' });
+    expect(capability(item({ app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24 } }), 'undo', tokens)).toMatchObject({ status: 'capture' });
+  });
+
   it('is ready with Linear, and with a GitHub App that covers every repository of the owner', () => {
     expect(capability(linearComment, 'undo', tokens)).toEqual({ status: 'ready' });
     expect(capability(linearIssue, 'undo', tokens)).toEqual({ status: 'ready' });

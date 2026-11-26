@@ -4,7 +4,7 @@
 // says when someone edited a comment since Reno last knew it. Writes are never retried: a timed-out write may have landed.
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { slackMessageTarget, undoPlan, type ReaderTime, type UndoKind, type UndoPlan } from '../../../packages/core/index';
+import { reviewerNames, slackMessageTarget, undoPlan, type ReaderTime, type UndoKind, type UndoPlan } from '../../../packages/core/index';
 import { githubCommentLocation } from '../../../packages/core/comments';
 import { decrypt } from '../../model/crypto';
 import { githubAccess, type GithubLevel, type Installation } from '../../integrations/providers/githubApp';
@@ -53,7 +53,7 @@ async function token(item: Item, plan: Extract<UndoPlan, { ok: true }>, connecti
     try { return await decrypt(connection.slackAccount.encryptedToken); }
     catch { throw new ConvexError('Reno couldn’t read your Slack user token. Paste it again in Integrations.'); }
   }
-  const repo = plan.kind === 'github_pr' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
+  const repo = plan.kind === 'github_pr' || plan.kind === 'github_review_request' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
   try { return plan.provider === 'github' ? await githubAccess(connection, repo, level) : await decrypt(connection.encryptedToken); }
   catch (error) {
     if (error instanceof ConvexError) throw error;
@@ -80,6 +80,33 @@ async function lookPull(item: Item, token: string): Promise<UndoLook> {
   return { state: 'ready' };
 }
 
+/**
+ * Who the agent asked to review and is still asked now. A person who has since reviewed, or whose request someone
+ * removed, is no longer on GitHub's list, so there's nothing left to take back for them. "org/team" names a team.
+ */
+async function lookReviewRequest(item: Item, token: string): Promise<Looked> {
+  const repo = item.refs.repo!;
+  const reply = await result(githubApi(`repos/${repoPath(repo)}/pulls/${item.refs.pr}/requested_reviewers`, { token, retry: readRetry }));
+  if (reply.status === 404) {
+    const parent = await githubMissing(token, repo);
+    return { look: parent.state === 'gone' ? { state: 'unknown', note: `GitHub can’t find #${item.refs.pr} in ${repo}, so nothing was changed.` } : parent };
+  }
+  if (reply.status === 401 || reply.status === 403) return { look: { state: 'no_access', note: cantSee('GitHub', repo) } };
+  if (reply.status !== 200) return { look: { state: 'unknown', note: githubDown } };
+  const listed = (key: string, field: string) => new Set((Array.isArray(reply.body?.[key]) ? reply.body[key] as Record<string, unknown>[] : [])
+    .map((entry) => String(entry[field] ?? '').toLowerCase()));
+  const [users, teams] = [listed('users', 'login'), listed('teams', 'slug')];
+  const asked = item.refs.reviewers ?? [];
+  const pending = {
+    users: asked.filter((name) => !name.includes('/') && users.has(name.toLowerCase())),
+    teams: asked.flatMap((name) => name.includes('/') && teams.has(name.split('/').at(-1)!.toLowerCase()) ? [name.split('/').at(-1)!] : []),
+  };
+  if (!pending.users.length && !pending.teams.length) {
+    return { look: gone(`There’s no review request left to remove: ${reviewerNames(asked)} already reviewed it, or the request was removed.`) };
+  }
+  return { look: { state: 'ready' }, pending };
+}
+
 async function lookLinearIssue(key: string, token: string): Promise<Looked> {
   const found = await linearRead(token, 'query RenoIssue($id: String!) { issue(id: $id) { id identifier trashed } }', { id: key });
   if (found.state === 'denied') return { look: { state: 'no_access', note: cantSee('Linear', key) } };
@@ -97,6 +124,7 @@ async function lookAt(item: Item, plan: Extract<UndoPlan, { ok: true }>, access:
     case 'github_comment':
     case 'github_review_comment': return lookGithubComment(item, plan.kind, access, time);
     case 'github_pr': return { look: await lookPull(item, access) };
+    case 'github_review_request': return lookReviewRequest(item, access);
     case 'linear_comment': return lookLinearComment(item, access, time);
     case 'linear_issue': return lookLinearIssue(plan.issue!, access);
     // Reading a Slack message needs history scopes Reno doesn't ask for; deleting says when it's already gone.
@@ -145,7 +173,7 @@ export async function runUndo(item: Item, connection: UndoConnection, options: {
   const access = await token(item, plan, connection, 'write');
   let note: string | undefined;
   try {
-    const { look, id, text } = await lookAt(item, plan, access, options.time);
+    const { look, id, text, pending } = await lookAt(item, plan, access, options.time);
     if (look.state === 'gone') return { kind: plan.kind, note: look.note };
     if (look.state === 'edited' && (options.editedAt === undefined || (look.editedAt ?? 0) > options.editedAt)) throw new EditedSince(look.editedAt ?? 0, look.note!, text);
     if (look.state !== 'ready' && look.state !== 'edited') throw new ConvexError(look.note ?? 'Reno couldn’t check it first, so nothing was changed.');
@@ -169,6 +197,14 @@ export async function runUndo(item: Item, connection: UndoConnection, options: {
         const closed = await result(githubApi(path, { token: access, method: 'PATCH', json: { state: 'closed' } }));
         if (closed.status === 401 || closed.status === 403) throw new ConvexError(noGithubAccess);
         if (closed.status !== 200) throw new ConvexError('GitHub didn’t close the pull request. Try again.');
+        break;
+      }
+      case 'github_review_request': {
+        // Only the requests still open: someone who already reviewed keeps their review.
+        const path = `repos/${repoPath(item.refs.repo!)}/pulls/${item.refs.pr}/requested_reviewers`;
+        const removed = await result(githubApi(path, { token: access, method: 'DELETE', json: { reviewers: pending!.users, team_reviewers: pending!.teams } }));
+        if (removed.status === 401 || removed.status === 403) throw new ConvexError(noGithubAccess);
+        if (removed.status !== 200) throw new ConvexError('GitHub didn’t remove the review request. Try again.');
         break;
       }
       case 'linear_comment': {

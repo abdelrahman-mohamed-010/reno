@@ -14,7 +14,7 @@ const captureModes = [
 export function RulesPage(scope: WorkspacePageProps) {
   const { settings, mode, setMode, changeRule, addOverride, removeOverride } = useCaptureRules(scope);
   return <>
-    <PageHeader title="Capture rules" description={`Choose what Reno records in ${scope.workspaceName} and what should appear in Needs attention. Changes apply to new activity.`}/>
+    <PageHeader title="Capture and claims" description={`Choose what Reno records in ${scope.workspaceName}, which claims it checks, and what should appear in Needs attention. Changes apply to new activity.`}/>
     <div className="settingsBlocks">
       <ClaimRules {...scope}/>
       {captureGroups.map((group) => <SettingsGroup key={group.name} title={group.name}>

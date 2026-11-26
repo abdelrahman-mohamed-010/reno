@@ -28,7 +28,7 @@ export const recheck = mutation({
     const setup = aiSetup('claims');
     if (!setup.ok) throw new ConvexError(`Claim checks aren’t available: ${setup.problem}`);
     if (!claimSource(item)) throw new ConvexError('Reno only checks messages the agent sends to people.');
-    if (claimMode(await loadSettings(ctx, { userId, workspaceId })) === 'skip') throw new ConvexError('Turn on claim checks in Capture rules first.');
+    if (claimMode(await loadSettings(ctx, { userId, workspaceId })) === 'skip') throw new ConvexError('Turn on claim checks in Settings → Capture and claims first.');
     const previous = await currentClaims(ctx, userId, actionId).take(50);
     if (!claimCheckOffer(item, previous.flatMap((row) => row.checks))) throw new ConvexError('Checking again would give the same answer.');
     for (const row of previous) {

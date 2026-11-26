@@ -65,7 +65,7 @@ async function offerAi() {
   writeFileSync(file, envFile(settings), { mode: 0o600, flag: 'wx' });
   try { await run(['env', 'set', '--force', '--from-file', file]); }
   finally { unlinkSync(file); }
-  console.log('Reno: AI saved. Turn claim checks on in Settings → Claim rules.');
+  console.log('Reno: AI saved. Turn claim checks on in Settings → Capture and claims.');
 }
 
 async function waitUntilReady() {

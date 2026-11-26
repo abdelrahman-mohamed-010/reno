@@ -63,8 +63,50 @@ export function githubCommentPatch(source?: string) {
   if (match) return { repo: `${match[1]}/${match[2]}`, area: match[3].toLowerCase(), id: match[4] };
 }
 
+const unquote = (value: string) => value.replace(/^(["'])(.*)\1$/s, '$2');
+
+/**
+ * A raw GitHub API call: `gh api [-X METHOD] <endpoint> [-f key=value | -F key=value | --raw-field … | --field …]`.
+ * With fields and no method, gh sends a POST. Fields read from a file (`key=@file`) keep the `@file` value.
+ */
+export function githubApiCall(source?: string) {
+  const args = /^gh\s+api\s+(.+)$/is.exec(source ?? '')?.[1].match(/'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s"']+/g) ?? [];
+  let method: string | undefined;
+  let endpoint: string | undefined;
+  const fields: [string, string][] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '-X' || arg === '--method') { method = args[++index]?.toUpperCase(); continue; }
+    if (arg.startsWith('--method=')) { method = arg.slice(9).toUpperCase(); continue; }
+    if (['-f', '-F', '--raw-field', '--field'].includes(arg)) {
+      const [key, ...value] = unquote(args[++index] ?? '').split('=');
+      if (key) fields.push([key, value.join('=')]);
+      continue;
+    }
+    // Other flags that take a value, such as --jq, -H or --input, skip it.
+    if (/^(?:-H|--header|-q|--jq|-t|--template|--input|--hostname|-p|--preview|--cache)$/.test(arg)) { index += 1; continue; }
+    if (!arg.startsWith('-') && endpoint === undefined) endpoint = unquote(arg).replace(/^\//, '');
+  }
+  if (!endpoint) return;
+  return { method: method ?? (fields.length ? 'POST' : 'GET'), endpoint, fields };
+}
+
+/** `gh api -X POST repos/acme/web/pulls/24/requested_reviewers -f "reviewers[]=sam"`: asking for a review through the API. */
+function githubApiReviewRequest(source: string) {
+  const call = githubApiCall(source);
+  const match = call?.method === 'POST' && /^repos\/([\w.-]+)\/([\w.-]+)\/pulls\/([1-9]\d{0,9})\/requested_reviewers$/i.exec(call.endpoint);
+  if (!call || !match) return;
+  const owner = match[1];
+  const named = (key: string) => call.fields.filter(([field]) => field === key || field === `${key}[]`).flatMap(([, value]) => value.split(','))
+    .map((login) => login.trim().replace(/^@/, '')).filter((login) => /^[\w.-]{1,100}$/.test(login));
+  const reviewers = [...new Set([...named('reviewers'), ...named('team_reviewers').map((team) => `${owner}/${team}`)])].slice(0, 10);
+  return { repo: `${owner}/${match[2]}`, pr: Number(match[3]), reviewers };
+}
+
 export type ShellWrite = {
   app: Provider | 'database'; type: string; title: string; source: string; command: string;
+  /** What the command itself names, when it's more exact than the folder (a `gh api` endpoint's repository and pull request). */
+  refs?: { repo: string; pr: number; reviewers: string[] };
   /** The title when it failed ("Tried to push to GitHub"). A database write names its own failure from its change. */
   failedTitle?: string;
   /** A database write that reached a shared database. */
@@ -120,6 +162,11 @@ function shellWriteIn(source: string): Omit<ShellWrite, 'dir' | 'dirUnknown'> | 
     app: 'github' as const, type: patch.area === 'pulls' ? 'update_review_comment' : 'update_issue_comment',
     title: 'Edited a comment', failedTitle: 'Tried to edit a comment', source,
     command: `gh api -X PATCH repos/${patch.repo}/${patch.area}/comments/${patch.id}`,
+  };
+  const asked = githubApiReviewRequest(source);
+  if (asked) return {
+    app: 'github' as const, type: 'review_request', title: 'Requested a review', failedTitle: 'Tried to request a review', source,
+    command: `gh api -X POST repos/${asked.repo}/pulls/${asked.pr}/requested_reviewers`, refs: asked,
   };
   for (const [pattern, app, type, title, failedTitle] of shellWritePatterns) {
     const matched = source.match(pattern)?.[0];

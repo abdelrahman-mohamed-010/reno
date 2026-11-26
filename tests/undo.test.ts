@@ -188,6 +188,26 @@ describe('undo', () => {
     expect(calls.filter(({ method }) => method === 'PATCH')).toHaveLength(1);
   });
 
+  it('removes a review request for the people still asked, and leaves one who already reviewed', async () => {
+    const requested = 'https://api.github.com/repos/acme/web/pulls/24/requested_reviewers';
+    let stillAsked = [{ login: 'sam' }];
+    const { calls, add, item, undo, check } = await setup(({ method, url }) => {
+      if (url === requested) return method === 'DELETE' ? Response.json({ number: 24 }) : Response.json({ users: stillAsked, teams: [{ slug: 'web-team' }] });
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    // Sam is still asked; Lee already reviewed, so GitHub no longer lists Lee. The team is still asked.
+    await add('asked', { app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24, reviewers: ['sam', 'lee', 'acme/web-team'] } });
+    await expect(check('asked')).resolves.toEqual({ state: 'ready' });
+    await expect(undo('asked')).resolves.toEqual({});
+    expect(calls.at(-1)).toEqual({ method: 'DELETE', url: requested, body: { reviewers: ['sam'], team_reviewers: ['web-team'] } });
+    expect(await item('asked')).toMatchObject({ undone: { by: 'you' } });
+    // Nobody left to remove: nothing is changed, and it says why.
+    stillAsked = [];
+    await add('reviewed', { app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24, reviewers: ['lee'] } });
+    await expect(check('reviewed')).resolves.toEqual({ state: 'gone', note: 'There’s no review request left to remove: @lee already reviewed it, or the request was removed.' });
+    expect(calls.filter(({ method }) => method === 'DELETE')).toHaveLength(1);
+  });
+
   it('refuses a comment the agent already deleted, and says when', async () => {
     const { calls, add, undo } = await setup(github(() => githubComment(), 200));
     await add('removed', { app: 'github', type: 'comment', refs: { url: commentUrl },

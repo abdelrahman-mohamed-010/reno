@@ -229,7 +229,8 @@ function slackHistoryCan(account: Pick<SlackAccount, 'scopes'>, channel: string)
 
 const undoing: Record<UndoKind, string> = {
   github_comment: 'delete this comment', github_review_comment: 'delete this comment', linear_comment: 'delete this comment',
-  github_pr: 'close this pull request', linear_issue: 'move this issue to Linear’s trash', slack_message: 'delete messages the agent sent as you',
+  github_pr: 'close this pull request', github_review_request: 'remove this review request', linear_issue: 'move this issue to Linear’s trash',
+  slack_message: 'delete messages the agent sent as you',
 };
 
 // undoPlan's reasons for what it won't do, by kind, matched on its own words (a new reason there fails a test here).
@@ -255,7 +256,8 @@ function undo(item: CapabilityItem, setup: CapabilitySetup, time?: ReaderTime): 
   const doing = undoing[plan.kind];
   if (plan.provider === 'slack') return slackAccountCan(setup, doing);
   if (plan.provider === 'linear') return linearCan(setup, doing);
-  return githubCan(setup, plan.kind === 'github_pr' ? item.refs.repo : githubCommentLocation(item.refs.url)?.repo, doing);
+  const onPull = plan.kind === 'github_pr' || plan.kind === 'github_review_request';
+  return githubCan(setup, onPull ? item.refs.repo : githubCommentLocation(item.refs.url)?.repo, doing);
 }
 
 // ---------------------------------------------------------------------------------------------

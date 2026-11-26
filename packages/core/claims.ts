@@ -755,6 +755,8 @@ export function claimSource({ app, type, result, content }: SourceAction): { sou
   if (result !== 'ok' || !content || content.trim().length < 12) return undefined;
   if (app === 'slack' && slackMessageTypes.has(type)) return { source: type === 'file_share' ? 'Slack message with a file' : 'Slack message' };
   if (app === 'github' && pullRequestText.test(type)) return { source: 'Pull request description' };
+  // A review the agent published (approve, request changes, comment), with its text.
+  if (app === 'github' && type === 'pr_review') return { source: 'GitHub review' };
   const comment = /(?:^|_)comments?(?:_|$)/.test(type) && !/(?:^|_)(?:delete|remove|reaction)(?:_|$)/.test(type);
   if (linearReviewSubmission({ app, type })) return { source: 'Linear code review' };
   if ((app === 'github' || app === 'linear') && comment) return { source: `${app === 'github' ? 'GitHub' : 'Linear'} comment` };

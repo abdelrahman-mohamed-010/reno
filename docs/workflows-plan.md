@@ -23,7 +23,7 @@ What decides "needs attention" today stays as it is:
 | Today | Example | Where it lives |
 | --- | --- | --- |
 | Built-in rules | A Slack, GitHub or Linear write failed; a claim is false; a Sentry error came back | `flagReasons` in `packages/core/notifications.ts` |
-| Capture rules | Force push → record it and mark it Needs attention | Settings → Capture rules |
+| Capture rules | Force push → record it and mark it Needs attention | Settings → Capture and claims |
 | The claim engine | The agent said PR #310 is merged, but it isn't → Not true | `convex/claims/`, system-owned so "no false alarms" holds |
 | Workflows | "Workflow: Force push alert" | The *Mark item* step |
 

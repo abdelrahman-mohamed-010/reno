@@ -41,7 +41,7 @@ export function AccountPanel() {
       <SettingsGroup title="Delete your data" danger>
         <SettingRow label="Delete my data" description="Removes your activity, preferences and integrations in every workspace, and unlinks your machines.">
           <Confirm label="Delete my data" onConfirm={account.deleteData}
-            description="This permanently deletes data from every workspace on your account and revokes all machine links."/>
+            description="This permanently deletes data from every workspace on your account and revokes all device links."/>
         </SettingRow>
       </SettingsGroup>
     </PanelPage>

@@ -38,11 +38,13 @@ type Ready = {
   access: CheckAccess; time: ReaderTime;
 };
 
+// Removing a review request is only for a person in the inbox: no workflow step has a setting for it.
 const undoAllowed = (kind: UndoKind, settings: ContextOf<'act.undo'>['node']['settings']) =>
-  kind === 'github_pr' ? settings.pullRequests : kind === 'linear_issue' ? settings.issues : kind === 'slack_message' ? settings.slackMessages : settings.comments;
+  kind === 'github_review_request' ? false
+    : kind === 'github_pr' ? settings.pullRequests : kind === 'linear_issue' ? settings.issues : kind === 'slack_message' ? settings.slackMessages : settings.comments;
 const what: Record<UndoKind, string> = {
   github_comment: 'delete comments', github_review_comment: 'delete comments', linear_comment: 'delete comments',
-  github_pr: 'close pull requests', linear_issue: 'trash Linear issues', slack_message: 'delete Slack messages',
+  github_pr: 'close pull requests', github_review_request: 'remove review requests', linear_issue: 'trash Linear issues', slack_message: 'delete Slack messages',
 };
 /** Why a claim that resolved is left alone. */
 const leftAlone: Record<ResolvedReason, string> = {

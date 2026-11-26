@@ -1,6 +1,7 @@
 import type { Capture, Refs } from './capture-schema';
 import type { Agent, MarkedAgent } from './agents';
 import { shellWrite } from './shell';
+import { githubToolAction } from './github-tools';
 export * from './agents';
 import type { FolderStatus } from './folders';
 import type { CaptureMode, CaptureRules } from './capture-rules';
@@ -284,6 +285,11 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
     const parts = name.replace(/^mcp__/, '').split('__');
     const normalized = (parts.at(-1) ?? '').replace(/^(slack|linear|github|vercel)[._]/, '').replaceAll('.', '_');
     const app = providers.find((provider) => provider !== 'sentry' && name.includes(provider)) ?? 'other';
+    // GitHub's MCP tools, named like the same action done with `gh`. Comments and reads go on to the rules below.
+    if (app === 'github') {
+      const named = githubToolAction(normalized, event);
+      if (named !== undefined) return named && make(app, named.type, named.title);
+    }
     // Read prefixes win even when the object's name contains a write verb.
     if (!/^(?:get|list|search|read|find|fetch|view|check|describe|lookup|retrieve|download|validate)_/.test(normalized)) {
       if (app === 'slack' && /^(?:(?:edit|update)_message|message_(?:edit|update)|chat_update)$/.test(normalized)) {

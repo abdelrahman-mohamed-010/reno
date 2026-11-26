@@ -13,11 +13,11 @@ export function DevicesSettings({ snapshot, workspaceId, workspaceName, toast }:
     <PageHeader title="Devices" description={`Manage linked devices and the folders Reno captures for ${workspaceName}.`}/>
     <div className="settingsBlocks">
       <LinkedFolders folders={snapshot.folders} machines={snapshot.machines} workspaceId={workspaceId} toast={toast} onError={(error) => toast(readableError(error))}/>
-      <SettingsGroup title="Linked machines" description="Machine links are shared across your workspaces.">
-        {snapshot.machines.length === 0 && <p className="settingsDescription">No machines linked. <Link className="textLink" to={workspaceHref('/onboarding', workspaceId)}>Link agents</Link></p>}
+      <SettingsGroup title="Linked devices" description="Device links are shared across your workspaces.">
+        {snapshot.machines.length === 0 && <p className="settingsDescription">No devices linked. <Link className="textLink" to={workspaceHref('/onboarding', workspaceId)}>Link agents</Link></p>}
         {snapshot.machines.map((machine) => <SettingRow key={machine.id} label={machine.label}
           description={machine.lastSeenAt ? `Last event ${dateOf(machine.lastSeenAt)} at ${timeOf(machine.lastSeenAt)}` : 'Waiting for first event'}>
-          {machine.revokedAt ? <Chip tone="mute">Revoked</Chip> : <Confirm label="Revoke machine" description={`${machine.label} will stop sending events until you link it again.`} onConfirm={() => revoke(machine.id)}>Revoke</Confirm>}</SettingRow>)}
+          {machine.revokedAt ? <Chip tone="mute">Revoked</Chip> : <Confirm label="Revoke device" description={`${machine.label} will stop sending events until you link it again.`} onConfirm={() => revoke(machine.id)}>Revoke</Confirm>}</SettingRow>)}
       </SettingsGroup>
     </div>
   </>;

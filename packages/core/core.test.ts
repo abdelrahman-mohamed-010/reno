@@ -12,6 +12,12 @@ describe('Claude Code activity classification', () => {
     ['mcp__custom__create_record', 'other', 'create_record'],
   ])('classifies %s', (tool, app, type) => expect(classify(event(tool))).toMatchObject({ app, type }));
   it.each(['Read', 'Write', 'Edit', 'Grep', 'mcp__github__get_pull_request', 'mcp__slack__search_messages', 'mcp__linear__list_issues'])('hides %s', (tool) => expect(classify(event(tool))).toBeNull());
+  it('records a review request made through an MCP tool, like the shell’s, naming who was asked', () => {
+    const asked = { ...event('mcp__codex_apps__github_request_pull_request_reviewers'), result: 'ok' as const, refs: { repo: 'acme/web', pr: 24, reviewers: ['sam'] } };
+    expect(classify(asked)).toMatchObject({ app: 'github', type: 'review_request', title: 'Requested a review from sam on #24' });
+    expect(classify({ ...event('mcp__github__request_copilot_review'), result: 'error' })).toMatchObject({ type: 'review_request', title: 'Tried to request a review' });
+    expect(classify(event('mcp__github__list_pull_request_reviews'))).toBeNull();
+  });
   it.each([
     ['git push origin main', 'push'], ['git push origin --delete feature', 'branch_delete'],
     ['git push --force-with-lease', 'force_push'], ['gh pr merge 142', 'pr_merge'], ['pnpm dlx vercel deploy', 'deploy'],

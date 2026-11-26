@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { undoPlan } from './undo';
+import { reviewerNames, undoPlan } from './undo';
 
 const base = { result: 'ok' as const, destination: '', refs: {} };
 
@@ -19,6 +19,17 @@ describe('undo plans', () => {
   it('closes a pull request the agent opened', () => {
     expect(undoPlan({ ...base, app: 'github', type: 'pr_open', refs: { repo: 'acme/web', pr: 57 } }))
       .toMatchObject({ ok: true, kind: 'github_pr', label: 'Close pull request', confirm: expect.stringContaining('#57 in acme/web') });
+  });
+
+  it('removes a review request, naming who was asked, and says the notification stays', () => {
+    expect(undoPlan({ ...base, app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24, reviewers: ['sam', 'acme/web-team'] } })).toEqual({
+      ok: true, provider: 'github', kind: 'github_review_request', label: 'Remove review request', done: 'Review request removed',
+      confirm: 'Remove the review request for @sam and @acme/web-team on #24 in acme/web? GitHub already notified them, and that can’t be taken back.',
+    });
+    // Without who was asked, it can't know which request to remove.
+    expect(undoPlan({ ...base, app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24 } }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/^Reno didn’t capture who was asked/) });
+    expect(reviewerNames(['sam', 'lee', 'kim'])).toBe('@sam, @lee and @kim');
   });
 
   it('deletes a Linear comment and moves a created issue to the trash', () => {

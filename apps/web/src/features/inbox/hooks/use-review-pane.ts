@@ -57,7 +57,10 @@ export function useReviewPane(item?: Action, session?: Session) {
   const place = placeName(item, slackNames.channel);
   const needs = needsYou(item, claims);
   const raw = rawDestination(item);
-  const command = shellTools.test(item.tool) && item.app !== 'database' ? item.content : undefined;
+  // From the shell, the text kept is the command, except for a pull request opened or edited with `gh pr`: then it's the
+  // pull request's title and body, which people read as Markdown, like a comment.
+  const pullRequestText = item.app === 'github' && /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/.test(item.type);
+  const command = shellTools.test(item.tool) && item.app !== 'database' && !pullRequestText ? item.content : undefined;
   // The same title as the item's row in the list, so the two always read alike.
   const title = displayTitle(item);
   // The repository under the title, unless the title or the place already says it. A Slack message isn't about one.
