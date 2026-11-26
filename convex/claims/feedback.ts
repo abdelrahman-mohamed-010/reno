@@ -1,5 +1,5 @@
 // "Was Reno right?" on a claim that didn't match: the answers measure how often a "didn't match" is right. They are kept
-// in `claimFeedback`, without the message, past the 7-day activity window.
+// in `claimFeedback`, without the message, past the 14-day activity window.
 import { ConvexError, v } from 'convex/values';
 import { internalQuery, mutation, query } from '../_generated/server';
 import { claimAlarm, claimResolution, type ClaimCheck, type ClaimResolution } from '../../packages/core/index';

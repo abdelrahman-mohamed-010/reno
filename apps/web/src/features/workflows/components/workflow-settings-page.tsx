@@ -39,9 +39,9 @@ export function WorkflowSettingsPage() {
           <DataList items={[
             { label: 'Runs per workflow', value: 'Up to 100 an hour. Runs past that are skipped and listed.' },
             { label: 'Undo and corrections', value: 'Up to 5 an hour in this workspace.' },
-            { label: 'Longest wait', value: '7 days, the time Reno keeps activity.' },
+            { label: 'Longest wait', value: '7 days.' },
             { label: 'Steps per workflow', value: `Up to ${graphLimits.nodes}.` },
-            { label: 'Run history', value: 'Kept for 8 days.' },
+            { label: 'Run history', value: 'Kept for 15 days.' },
           ]}/>
         </div>
       </SettingsGroup>

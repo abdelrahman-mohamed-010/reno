@@ -65,7 +65,7 @@ function nodeIssues(node: WorkflowNode, provides: EventSubject[], triggerType: W
       break;
     }
     case 'logic.wait':
-      if (waitDuration(node.settings) > maxWait) add('Wait at most 7 days. Reno keeps activity for 7 days.', 'amount');
+      if (waitDuration(node.settings) > maxWait) add('Wait at most 7 days.', 'amount');
       break;
     case 'logic.once':
       if (waitDuration(node.settings) > maxWait) add('Use at most 7 days.', 'amount');

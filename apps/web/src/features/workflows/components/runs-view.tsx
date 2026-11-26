@@ -46,7 +46,7 @@ export function RunDetail({ workflowId, runId }: { workflowId: Id<'workflows'>; 
   const page = useRunDetail(workflowId, runId);
   const { detail } = page;
   if (detail === undefined) return <RunDetailSkeleton/>;
-  if (detail === null) return <div className="wfRuns"><Empty icon="clock" title="Run unavailable">It may have been removed after 8 days.</Empty></div>;
+  if (detail === null) return <div className="wfRuns"><Empty icon="clock" title="Run unavailable">It may have been removed after 15 days.</Empty></div>;
   const { run, steps } = detail;
   const nodes = new Map(detail.definition.nodes.flatMap((raw) => { const parsed = workflowNode.safeParse(raw); return parsed.success ? [[parsed.data.id, parsed.data] as const] : []; }));
   const trigger = [...nodes.values()].find((node) => node.type.startsWith('trigger.'));

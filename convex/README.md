@@ -99,10 +99,10 @@ A workflow is a graph saved as JSON (`workflows.definition`), checked on every s
   Events a workflow causes (its re-check of a claim) start no workflows. Marking an item reviewed never hides a problem
   Reno or the person's rules found.
 - **History.** The run history reads the engine's step journal (`lib/history.ts`). Runs, and the engine's copy of
-  them, are removed 8 days after they start. `runs.search` lists every run in a workspace for the Runs page, by
+  them, are removed 15 days after they start. `runs.search` lists every run in a workspace for the Runs page, by
   workflow and date range on an index, newest first.
 - **Only once per….** `lib/steps/flow.ts` keeps when a step last let a run through in `workflowMarks`, per workflow,
-  step and key (the repository, app or item); marks older than 7 days are removed.
+  step and key (the repository, app or item); marks older than 14 days are removed.
 - **Settings.** Workflow settings (`workspaces/settings.updateWorkflows`): `workflowsPaused` makes `dispatchEvent`
   start nothing, `workflowChangesOff` makes `readyToChange` skip every undo and correction, and `workflowSlack` is the
   default Slack destination that templates and new Slack steps start with.

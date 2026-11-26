@@ -23,8 +23,8 @@ export function WorkspaceProfile({ workspace, workspaceId, toast }: { workspace:
       </SettingsGroup>
 
       <SettingsGroup title="Data" description="What Reno keeps for this workspace, and for how long.">
-        <SettingRow label="Activity" description="Captured actions, claims and their checks are kept for 7 days, then deleted."/>
-        <SettingRow label="Workflow runs" description="Each run’s history is kept for 8 days."/>
+        <SettingRow label="Activity" description="Captured actions, claims and their checks are kept for 14 days, then deleted."/>
+        <SettingRow label="Workflow runs" description="Each run’s history is kept for 15 days."/>
         <SettingRow label="Connections" description="Integration tokens are stored encrypted and used only for this workspace."/>
       </SettingsGroup>
 

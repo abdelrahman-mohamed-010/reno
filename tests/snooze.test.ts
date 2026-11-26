@@ -118,7 +118,7 @@ describe('snooze', () => {
     await expect(account.mutation(api.inbox.snooze.snooze, { ids: ['failed'], until: Date.now() - 1000 })).rejects.toThrow('Choose a time in the future.');
     await t.run((ctx) => ctx.db.insert('actions', { userId: user, id: 'old', sessionId: 'run', at: Date.now() - activityRetention + 12 * hour,
       app: 'github', type: 'comment', title: 'old', destination: '', tool: 'x', result: 'error', refs: {} }));
-    await expect(account.mutation(api.inbox.snooze.snooze, { ids: ['old'], until: Date.now() + 24 * hour })).rejects.toThrow('Reno deletes activity after 7 days');
+    await expect(account.mutation(api.inbox.snooze.snooze, { ids: ['old'], until: Date.now() + 24 * hour })).rejects.toThrow('Reno deletes activity after 14 days');
     await account.mutation(api.inbox.snooze.snooze, { ids: ['old'], until: Date.now() + 3 * hour });
     await account.mutation(api.inbox.snooze.snooze, { workspaceId: elsewhere, ids: ['failed'], until: Date.now() + hour });
     expect(await attention()).toEqual(['failed', 'other']);

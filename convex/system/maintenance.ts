@@ -25,7 +25,7 @@ export const retention = internalMutation({
     }
     // "Only once per…" windows last at most seven days.
     for (const row of await ctx.db.query('workflowMarks').withIndex('by_at', (q) => q.lt('at', cutoff)).take(200)) await ctx.db.delete('workflowMarks', row._id);
-    // Runs can wait up to seven days, so their history is kept a day longer. The engine's copy goes with them.
+    // Run history is kept a day longer than activity, so a run started near the end can still finish. The engine's copy goes with them.
     for (const run of await ctx.db.query('workflowRuns').withIndex('by_at', (q) => q.lt('at', cutoff - day)).take(100)) {
       if (run.engineId) {
         if (run.status === 'running') await cancelEngine(ctx, run.engineId);

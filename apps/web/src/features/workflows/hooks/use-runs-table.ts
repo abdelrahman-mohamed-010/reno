@@ -33,7 +33,7 @@ export function useRunsTable({ workflowId }: { workflowId?: Id<'workflows'> } = 
   const filterKey = [workspaceId, chosenWorkflow, status, range?.after, range?.before].join('|');
   const [paging, setPaging] = useState({ key: filterKey, page: 0 });
   const more = runs.status === 'CanLoadMore' || runs.status === 'LoadingMore';
-  // Runs can go away (after 8 days) while you look at a later page: stay on the last page there is.
+  // Runs can go away (after 15 days) while you look at a later page: stay on the last page there is.
   const lastPage = Math.max(0, Math.ceil(runs.results.length / runsPageSize) - 1);
   const chosenPage = paging.key === filterKey ? paging.page : 0;
   const page = more ? chosenPage : Math.min(chosenPage, lastPage);

@@ -38,7 +38,7 @@ export const capture = v.object({
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
   error: text, result: v.optional(result), refs, agent: v.optional(markedAgent),
 });
-// Retired claims feature. Its rows stay valid until the 7-day retention removes them; nothing writes them now.
+// Retired claims feature. Its rows stay valid until the 14-day retention removes them; nothing writes them now.
 const legacyVerdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
 const legacyClaimType = v.union(v.literal('pr_merged'), v.literal('ci_passed'), v.literal('deployed'), v.literal('slack_posted'), v.literal('issue_status'), v.literal('fixed'), v.literal('outcome'));
 const legacyEvidence = v.object({

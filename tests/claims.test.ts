@@ -7,7 +7,7 @@ import { registerWorkflow } from './support/workflow-test';
 import { loadModules } from './support/convex-modules';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
-import { defaultSettings } from '../packages/core/index';
+import { activityRetention, defaultSettings } from '../packages/core/index';
 
 const modules = import.meta.glob('../convex/**/*.ts');
 beforeAll(() => loadModules(modules), 60_000);
@@ -509,8 +509,8 @@ describe('claims that resolve themselves', () => {
     expect(changed).toMatchObject({ right: true });
     expect(changed.reason).toBeUndefined();
 
-    // Retention removes the item and its claims after a week; the answer stays.
-    vi.advanceTimersByTime(8 * 24 * 60 * 60_000);
+    // Retention removes the item and its claims; the answer stays.
+    vi.advanceTimersByTime(activityRetention + 24 * 60 * 60_000);
     await t.mutation(internal.system.maintenance.retention, {});
     expect(await t.run((ctx) => ctx.db.query('statements').collect())).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query('claimFeedback').collect())).toHaveLength(1);

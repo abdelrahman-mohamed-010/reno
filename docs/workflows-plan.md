@@ -70,9 +70,8 @@ from one registry in `apps/web/src/features/workflows/nodes/`.
 
 ### Logic
 
-**If** (Yes / No), **Filter** (continue or end the branch), **Wait** (a minute to 7 days; Reno keeps activity for 7
-days), **Ask me first** (waits for you to approve or decline in Reno, for 1 hour to 7 days; continues on Approved,
-Declined or No answer), **Only once per…** (continues on First time once per period, then on Again, per workflow,
+**If** (Yes / No), **Filter** (continue or end the branch), **Wait** (a minute to 7 days), **Ask me first** (waits
+for you to approve or decline in Reno, for 1 hour to 7 days; continues on Approved, Declined or No answer), **Only once per…** (continues on First time once per period, then on Again, per workflow,
 repository, app or item, for a minute to 7 days; Zapier and n8n need a storage step for this), and **Stop** (ends its
 branch on purpose, or the whole run, including steps still waiting on other branches, with a reason in the run
 history). The picker shows them as "Flow". "Only once per…" keeps the time it last let a run through in
@@ -259,7 +258,7 @@ What we checked against them, and what Reno does:
   once per workflow, step and event.
 - **Flood protection.** Zapier holds runs past a limit (100 by default). Reno skips runs past 100 an hour per workflow
   and lists them with the reason.
-- **Waits.** Zapier delays up to a month and n8n can wait until a date; Reno waits up to 7 days, the time it keeps
+- **Waits.** Zapier delays up to a month and n8n can wait until a date; Reno waits up to 7 days, well within the 14 days it keeps
   activity.
 
 - **Ending on purpose.** n8n has "No Operation" so an unconnected output doesn't look like an oversight, and "Stop and
