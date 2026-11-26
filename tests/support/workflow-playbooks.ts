@@ -4,6 +4,17 @@ import { branches, flow } from '../../packages/core/workflows/layout';
 import type { WorkflowDefinition } from '../../packages/core/index';
 
 export const playbooks: Record<string, { name: string; build: () => WorkflowDefinition }> = {
+  // The same job as "Ping me when a claim didn't match", split by repository for team channels.
+  'claims-by-repo': {
+    name: 'Route claims that didn’t match by repository',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.claim_false', at: [0, 0] },
+      { key: 'repo', type: 'logic.if', at: [1, 0], after: ['trigger'],
+        settings: { condition: { match: 'all', rules: [{ field: 'repository', op: 'is', values: [] }] } } },
+      { key: 'channel', type: 'act.slack', at: [2, -0.6], after: [['repo', 'true']], settings: { inThread: false, quietHours: 'send' } },
+      { key: 'me', type: 'act.slack', at: [2, 0.6], after: [['repo', 'false']], settings: { inThread: false, quietHours: 'send' } },
+    ]),
+  },
   'session-summary': {
     name: 'Session summary',
     build: () => flow([

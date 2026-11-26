@@ -89,19 +89,33 @@ const templates: WorkflowTemplate[] = [
         settings: { inThread: false, quietHours: 'send', note: 'A Sentry error an agent resolved is back, and it’s busy.' } },
     ]),
   },
-  {
-    id: 'claims-by-repo', group: 'Alerts', name: 'Route claims that didn’t match by repository',
-    description: 'When a claim didn’t match and it’s about the repositories you choose, post it in that team’s channel. Anything else comes to you as a DM.',
-    build: () => branches([
-      { key: 'trigger', type: 'trigger.claim_false', at: [0, 0] },
-      { key: 'repo', type: 'logic.if', at: [1, 0], after: ['trigger'],
-        settings: { condition: { match: 'all', rules: [{ field: 'repository', op: 'is', values: [] }] } } },
-      { key: 'channel', type: 'act.slack', at: [2, -0.6], after: [['repo', 'true']], settings: { inThread: false, quietHours: 'send' } },
-      { key: 'me', type: 'act.slack', at: [2, 0.6], after: [['repo', 'false']], settings: { inThread: false, quietHours: 'send' } },
-    ]),
-  },
 
   // Checks: your own reasons to put something in Needs attention
+  {
+    id: 'pushes-to-main', group: 'Checks', name: 'Flag pushes straight to main',
+    description: 'When an agent pushes straight to main, master or a release branch, skipping review, put the push in Needs attention and tell you in Slack. Change the branches to match yours.',
+    build: () => flow([
+      { type: 'trigger.action', settings: { categories: ['github_push'] } },
+      // Only pushes that landed: a rejected push changed nothing. A push whose branch git didn't print isn't flagged.
+      { type: 'logic.filter', settings: { condition: { match: 'all', rules: [
+        { field: 'result', op: 'is', values: ['ok'] }, { field: 'branch', op: 'is', values: ['main', 'master', 'release/*'] },
+      ] } } },
+      { type: 'act.mark', settings: { as: 'attention' } },
+      { type: 'act.slack', settings: { inThread: false } },
+    ]),
+  },
+  {
+    id: 'merged-failing-ci', group: 'Checks', name: 'Flag merges with failing CI',
+    description: 'When an agent merges a pull request, check its CI, waiting up to an hour if it’s still running. If it failed, put the pull request in Needs attention and tell you in Slack which checks failed.',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.action', at: [0, 0], settings: { categories: ['github_pr_merge'] } },
+      // A merge that didn't happen has no CI to worry about.
+      { key: 'merged', type: 'logic.filter', at: [1, 0], after: ['trigger'], settings: { condition: { match: 'all', rules: [{ field: 'result', op: 'is', values: ['ok'] }] } } },
+      { key: 'ci', type: 'ev.ci', at: [2, 0], after: ['merged'], settings: { waitForResult: true } },
+      { key: 'flag', type: 'act.mark', at: [3, 0], after: [['ci', 'failed']], settings: { as: 'attention' } },
+      { key: 'slack', type: 'act.slack', at: [4, 0], after: ['flag'], settings: { inThread: false } },
+    ]),
+  },
   {
     id: 'pull-request-ci', group: 'Checks', name: 'Check CI on pull requests agents open',
     description: 'When an agent opens a pull request, wait for CI (up to an hour). If it fails, put the pull request in Needs attention and tell you in Slack.',
@@ -114,6 +128,17 @@ const templates: WorkflowTemplate[] = [
   },
 
   // Follow-ups
+  {
+    id: 'stale-agent-prs', group: 'Follow-ups', name: 'Remind me about agent pull requests still open after 2 days',
+    description: 'Two days after an agent opens a pull request, check it. If it’s still open, a Slack reminder with the pull request. Merged and closed ones are left alone.',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.action', at: [0, 0], settings: { categories: ['github_pr_open'] } },
+      { key: 'opened', type: 'logic.filter', at: [1, 0], after: ['trigger'], settings: { condition: { match: 'all', rules: [{ field: 'result', op: 'is', values: ['ok'] }] } } },
+      { key: 'wait', type: 'logic.wait', at: [2, 0], after: ['opened'], settings: { amount: 2, unit: 'days' } },
+      { key: 'pr', type: 'ev.pull_request', at: [3, 0], after: ['wait'] },
+      { key: 'slack', type: 'act.slack', at: [4, 0], after: [['pr', 'open']], settings: { inThread: false, note: 'Still open after 2 days.' } },
+    ]),
+  },
   {
     id: 'recheck-after-day', group: 'Follow-ups', name: 'Check again after one day',
     description: 'For claims Reno couldn’t fully check, check again a day later and tell you only if the result changed.',
