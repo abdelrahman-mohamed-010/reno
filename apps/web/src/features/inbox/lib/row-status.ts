@@ -1,5 +1,5 @@
 import {
-  checkLabel, claimNotes, claimStateLabels, commentOperation, displayTitle, itemResolved, openClaimAlarm, plainPreview, slackToMarkdown,
+  checkLabel, claimNotes, claimStateLabels, commentOperation, displayTitle, failureStands, itemResolved, openClaimAlarm, plainPreview, slackToMarkdown,
   type Action, type ClaimCheck, type ClaimState,
 } from '@reno/core';
 import type { Tone } from '@reno/ui';
@@ -29,7 +29,10 @@ export function rowStatus(item: Action): StatusChip[] {
   const database = item.app === 'database';
   const problems: (StatusChip | false | undefined)[] = [
     database && item.refs.destructive && { label: 'Deletes data', tone: 'bad' },
-    item.result === 'error' && { label: 'Failed', tone: 'warn' },
+    // A failure Reno is sure of; one the agent redid, or one a later command may have caused, is quiet history.
+    failureStands(item) && { label: 'Failed', tone: 'warn' },
+    item.result === 'error' && item.redoneBy && { label: 'Done on retry', tone: 'mute' },
+    item.result === 'error' && !item.redoneBy && item.resultUnsure && { label: 'Result unclear', tone: 'mute' },
     openClaimAlarm(item) && { label: claimStateLabels[item.claimState!], tone: 'warn', claim: true },
     item.claimState === 'partly' && { label: claimStateLabels.partly, tone: 'warn', claim: true },
     Boolean(item.sentryOutcome?.events) && { label: 'New events', tone: 'warn' },
@@ -71,7 +74,9 @@ const readableLinks = (text: string) => text
   .replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)[^\s)]*/g, '$1#$2')
   .replace(/https:\/\/linear\.app\/[^/\s]+\/issue\/([a-z][a-z0-9]*-\d+)[^\s)]*/gi, (_, key: string) => key.toUpperCase());
 
-type Previewed = Pick<Action, 'app' | 'type' | 'tool' | 'content' | 'error' | 'destination' | 'slackNames' | 'refs'>;
+type Previewed = Pick<Action, 'app' | 'type' | 'tool' | 'content' | 'error' | 'result' | 'destination' | 'slackNames' | 'refs'>;
+/** The call's error, for an item that didn't go through: one GitHub showed done keeps it only in its record. */
+const failure = (item: Previewed) => item.result === 'ok' ? undefined : item.error;
 
 /** Where an item is, by name: the Slack channel or person, or a destination that isn't a raw ID. Never a raw ID. */
 function placeByName(item: Previewed) {
@@ -88,7 +93,7 @@ function placeByName(item: Previewed) {
  * was. Never a raw Slack ID, and never a raw command (a push or a delete run in the shell shows where, not the command).
  */
 export function previewOf(item: Previewed) {
-  return written(item) || item.error || placeByName(item);
+  return written(item) || failure(item) || placeByName(item);
 }
 
 function written(item: Previewed) {
@@ -100,7 +105,7 @@ function written(item: Previewed) {
 
 /** A row's second line: like `previewOf`, but when the title already says where (#27), the repository instead of "PR #27". */
 export function rowPreview(item: Previewed) {
-  return written(item) || item.error || (rowPlace(item) && item.refs.repo) || placeByName(item);
+  return written(item) || failure(item) || (rowPlace(item) && item.refs.repo) || placeByName(item);
 }
 
 /** Where an action happened, said short for its row: #24, ENG-12, a Slack channel or person. */

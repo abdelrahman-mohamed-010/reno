@@ -1,7 +1,8 @@
 import { ConvexError, v } from 'convex/values';
 import { action, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { actionCaptureRule, captureMode, classify, defaultSettings, slackId, slackMentions, type Action } from '../../packages/core/index';
+import { actionCaptureRule, captureMode, classify, defaultSettings, failureGrace, slackId, slackMentions, type Action } from '../../packages/core/index';
+import { recordRedone } from './lib/redone';
 import { queueWorkflowEvent } from '../workflows/lib/events';
 import { randomToken, sha256 } from '../model/crypto';
 import { requireUser } from '../model/auth';
@@ -124,7 +125,7 @@ export const ingest = internalMutation({
     if (Date.now() - (machine.lastSeenAt ?? 0) >= lastSeenEvery) await ctx.db.patch('machines', machine._id, { lastSeenAt: Date.now() });
     const action: Action | undefined = summary && record.tool ? {
       ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
-      result: record.result ?? 'ok', content: record.content, error: record.error, refs: record.refs,
+      result: record.result ?? 'ok', ...record.result === 'error' && record.resultUnsure && { resultUnsure: true }, content: record.content, error: record.error, refs: record.refs,
       reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
     } : undefined;
     if (action?.app === 'linear' && action.refs.parentId && !action.refs.issue) {
@@ -162,7 +163,14 @@ export const ingest = internalMutation({
       if (followUp(action) && github) {
         await ctx.scheduler.runAfter(5_000, internal.inbox.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });
       }
-      await queueWorkflowEvent(ctx, { userId, workspaceId }, { type: 'action', actionId: action.id });
+      // A review request whose call failed after it: GitHub says right away whether everyone named is asked now.
+      if (action.resultUnsure && action.type === 'review_request' && github) {
+        await ctx.scheduler.runAfter(2_000, internal.capture.reviewRequests.confirm, { userId, workspaceId, actionId: action.id });
+      }
+      // A write that worked may redo one that failed earlier in the session.
+      await recordRedone(ctx, { userId, workspaceId }, action);
+      // Workflows hear of a failed write a minute later, so a quick redo, or GitHub's answer, comes first.
+      await queueWorkflowEvent(ctx, { userId, workspaceId }, { type: 'action', actionId: action.id }, action.result === 'error' ? { delay: failureGrace } : {});
     }
     if (merged?.missingBody && action && (action.app === 'github' || action.app === 'linear')) {
       await ctx.scheduler.runAfter(0, internal.inbox.comments.readCapturedEdit, { userId, workspaceId, actionId: merged.id, revision: action.id });

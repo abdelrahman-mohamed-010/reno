@@ -1,4 +1,4 @@
-import { needsAttention, openClaimAlarm, sessionLabel, type Action, type Session } from '@reno/core';
+import { failureStands, needsAttention, openClaimAlarm, sessionLabel, type Action, type Session } from '@reno/core';
 
 export const groupings = [
   { value: 'day', label: 'Day', icon: 'calendar' }, { value: 'session', label: 'Session', icon: 'session' }, { value: 'repo', label: 'Repository', icon: 'github' },
@@ -22,9 +22,9 @@ const repoOf = ({ item, session }: Row) => item.refs.repo ?? session?.repo;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 export function problemsOf(items: Action[]): Problem[] {
-  const failed = items.filter(({ result }) => result === 'error').length;
-  const untrue = items.filter((item) => item.result !== 'error' && openClaimAlarm(item)).length;
-  const other = items.filter((item) => item.result !== 'error' && !openClaimAlarm(item) && needsAttention(item)).length;
+  const failed = items.filter(failureStands).length;
+  const untrue = items.filter((item) => !failureStands(item) && openClaimAlarm(item)).length;
+  const other = items.filter((item) => !failureStands(item) && !openClaimAlarm(item) && needsAttention(item)).length;
   return [
     ...untrue ? [{ label: `${untrue} didn’t match`, tone: 'warn' as const }] : [],
     ...failed ? [{ label: `${failed} failed`, tone: 'warn' as const }] : [],

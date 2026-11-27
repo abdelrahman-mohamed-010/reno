@@ -3,7 +3,7 @@ import { useQuery } from 'convex/react';
 import { useNavigate } from 'react-router';
 import Fuse from 'fuse.js';
 import type { MenuEntry, MenuSection } from '@reno/ui';
-import { claimAlarm, claimStateLabels, displayTitle, glyph, needsAttention, serviceOf, sessionLabel, type Action } from '@reno/core';
+import { claimAlarm, claimStateLabels, displayTitle, failureStands, glyph, needsAttention, serviceOf, sessionLabel, type Action } from '@reno/core';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { useSearchTerm } from '@/hooks/use-search-term';
 import { runCommand, useCommandOverlay, useCommandSections, type Command } from '@/lib/commands';
@@ -12,7 +12,7 @@ import { whenOf } from '@/lib/format';
 import { readRecent } from '@/lib/recent-items';
 import { routes, sessionUrl, withQuery, workspaceHref } from '@/lib/routing';
 
-const problem = (item: Action): MenuEntry['badge'] => item.result === 'error' ? { label: 'Failed', tone: 'bad' }
+const problem = (item: Action): MenuEntry['badge'] => failureStands(item) ? { label: 'Failed', tone: 'bad' }
   : claimAlarm(item.claimState) ? { label: claimStateLabels[item.claimState!], tone: 'bad' }
     : needsAttention(item) ? { label: 'Needs attention', tone: 'warn' } : undefined;
 

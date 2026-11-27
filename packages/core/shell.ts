@@ -117,6 +117,11 @@ export type ShellWrite = {
   /** Relative to the session's folder, from `cd ../api;` or `git -C ../api`. */
   dir?: string;
   dirUnknown?: boolean;
+  /**
+   * No command runs after it in the call (a trailing `| Out-Null` doesn't count). Only then is a failed call surely
+   * this write's failure; otherwise a later command may have failed (write-checks.ts).
+   */
+  last?: boolean;
 };
 
 function literalDir(value: string) {
@@ -129,12 +134,16 @@ const changeDir = /^(?:cd|chdir|pushd|sl|set-location|push-location)(?:\s+-(?:li
 const popDir = /^(?:popd|pop-location)$/i;
 const gitDir = /^git\s+((?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)\s+)+)/;
 
+/** A command after a write that could be the one that failed: anything but nothing, or PowerShell's Out-Null. */
+const laterCommand = (part: string) => part !== '' && !/^out-null$/i.test(part);
+
 export function shellWrites(input: string, tool: string): ShellWrite[] {
   const writes: ShellWrite[] = [];
   const stack: (string | undefined)[] = [];
   let dir: string | undefined;
   let unknown = false;
-  for (const raw of statements(input, tool.toLowerCase() === 'powershell')) {
+  const parts = [...statements(input, tool.toLowerCase() === 'powershell')];
+  for (const [index, raw] of parts.entries()) {
     const moved = changeDir.exec(raw);
     if (moved) {
       if (/^(?:pushd|push-location)/i.test(raw)) stack.push(dir);
@@ -150,7 +159,10 @@ export function shellWrites(input: string, tool: string): ShellWrite[] {
     const ownDir = own.length ? own.reduce<string | undefined>((path, part) => part === undefined || path === undefined ? undefined
       : /^(?:[a-z]:[\\/]|[\\/~])/i.test(part) || path === '.' ? part : `${path}/${part}`, dir ?? '.') : dir;
     const write = shellWriteIn(source);
-    if (write) writes.push({ ...write, ...(ownDir && ownDir !== '.' && { dir: ownDir }), ...((unknown || own.includes(undefined)) && { dirUnknown: true }) });
+    if (write) {
+      writes.push({ ...write, last: !parts.slice(index + 1).some(laterCommand),
+        ...(ownDir && ownDir !== '.' && { dir: ownDir }), ...((unknown || own.includes(undefined)) && { dirUnknown: true }) });
+    }
   }
   return writes;
 }

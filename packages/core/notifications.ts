@@ -2,6 +2,7 @@ import type { Action, Settings } from './index';
 import { agentNames } from './agents';
 import { actionCaptureRule, captureRuleLabel, type CaptureMode } from './capture-rules';
 import { openClaimAlarm, type ClaimResolution } from './claims';
+import { failureStands } from './write-checks';
 
 
 export type ActivityNotifications = 'off' | 'attention' | 'all';
@@ -13,7 +14,7 @@ export function quietHoursActive({ quietStart, quietEnd, quietHoursEnabled }: Pi
   return quietHoursEnabled !== false && Boolean(quietStart && quietEnd && quietStart !== quietEnd);
 }
 
-type Attention = Pick<Action, 'reviewed' | 'result' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'app' | 'type' | 'title' | 'destination'>
+type Attention = Pick<Action, 'reviewed' | 'result' | 'resultUnsure' | 'redoneBy' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'app' | 'type' | 'title' | 'destination'>
   // Every claim alarm on the item resolved: its claim state is history, not a reason now.
   & { claimResolved?: Pick<ClaimResolution, 'at' | 'reason'> };
 
@@ -23,7 +24,8 @@ export type FlagReason = { by: 'reno' | 'capture rule' | 'claim rule' | 'workflo
 export function flagReasons(item: Attention): FlagReason[] {
   if (item.reviewed) return [];
   const reasons: FlagReason[] = [];
-  if (item.result === 'error') reasons.push({ by: 'reno', label: 'failed write', message: 'The tool call returned an error.' });
+  // Not when Reno can't tell whether the write failed, or the agent did it again since (write-checks.ts).
+  if (failureStands(item)) reasons.push({ by: 'reno', label: 'failed write', message: 'The tool call returned an error.' });
   const alarm = openClaimAlarm(item);
   if (alarm && item.claimState === 'false') reasons.push({ by: 'reno', label: 'false claim', message: 'A claim in this message isn’t true.' });
   if (alarm && item.claimState === 'broke_later') reasons.push({ by: 'reno', label: 'claim stopped holding', message: 'A claim in this message stopped holding.' });

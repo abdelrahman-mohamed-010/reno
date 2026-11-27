@@ -35,6 +35,10 @@ type Review = NonNullable<ReturnType<typeof useReviewPane>>;
  * it's a risky database change. An ordinary posted item, a failure ("What needs you" says it) and "can't tell" get none.
  */
 function changeChip(item: Action, status: Review['status']) {
+  // A failed call that the agent redid, or that may have failed in a later command: quiet, like the row's chip.
+  if (item.result !== 'ok' && (item.redoneBy || item.resultUnsure)) {
+    return { label: item.redoneBy ? 'Done on retry' : 'Result unclear', tone: 'mute' as const, detail: status.text };
+  }
   if (item.result !== 'ok' || status.tone === 'ok' || status.icon === 'help') return undefined;
   const label = status.icon === 'undo' ? 'Undone'
     : status.icon === 'trash' ? item.live?.by === 'agent' ? 'Deleted by the agent' : 'Deleted'

@@ -590,6 +590,37 @@ describe('collector: every write in a command, where it ran', () => {
   });
 });
 
+describe('collector: a failed call is the write’s own failure only when nothing ran after it', () => {
+  const failed = (tool_name: string, command: string, lines: string[]) => normalizeAll({
+    hook_event_name: 'PostToolUseFailure', session_id: 'test-session', tool_name, tool_use_id: 'call', tool_input: { command }, error: lines.join('\n'),
+  });
+
+  it('can’t tell for a write with a command after it, such as a check that broke on quoting', () => {
+    const [asked] = failed('PowerShell', `gh pr edit 332 -R acme/web --add-reviewer sam,lee | Out-Null; gh pr view 332 -R acme/web --json reviewRequests --jq '[.reviewRequests[].login] | join(",")'`,
+      ['Exit code 1', 'failed to parse jq expression (line 1, column 72)']);
+    expect(asked.record).toMatchObject({ result: 'error', resultUnsure: true, refs: { repo: 'acme/web', pr: 332, reviewers: ['sam', 'lee'] } });
+    expect(classify(asked.record)).toMatchObject({ type: 'review_request' });
+    const [edited] = failed('Bash', 'gh pr edit 24 --title "Login" && gh pr view 24 --json title', ['Exit code 1', 'GraphQL: Something went wrong']);
+    expect(edited.record).toMatchObject({ result: 'error', resultUnsure: true });
+  });
+
+  it('keeps a failure that can only be the write’s: alone, last, or only dropping its output', () => {
+    for (const [tool, command] of [['Bash', 'gh pr comment 24 --body "Ready"'], ['Bash', 'cd web && gh pr comment 24 --body "Ready"'],
+      ['PowerShell', 'gh pr edit 24 --add-reviewer sam | Out-Null']]) {
+      const [write] = failed(tool, command, ['Exit code 1', 'GraphQL: Something went wrong']);
+      expect(write.record.result).toBe('error');
+      expect(write.record.resultUnsure).toBeUndefined();
+    }
+  });
+
+  it('says nothing more for a write in a call that worked', () => {
+    const [done] = normalizeAll({ hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name: 'Bash', tool_use_id: 'call',
+      tool_input: { command: 'gh pr comment 24 --body "Ready"; gh pr view 24' }, tool_response: { stdout: '', stderr: '' } });
+    expect(done.record.result).toBe('ok');
+    expect(done.record.resultUnsure).toBeUndefined();
+  });
+});
+
 describe('collector: a push’s own result, whatever the rest of the command did', () => {
   // Claude Code puts a failed call's output in `error`, after "Exit code N".
   const failed = (tool_name: string, command: string, lines: string[]) => normalizeAll({
