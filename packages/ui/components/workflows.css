@@ -186,7 +186,7 @@
 
 /* ---------------------------------------------------------------- drawers: step picker and inspector */
 .wfDrawer {
-  position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: 372px; max-width: 100%;
+  position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: 448px; max-width: 100%;
   border-left: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow);
 }
 @media (prefers-reduced-motion: no-preference) {

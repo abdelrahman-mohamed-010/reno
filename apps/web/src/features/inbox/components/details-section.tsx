@@ -8,7 +8,7 @@ type Details = NonNullable<ReturnType<typeof useReviewPane>>['details'];
  * not said above. Nothing here repeats the header.
  */
 export function DetailsSection({ details }: { details: Details }) {
-  const { tool, rawTool, conversation, repo, environment, live, slackLookup } = details;
+  const { tool, rawTool, conversation, repo, environment, live, slackLookup, theirTime } = details;
   const items = [
     { label: 'Tool', value: <span className="grid justify-items-start gap-1"><span>{tool}</span>{tool !== rawTool && <Code>{rawTool}</Code>}</span> },
     ...conversation ? [{ label: 'Slack conversation', value: <span className="grid justify-items-start gap-1">
@@ -16,6 +16,7 @@ export function DetailsSection({ details }: { details: Details }) {
       {slackLookup?.message && <span className="text-ink-3" role="status">{slackLookup.message}</span>}
       {slackLookup?.retry && <Button size="sm" onClick={slackLookup.retry}>Look up the name again</Button>}
     </span> }] : [],
+    ...theirTime ? [{ label: 'Their time', value: theirTime }] : [],
     ...repo ? [{ label: 'Repository', value: repo }] : [],
     ...environment ? [{ label: 'Environment', value: environment }] : [],
     ...live ? [{ label: 'Still there?', value: <span className="text-ink-2">{live}</span> }] : [],

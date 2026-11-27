@@ -74,6 +74,26 @@ describe('what needs you', () => {
     expect(needsYou(action({ workflowFlag: { workflowId: 'w', name: 'Deploy check', at: 1 } }))?.lines[0].text).toBe('The workflow “Deploy check” flagged it.');
   });
 
+  it('says which key the agent posted and what to do, first, with where to replace it', () => {
+    expect(needsYou(action({ secretTypes: ['github'], claimState: 'false', claimAttention: true }))?.lines[0]).toEqual({ key: 'secret',
+      text: 'This comment contains a GitHub token. Anyone who can read it can use the token, so delete the comment and replace the token.',
+      link: { label: 'GitHub tokens', href: 'https://github.com/settings/tokens' } });
+    expect(needsYou(action({ app: 'slack', type: 'message', secretTypes: ['database_url'], live: { state: 'deleted', by: 'reno', at: at('15:05') } }))?.lines[0].text)
+      .toBe('This Slack message contained a database password. It’s deleted now, but anyone who saw it can still use the password, so replace it.');
+    expect(needsYou(action({ type: 'pr_open', secretTypes: ['github', 'slack'], result: 'error', resultUnsure: true }))?.lines[0]).toEqual({ key: 'secret',
+      text: 'This pull request contains a GitHub token and a Slack token. Anyone who can read it can use the keys, so delete the pull request and replace the keys. The call returned an error, but it may have gone through.' });
+  });
+
+  it('says how often the agent posted the same message, on the first copy only', () => {
+    // Times are the reader's own clock, so only their place is checked.
+    const [line] = needsYou(action({ repeats: { count: 6, lastAt: at('15:10') } }))!.lines;
+    expect(line.key).toBe('repeats');
+    expect(line.text).toMatch(/^The agent posted the same comment here 6 times, from \S.* to \S.*\. Each copy notified people again\.$/);
+    expect(needsYou(action({ repeatOf: { actionId: 'first', n: 3 } }))).toBeUndefined();
+    expect(historyOf({ app: 'github', repeatOf: { actionId: 'first', n: 3 } }, [], clock)).toEqual([{ key: 'repeat', icon: 'redo',
+      text: 'Copy 3 of the same comment: the agent posted these words here before.', link: { label: 'Open the first', actionId: 'first' } }]);
+  });
+
   it('is empty when nothing needs a look now: reviewed, snoozed, or the claim resolved', () => {
     expect(needsYou(action({ claimState: 'false', claimAttention: true, reviewed: true }))).toBeUndefined();
     expect(needsYou(action({ result: 'error', snoozed: { until: now + 1 } }))).toBeUndefined();

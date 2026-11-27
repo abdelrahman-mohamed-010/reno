@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { markedAgents } from './agents';
 import { databases } from './database';
 import { operationKinds, operationServices } from './operations';
+import { secretTypes } from './secrets';
 
 export const contentLimit = 20_000;
 /**
@@ -41,5 +42,7 @@ export const captureSchema = z.object({
   refs: refsSchema.default({}),
   // Which agent acted. Absent means Claude Code.
   agent: z.enum(markedAgents).optional(),
+  // Kinds of key in what the agent sent to people, found before redaction (secrets.ts). Never the key itself.
+  secretTypes: z.array(z.enum(secretTypes)).max(secretTypes.length).optional(),
 });
 export type Capture = z.infer<typeof captureSchema>;

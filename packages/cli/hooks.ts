@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import { z } from 'zod';
-import { classify, clean, commentOperation, databaseToolWrite, operationToolWrite, redact, shellWrites, type Capture, type ShellWrite } from '../core/index';
+import { classify, clean, commentOperation, databaseToolWrite, findSecrets, operationToolWrite, redact, shellWrites, type Capture, type ShellWrite } from '../core/index';
 import { captureSchema, contentLimit, refsSchema } from '../core/capture-schema';
 import { githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKeyFromUrl, linearReviewLocation } from '../core/comments';
 import { githubCommentPatch } from '../core/shell';
@@ -115,7 +115,10 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
     .flatMap((value) => string(value) ?? []);
   const reportedBody = base.result === 'ok' ? string(comment.body ?? comment.text) : undefined;
   const issuedBody = string(input.body ?? input.text ?? input.content ?? input.comment ?? input.message);
-  const content = text(reportedBody ?? issuedBody ?? literalCommentBody(shell, base.tool?.toLowerCase() === 'powershell'), contentLimit);
+  const body = reportedBody ?? issuedBody ?? literalCommentBody(shell, base.tool?.toLowerCase() === 'powershell');
+  const content = text(body, contentLimit);
+  // Checked before text() redacts it (secrets.ts).
+  const secretTypes = findSecrets(body);
 
   if (app === 'github') {
     const patch = githubCommentPatch(shell);
@@ -139,7 +142,7 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
       ?? (base.refs.url ? matches(base.refs.url) : undefined);
     const destination = location ? `${location.parent === 'pull' ? 'PR' : 'Issue'} #${location.number}` :
       base.refs.pr ? `PR #${base.refs.pr}` : expectedIssue ? `Issue #${expectedIssue}` : base.destination;
-    return { content, destination, refs: { ...base.refs, author,
+    return { content, secretTypes, destination, refs: { ...base.refs, author,
       repo: location?.repo ?? base.refs.repo,
       pr: location?.parent === 'pull' ? location.number : base.refs.pr,
       issue: location?.parent === 'issues' ? `#${location.number}` : !location && expectedIssue ? `#${expectedIssue}` : undefined,
@@ -165,7 +168,7 @@ function commentDetails(base: Capture, app: 'github' | 'linear', input: Record<s
   // A comment on a Linear code review: keep the review's link, which Reno resolves to the GitHub pull request.
   const review = [input.urlOrId, input.url, input.reviewUrl, input.review_url, input.diffUrl, input.id, response.reviewUrl, ...returnedLinks]
     .flatMap((candidate) => linearReviewLocation(string(candidate)) ?? [])[0];
-  return { content, destination: issueId, refs: { ...base.refs, author,
+  return { content, secretTypes, destination: issueId, refs: { ...base.refs, author,
     issue: issueId, url: location?.url, commentId: id ?? linearCommentId(exact?.id), review: review?.url,
     commentEdited: edited || undefined,
   } };
@@ -422,15 +425,24 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const canonicalPr = real?.app === 'github' && refs.repo && refs.pr && /^[\w.-]+\/[\w.-]+$/.test(refs.repo)
     ? `https://github.com/${refs.repo}/pull/${refs.pr}` : undefined;
   // A review the agent published says something to people, like a comment: its text is kept.
-  const reviewText = real?.app === 'github' && real.type === 'pr_review' && githubTool ? text(input.body, contentLimit) : undefined;
+  const reviewBody = real?.app === 'github' && real.type === 'pr_review' && githubTool ? input.body : undefined;
+  const reviewText = text(reviewBody, contentLimit);
+  const pullRequestRaw = pullRequest ? pullRequestText(input, remote?.source) : undefined;
+  const pullRequestBody = text(pullRequestRaw, contentLimit);
+  const outboundRaw = outbound ? slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ??
+    input.initial_comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined) : undefined;
+  const outboundText = text(outboundRaw, contentLimit);
+  // What the agent said to people (a comment, a pull request, a review, a Slack or Linear message), checked for keys
+  // before redaction, which text() does. Never a database statement or a command: a key there ran on this machine.
+  const said = pullRequest ? pullRequestRaw : reviewText !== undefined ? reviewBody : change || (operation && remote) ? undefined : outboundRaw;
+  const secretTypes = comment ? comment.secretTypes : findSecrets(typeof said === 'string' ? said : undefined);
   const record = clean({ ...base,
-    content: pullRequest ? text(pullRequestText(input, remote?.source), contentLimit)
+    content: pullRequest ? pullRequestBody
       : reviewText ? reviewText
       : change ? text(change.statement, contentLimit)
       // The command itself, so the person sees exactly what ran ("terraform destroy -auto-approve").
       : operation && remote ? text(remote.source, contentLimit)
-      : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ??
-        input.initial_comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), contentLimit) : undefined,
+      : outboundText,
     ...(slackEdit && { refs: { ...refs, messageId: refs.messageId ?? text(input.ts ?? input.message_ts ?? input.messageTs ?? input.message_id ?? input.messageId, 40) } }),
     ...(fileLink && { refs: { ...refs, url: fileLink } }),
     ...(printedUrl && printedPr && { refs: { ...refs, repo: printedUrl[1], pr: printedPr, url: `https://github.com/${printedUrl[1]}/pull/${printedPr}` } }),
@@ -438,6 +450,8 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     ...(canonicalPr && !refs.url && !printedUrl && { refs: { ...refs, url: canonicalPr } }),
     ...comment,
     error: failed && real ? text(pushed?.rejected ?? data.error ?? response.error ?? 'The tool reported an error.', 500) : undefined,
+    // Overrides the comment's own list spread above: only kinds that were found are sent.
+    secretTypes: real && secretTypes.length > 0 ? secretTypes : undefined,
   });
   return { record: captureSchema.parse(record), cwd, ...(remote?.dir && { dir: remote.dir }), ...(remote?.dirUnknown && { dirUnknown: true }) };
 }

@@ -144,7 +144,7 @@ const fieldChoices: { value: ConditionField; label: string }[] = [
   { value: 'app', label: 'App' }, { value: 'category', label: 'Kind of action' }, { value: 'result', label: 'Tool call' },
   { value: 'agent', label: 'Agent' }, { value: 'repository', label: 'Repository' }, { value: 'organization', label: 'GitHub organization' },
   { value: 'branch', label: 'Branch pushed to' }, { value: 'slack_channel', label: 'Slack channel' }, { value: 'slack_dm', label: 'Slack direct message' },
-  { value: 'slack_mention', label: 'Mentioned in Slack' }, { value: 'text', label: 'What the agent wrote' },
+  { value: 'slack_mention', label: 'Mentioned in Slack' }, { value: 'their_night', label: 'Their local time' }, { value: 'text', label: 'What the agent wrote' },
   { value: 'claim_state', label: 'Claim result' }, { value: 'failed_check', label: 'Check that failed' },
   { value: 'needs_attention', label: 'Needs attention' }, { value: 'reviewed', label: 'Reviewed' }, { value: 'quiet_hours', label: 'Quiet hours' },
 ];
@@ -154,6 +154,7 @@ const flagOps: Partial<Record<ConditionField, { value: string; label: string }[]
   needs_attention: [{ value: 'is', label: 'it needs attention' }, { value: 'is_not', label: 'it doesn’t need attention' }],
   reviewed: [{ value: 'is', label: 'you reviewed it' }, { value: 'is_not', label: 'you haven’t reviewed it' }],
   slack_dm: [{ value: 'is', label: 'it’s a DM' }, { value: 'is_not', label: 'it’s in a channel' }],
+  their_night: [{ value: 'is', label: 'it’s night for them' }, { value: 'is_not', label: 'it’s daytime for them' }],
   quiet_hours: [{ value: 'is', label: 'it’s quiet hours' }, { value: 'is_not', label: 'it isn’t quiet hours' }],
 };
 const valueChoices: Partial<Record<ConditionField, Choice[]>> = {

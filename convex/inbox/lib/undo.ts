@@ -5,7 +5,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import {
-  clockTime, closedOnGithub, reviewerNames, sentryIssueLocation, slackMessageTarget, undoPlan,
+  clockTime, closedOnGithub, messageUndoKinds, reviewerNames, sentryIssueLocation, slackMessageTarget, undoPlan,
   type ReaderTime, type SentryConnection, type UndoKind, type UndoPlan,
 } from '../../../packages/core/index';
 import { githubCommentLocation } from '../../../packages/core/comments';
@@ -207,7 +207,7 @@ function plannedFor(item: Item) {
 }
 
 /** Undo kinds that delete a message the agent sent, whose look (or delete) also tells the record what became of it. */
-export const messageKinds = new Set<UndoKind>(['github_comment', 'github_review_comment', 'linear_comment', 'slack_message']);
+export const messageKinds = messageUndoKinds;
 const readsComment = (kind: UndoKind) => kind !== 'slack_message' && messageKinds.has(kind);
 
 /**

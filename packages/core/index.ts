@@ -11,8 +11,11 @@ import { attentionReason, type ActivityNotifications, type SlackChannel } from '
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
 import type { SlackAccount } from './slack';
 import { reviewRequestTitle } from './write-checks';
+import { secretFormats, type SecretType } from './secrets';
 export type { Capture, Refs } from './capture-schema';
 export * from './write-checks';
+export * from './secrets';
+export * from './repeats';
 export { shellWrite, shellWrites, type ShellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
@@ -54,7 +57,7 @@ export type Action = ActionData & {
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
   /** Every claim alarm on the item resolved: when and why. `claimState` stays the "as said" verdict, as history. */
   claimResolved?: { at: number; reason: ResolvedReason };
-  slackNames?: { channel?: string; people: { id: string; name: string }[] };
+  slackNames?: SlackNames;
   /** Who undid it and when: you from the inbox, or a workflow's Undo step (`runId`). Older rows have neither. */
   undone?: { at: number; note?: string; by?: 'you' | 'workflow'; runId?: string };
   /** The message as it is now, when Reno knows: deleted by the agent, for example. */
@@ -78,7 +81,22 @@ export type Action = ActionData & {
   claimRetry?: { at: number; reason: string };
   /** Out of Needs attention until then, or until its claim checks finish. */
   snoozed?: { until: number; untilChecks?: boolean };
+  /** Kinds of key found in what the agent sent to people (secrets.ts). Never the key itself. */
+  secretTypes?: SecretType[];
+  /**
+   * On the first of several identical messages the agent posted in one place (repeats.ts): how many in all, when the
+   * last came, and when Reno deleted the extra copies (`clearedAt`).
+   */
+  repeats?: { count: number; lastAt: number; clearedAt?: number };
+  /** On a later identical copy: the first one, and which copy this is (2 for the second). */
+  repeatOf?: { actionId: string; n: number };
 };
+
+/**
+ * Readable names for a Slack message's IDs: its conversation, the people it @mentioned, and the time zones of the people
+ * it was for (the DM's other person and those @mentioned), when Slack shares them.
+ */
+export type SlackNames = { channel?: string; people: { id: string; name: string }[]; zones?: { id: string; name: string; tz: string }[] };
 
 /** The longest note on an item. */
 export const noteLimit = 4_000;
@@ -193,6 +211,9 @@ const redactions = [
   /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g,
   // SQL sets passwords without = or :, as in ALTER USER app PASSWORD '…' or IDENTIFIED BY '…'.
   /\b(?:password|identified\s+by)\s+'[^'\r\n]*'/gi,
+  // Every service format the secret warning knows (secrets.ts), and Stripe's test keys, which it doesn't warn about.
+  ...secretFormats.map(({ pattern }) => pattern),
+  /\b[sr]k_test_[A-Za-z0-9]{24,}\b/g,
 ];
 
 export function redact(value: string): string {

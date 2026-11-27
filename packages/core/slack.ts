@@ -97,3 +97,24 @@ export function slackTextFromEditing(text: string, people: readonly Person[], or
     return out + escape(part.slice(last));
   }).join('');
 }
+
+/** Night where someone is: from 10 PM until 7 AM their time. */
+export const nightHours = { from: 22, until: 7 };
+
+/**
+ * The local time a Slack message reached each person it was for (the DM's other person, those @mentioned), when Slack
+ * shared their time zone: "3:12 AM" for Sam, and whether that's night for them. A time zone Slack gave that this
+ * runtime doesn't know is left out.
+ */
+export function slackLocalTimes(item: { at: number; slackNames?: { zones?: { id: string; name: string; tz: string }[] } }) {
+  return (item.slackNames?.zones ?? []).flatMap(({ id, name, tz }) => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).formatToParts(item.at);
+      const hour = Number(parts.find((part) => part.type === 'hour')?.value);
+      const minute = parts.find((part) => part.type === 'minute')?.value ?? '00';
+      if (!Number.isInteger(hour) || hour < 0 || hour > 23) return [];
+      const time = `${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`;
+      return [{ id, name, tz, time, night: hour >= nightHours.from || hour < nightHours.until }];
+    } catch { return []; }
+  });
+}

@@ -1,5 +1,5 @@
 import {
-  agentName, databaseLabel, displayTitle, glyph, operationLabel, serviceOf, sessionLabel, commentLocation, commentOperation, linearReviewComment, providerNames, sentryIssueLocation, slackToMarkdown,
+  agentName, databaseLabel, displayTitle, glyph, operationLabel, serviceOf, sessionLabel, commentLocation, commentOperation, linearReviewComment, providerNames, sentryIssueLocation, slackLocalTimes, slackToMarkdown,
   type Action, type Session,
 } from '@reno/core';
 import { activityTime, agoOf, dateOf } from '@/lib/format';
@@ -108,6 +108,8 @@ export function useReviewPane(item?: Action, session?: Session) {
       live: item.live?.state === 'present' ? `Yes, checked ${agoOf(item.live.checkedAt ?? item.live.at)}`
         : item.live?.state === 'unknown' ? item.live.note : undefined,
       slackLookup: raw && connection?.connected ? slackNames : undefined,
+      // The local time it reached each person it was for, when Slack shared their time zone: "3:12 AM for Sam (night)".
+      theirTime: item.app === 'slack' ? slackLocalTimes(item).map(({ name, time, night }) => `${time} for ${name}${night ? ' (night)' : ''}`).join(', ') || undefined : undefined,
     },
   };
 }

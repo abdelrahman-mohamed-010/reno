@@ -3,6 +3,7 @@ import { action, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
 import { actionCaptureRule, captureMode, classify, defaultSettings, failureGrace, slackId, slackMentions, type Action } from '../../packages/core/index';
 import { recordRedone } from './lib/redone';
+import { recordRepeat } from './lib/repeats';
 import { queueWorkflowEvent } from '../workflows/lib/events';
 import { randomToken, sha256 } from '../model/crypto';
 import { requireUser } from '../model/auth';
@@ -71,6 +72,15 @@ export const machineValid = internalQuery({
   },
 });
 const lastSeenEvery = 60_000;
+/**
+ * Workflows hear of a Slack message a few seconds late when Reno looks up its names: by then they know the channel's
+ * name and the time zones of the people it was for (the "night for them" condition).
+ */
+const slackNamesGrace = 5_000;
+
+/** A Slack message whose conversation or @mentions Reno looks up by ID after capture (integrations/slackDirectory.ts). */
+const slackLookup = (action: Action) => action.app === 'slack' &&
+  ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) || slackMentions(action.content).length > 0);
 
 export const ingest = internalMutation({
   args: { tokenHash: v.string(), capture, folderLinkId: v.string(), folderRevision: v.number() },
@@ -127,6 +137,7 @@ export const ingest = internalMutation({
       ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
       result: record.result ?? 'ok', ...record.result === 'error' && record.resultUnsure && { resultUnsure: true }, content: record.content, error: record.error, refs: record.refs,
       reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
+      ...record.secretTypes?.length ? { secretTypes: record.secretTypes } : {},
     } : undefined;
     if (action?.app === 'linear' && action.refs.parentId && !action.refs.issue) {
       const parentId = action.refs.parentId;
@@ -169,14 +180,16 @@ export const ingest = internalMutation({
       }
       // A write that worked may redo one that failed earlier in the session.
       await recordRedone(ctx, { userId, workspaceId }, action);
+      // The same message the agent already posted here: linked to the first copy.
+      await recordRepeat(ctx, { userId, workspaceId }, action, rowId);
       // Workflows hear of a failed write a minute later, so a quick redo, or GitHub's answer, comes first.
-      await queueWorkflowEvent(ctx, { userId, workspaceId }, { type: 'action', actionId: action.id }, action.result === 'error' ? { delay: failureGrace } : {});
+      await queueWorkflowEvent(ctx, { userId, workspaceId }, { type: 'action', actionId: action.id },
+        action.result === 'error' ? { delay: failureGrace } : slackLookup(action) ? { delay: slackNamesGrace } : {});
     }
     if (merged?.missingBody && action && (action.app === 'github' || action.app === 'linear')) {
       await ctx.scheduler.runAfter(0, internal.inbox.comments.readCapturedEdit, { userId, workspaceId, actionId: merged.id, revision: action.id });
     }
-    if (action?.app === 'slack' && !merged?.stale && ([action.refs.channel, action.destination].some((value) => value && slackId.test(value)) ||
-        slackMentions(action.content).length > 0)) {
+    if (action && !merged?.stale && slackLookup(action)) {
       const slack = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'slack')).unique();
       if (slack) await ctx.scheduler.runAfter(0, internal.integrations.slackDirectory.resolveNames, {
