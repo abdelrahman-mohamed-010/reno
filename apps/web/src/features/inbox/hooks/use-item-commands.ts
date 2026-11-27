@@ -26,12 +26,15 @@ export function useItemCommands({ item, advance, onReview, onMove, onShow, note,
     ...onMove ? [
       { id: 'item.next', group: 'This item', label: 'Next item', icon: 'down', keys: 'j', run: () => onMove(1) },
       { id: 'item.previous', group: 'This item', label: 'Previous item', icon: 'up', keys: 'k', run: () => onMove(-1) },
+      // The arrow keys move through the list too, like J and K. The menu lists J and K only.
+      { id: 'item.nextArrow', group: 'This item', label: 'Next item', keys: 'arrowdown', hidden: true, run: () => onMove(1) },
+      { id: 'item.previousArrow', group: 'This item', label: 'Previous item', keys: 'arrowup', hidden: true, run: () => onMove(-1) },
     ] satisfies Command[] : [],
     { id: 'item.note', group: 'This item', label: note.text ? 'Edit your note' : 'Add a note', icon: 'note', keys: 'n',
       run: () => { onShow?.(); note.edit(); } },
     ...undo ? [{ id: 'item.undo', group: 'This item', label: undo.plan ? `Undo: ${undo.plan.label.toLowerCase()}` : 'Undo', icon: 'undo', keys: 'u',
       // U still says why an action can't be undone; the menu lists Undo only when it can run.
-      keywords: ['delete', 'close', 'revert'], hidden: !undo.plan, run: () => { onShow?.(); undo.ask(); } } satisfies Command] : [],
+      keywords: ['delete', 'close', 'revert', 'reopen', 'unresolve'], hidden: !undo.plan, run: () => { onShow?.(); undo.ask(); } } satisfies Command] : [],
     { id: 'item.source', group: 'This item', label: source?.label ?? 'Open where it happened', icon: 'external', keys: 'o',
       keywords: ['github', 'slack', 'linear', 'sentry', 'vercel', 'source'],
       run: () => source ? void window.open(source.href, '_blank', 'noopener,noreferrer') : toast('Reno has no link to where this happened.') },

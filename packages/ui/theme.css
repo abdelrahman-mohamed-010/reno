@@ -39,6 +39,7 @@
   --panel: #fff;
   --panel-2: #f8f9fa;
   --hover: #f2f3f5;
+  --row-open: #e7eaf0;
   --selected: #edf0fe;
   --line: #e1e4e9;
   --line-2: #eceef1;
@@ -100,6 +101,7 @@
   --text-xl: .9375rem;
   --text-title: 1.25rem;
   --shadow: 0 12px 32px -8px #10121838, 0 0 0 1px #10121814;
+  --sticky-shade: linear-gradient(to bottom, rgb(16 18 24 / 0.07), rgb(16 18 24 / 0));
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -107,6 +109,7 @@
   --panel: #181b21;
   --panel-2: #1d2027;
   --hover: #22262e;
+  --row-open: #2b303a;
   --selected: #232a45;
   --line: #2a2e37;
   --line-2: #23272f;
@@ -142,4 +145,5 @@
   --claude: #ed9b82;
   --linear: #a4a2ff;
   --shadow: 0 12px 32px -8px #0009, 0 0 0 1px #fff1;
+  --sticky-shade: linear-gradient(to bottom, rgb(0 0 0 / 0.32), rgb(0 0 0 / 0));
 }

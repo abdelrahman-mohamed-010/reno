@@ -15,15 +15,20 @@ export function ActivitySourceLink({ href, label }: ActivitySource) {
   </Button></Hint>;
 }
 
-export function IdentityTag({ label, initial, asChild, children }: {
-  label: string; initial: string; asChild?: boolean; children?: ReactNode;
+export function IdentityTag({ label, initial, hint, asChild, children }: {
+  label: string; initial: string;
+  /** The tooltip: the full name by default, or what the link does. */
+  hint?: ReactNode;
+  asChild?: boolean; children?: ReactNode;
 }) {
   const Tag = asChild ? Slot.Root : 'span';
-  // The whole name shows when there's room; only a row too narrow for it shortens it, with the full name on hover.
-  return <Tag className="sessionTag" title={label}>
-    <Avatar name={label} appearance="session" decorative fallback={initial}/>
-    <Slot.Slottable>{asChild ? children : <span className="sessionLabel">{label}</span>}</Slot.Slottable>
-  </Tag>;
+  // The whole name shows when there's room; only a row too narrow for it shortens it, with the full name in the tooltip.
+  return <Hint label={hint ?? label}>
+    <Tag className="sessionTag">
+      <Avatar name={label} appearance="session" decorative fallback={initial}/>
+      <Slot.Slottable>{asChild ? children : <span className="sessionLabel">{label}</span>}</Slot.Slottable>
+    </Tag>
+  </Hint>;
 }
 
 export function ActivityDetail({ title, current, pagination, toolbar, onBack, children }: {
@@ -39,6 +44,7 @@ export function ActivityDetail({ title, current, pagination, toolbar, onBack, ch
       <IconButton className="mobileOnly" icon="arrowLeft" label="Back to inbox" onClick={onBack}/>
       <div className="breadcrumbs">
         <span>{title}</span>
+        {/* The app's logo shows here, once: the title under it is plain text, lined up with the line below it. */}
         {current && <><span className="crumbDivider">/</span><Logo name={current.service} size={13}/><strong>{current.title}</strong></>}
       </div>
       <div className="ml-auto flex shrink-0 items-center">
@@ -55,27 +61,28 @@ export function ActivityDetail({ title, current, pagination, toolbar, onBack, ch
 }
 
 /**
- * One captured action. The row on top says who and how it stands (`byline`: the agent, the session, the item's chips,
- * when), then the title says what happened and where, with `facts` under it. `actions` stay in a bar at the bottom of
- * the pane while it scrolls.
+ * One captured action. The title says what happened and where, as plain text (the app's logo is in the breadcrumb);
+ * one quiet line under it, starting at the same edge, says who and how it stands (`byline`: the agent, the session,
+ * when, the item's chips) and its `facts`. No band or line between them: spacing alone groups them. `actions` stay in
+ * a bar at the bottom of the pane while it scrolls.
  */
-export function ActivityCard({ service, title, destination, byline, facts = [], actions, children }: {
-  service: string; title: string; destination?: string;
+export function ActivityCard({ title, destination, byline, facts = [], actions, children }: {
+  title: string; destination?: string;
   byline: ReactNode; facts?: { icon: IconName; label: string }[];
   actions?: ReactNode; children: ReactNode;
 }) {
   return <>
     <div className="detailScroll">
       <article className="reviewCard">
-        <header className="reviewMeta">{byline}</header>
         <div className="reviewBody">
           <h1 className="reviewTitle">
-            <Logo name={service} size={18}/>{title}
+            {title}
             {destination && <><span className="titleDivider">·</span><span className="destination">{destination}</span></>}
           </h1>
-          {facts.length > 0 && <div className="reviewSub">
-            {facts.map(({ icon, label }) => <span key={label}><Icon name={icon} size={13}/>{label}</span>)}
-          </div>}
+          <div className="reviewMeta">
+            {byline}
+            {facts.map(({ icon, label }) => <span key={label} className="reviewFact"><Icon name={icon} size={13}/>{label}</span>)}
+          </div>
           {children}
         </div>
       </article>
@@ -84,14 +91,15 @@ export function ActivityCard({ service, title, destination, byline, facts = [], 
   </>;
 }
 
-/** The row above an item's title: the agent, the session, the item's chips (review state, what changed), and when. */
+/** The line under an item's title: the agent, the session, when, then the item's chips (what changed, a link). */
 export function ActivityByline({ agent, identity, chips, date, time }: {
   agent: { name: string; service: string }; identity?: ReactNode; chips?: ReactNode; date: string; time: ActivityTime;
 }) {
   return <>
     <span className="agent"><Logo name={agent.service} size={14}/>{agent.name}</span>
-    {identity}{chips}
+    {identity}
     <span className="reviewTime">{date}, <time dateTime={time.dateTime}>{time.text}</time></span>
+    {chips}
   </>;
 }
 
@@ -221,12 +229,14 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
   /** When a snoozed item comes back, shown on its clock mark. */
   snoozed?: string;
 }) {
-  return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined}>
+  return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined} data-read={!unread || undefined}>
     {selected ? <span className="rowCheck"><Icon name="check" size={15}/><span className="sr-only">Selected: </span></span>
-      : <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={18}/>}/>}
-    {/* In the row's margin, so a title doesn't move when it's read. */}
-    {unread && <i className="unreadDot" aria-hidden="true"/>}
-    <span className="rowTitle"><span>{title}</span></span>
+      : <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={20}/>}/>}
+    <span className="rowTitle">
+      {/* The title line starts with it, where the description starts too. A drawn circle stays round at any zoom. */}
+      {unread && <svg className="unreadDot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="4"/></svg>}
+      <span>{title}</span>
+    </span>
     <time dateTime={time.dateTime}>{time.text}</time>
     <span className="rowPreview">{initial && <b>{initial}</b>}<span>{preview}</span></span>
     <span className="rowStatus">
@@ -239,7 +249,11 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
 
 /** A day in the list. Its count shows on hover only: next to a date, a number reads like part of it ("25 Nov 20"). */
 export function ActivityGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  return <div className="feedGroup"><h2 title={`${count} ${count === 1 ? 'action' : 'actions'}`}>{title}</h2>{children}</div>;
+  return <div className="feedGroup">
+    <Hint label={`${count} ${count === 1 ? 'action' : 'actions'}`} side="right">
+      <h2 className="groupHead">{title}<i className="groupShade" aria-hidden="true"/></h2>
+    </Hint>{children}
+  </div>;
 }
 
 /**
@@ -254,7 +268,8 @@ export function RunGroup({ id, title, detail, count, problems, expanded, onToggl
 }) {
   const body = `run-${id}`;
   return <div className="feedGroup runGroup">
-    <div className="runHead">
+    {/* The same header as a day's (groupHead): sticky, no line, a soft shade only while stuck. */}
+    <div className="runHead groupHead">
       <h2>
         <button type="button" className="runToggle" aria-expanded={expanded} aria-controls={body} onClick={onToggle}>
           <span className="runChevron"><Icon name="down" size={13}/></span>
@@ -262,8 +277,9 @@ export function RunGroup({ id, title, detail, count, problems, expanded, onToggl
           {detail && <span className="runDetail">{detail}</span>}
         </button>
       </h2>
-      {problems.map(({ label, tone }) => <span key={label} className={`runProblem ${tone}`}>{label}</span>)}
+      <span className="runProblems">{problems.map(({ label, tone }) => <span key={label} className={`runProblem ${tone}`}>{label}</span>)}</span>
       {reviewed ? <span className="runReviewSpace" aria-hidden="true"/> : <IconButton className="runReview" icon="checks" size="sm" label={reviewLabel} onClick={onReview}/>}
+      <i className="groupShade" aria-hidden="true"/>
     </div>
     {expanded && <div id={body} role="group" aria-label={title}>{children}</div>}
   </div>;
