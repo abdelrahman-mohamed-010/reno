@@ -97,7 +97,7 @@ const integrations: Record<IntegrationProvider, Omit<DocContent, 'action'>> = {
   sentry: {
     title: 'Sentry', summary: 'Check whether a resolved issue received new events.',
     sections: [
-      { heading: 'Create a personal token', body: 'Open [Sentry Personal Tokens](https://sentry.io/settings/account/api/auth-tokens/) and create a token with **Issues & Events → Read** (`event:read`). Use an account with access to the projects you want Reno to check.' },
+      { heading: 'Create a personal token', body: 'Open [Sentry Personal Tokens](https://sentry.io/settings/account/api/auth-tokens/) and create a token with **Issues & Events → Read** (`event:read`). Use an account with access to the projects you want Reno to check. To also undo an agent’s resolve (mark the issue unresolved again from the inbox), choose **Issues & Events → Write** (`event:write`) instead.' },
       { heading: 'Find your organization slug', body: 'Open an issue in your organization and look at the address. If it starts with `acme-team.sentry.io`, enter `acme-team` as the slug.' },
       { heading: 'Connect in Reno', body: 'In **Settings → Integrations → Sentry**, enter the token and organization slug. Select the data region for that Sentry organization, **United States** or **European Union**.' },
     ],

@@ -18,7 +18,8 @@ To everyone else it looks like the person did it. Reno is the record they check 
 - **Claims, checked:** when an agent tells people "#310 is merged and CI is green", Reno reads the message, checks
   GitHub, Linear and Sentry, and marks each statement true, partly true, false or can't tell, with evidence. If a
   result changes later (an error comes back), Reno says so.
-- **Undo:** delete a comment, close a pull request or trash a ticket the agent created, always confirmed.
+- **Undo:** delete a comment, close a pull request or trash a ticket the agent created; reopen a pull request or issue
+  it closed; mark a Sentry issue it resolved unresolved again. Always confirmed.
 - **Editing:** fix a comment the agent posted from inside Reno, and see the agent's own later edits on the same card.
 
 The mission is **"review what your agents did in seconds"**. Every feature should make that faster or more trustworthy.

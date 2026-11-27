@@ -9,7 +9,7 @@ import {
 import { commentLocation, commentOperation, editableComment, githubCommentLocation, linearReviewComment } from './comments';
 import { providerNames } from './providers';
 import { slackMessageTarget, slackWriteScope, type SlackAccount, type SlackHistoryScope } from './slack';
-import { undoPlan, type UndoKind } from './undo';
+import { closedOnGithub, undoPlan, type UndoKind } from './undo';
 
 /** Undo, Edit, Post correction, or Load (the comment's text or link, from GitHub or Linear). */
 export type CapabilityVerb = 'undo' | 'edit' | 'correct' | 'load';
@@ -115,7 +115,7 @@ export function capability(item: CapabilityItem, verb: CapabilityVerb, setup: Ca
 const ready: Capability = { status: 'ready' };
 const integrations = 'integrations' as const;
 const connect = (provider: 'github' | 'linear' | 'sentry' | 'slack'): CapabilityFix => ({ label: `Connect ${providerNames[provider]}`, href: integrations });
-const checkConnection = (provider: 'github' | 'linear' | 'slack'): CapabilityFix => ({ label: `Check the ${providerNames[provider]} connection`, href: integrations });
+const checkConnection = (provider: 'github' | 'linear' | 'sentry' | 'slack'): CapabilityFix => ({ label: `Check the ${providerNames[provider]} connection`, href: integrations });
 const addAccount: CapabilityFix = { label: 'Add your Slack account', href: integrations };
 const fixAccount: CapabilityFix = { label: 'Fix your Slack account', href: integrations };
 
@@ -142,6 +142,7 @@ const hosts: Partial<Record<CapabilityItem['app'], { host: RegExp; label: string
   github: { host: /^github\.com$/, label: 'Open on GitHub' },
   linear: { host: /^linear\.app$/, label: 'Open in Linear' },
   slack: { host: /^(?:[a-z0-9-]+\.)?slack\.com$/, label: 'Open in Slack' },
+  sentry: { host: /^(?:[a-z0-9-]+\.)?sentry\.io$/, label: 'Open in Sentry' },
 };
 
 /** A link at the item's own provider, never anywhere else. */
@@ -179,6 +180,16 @@ function githubCan(setup: CapabilitySetup, repo: string | undefined, doing: stri
   if (!installed.length) return { status: 'setup', reason: `The Reno GitHub App isn’t installed on ${owner}. Install it there to ${doing}.`, fix: installFix };
   if (installed.some(({ selection }) => selection === 'all')) return ready;
   return { status: 'probably', reason: `The Reno GitHub App sees only the repositories you chose in ${owner}. Reno checks that it can reach ${repo} when you go ahead.` };
+}
+
+/**
+ * Sentry: Reno's token only needs to read, to check claims. Changing an issue needs Issues & Events → Write, which only
+ * Sentry can tell, when Undo runs.
+ */
+function sentryCan(setup: CapabilitySetup, doing: string): Capability {
+  if (!setup.sentry) return { status: 'setup', reason: `Connect Sentry to ${doing}.`, fix: connect('sentry') };
+  if (setup.sentry.error) return { status: 'probably', reason: setup.sentry.error, fix: checkConnection('sentry') };
+  return { status: 'probably', reason: `The Sentry token needs Issues & Events → Write (event:write) to ${doing}. Reno checks when you go ahead.` };
 }
 
 function linearCan(setup: CapabilitySetup, doing: string): Capability {
@@ -231,6 +242,7 @@ const undoing: Record<UndoKind, string> = {
   github_comment: 'delete this comment', github_review_comment: 'delete this comment', linear_comment: 'delete this comment',
   github_pr: 'close this pull request', github_review_request: 'remove this review request', linear_issue: 'move this issue to Linear’s trash',
   slack_message: 'delete messages the agent sent as you',
+  github_pr_reopen: 'reopen this pull request', github_issue_reopen: 'reopen this issue', sentry_unresolve: 'mark this issue unresolved',
 };
 
 // undoPlan's reasons for what it won't do, by kind, matched on its own words (a new reason there fails a test here).
@@ -258,8 +270,10 @@ function undo(item: CapabilityItem, setup: CapabilitySetup, time?: ReaderTime): 
   const doing = undoing[plan.kind];
   if (plan.provider === 'slack') return slackAccountCan(setup, doing);
   if (plan.provider === 'linear') return linearCan(setup, doing);
-  const onPull = plan.kind === 'github_pr' || plan.kind === 'github_review_request';
-  return githubCan(setup, onPull ? item.refs.repo : githubCommentLocation(item.refs.url)?.repo, doing);
+  if (plan.provider === 'sentry') return sentryCan(setup, doing);
+  const repo = plan.kind === 'github_pr' || plan.kind === 'github_review_request' ? item.refs.repo
+    : plan.kind === 'github_pr_reopen' || plan.kind === 'github_issue_reopen' ? closedOnGithub(item)?.repo : githubCommentLocation(item.refs.url)?.repo;
+  return githubCan(setup, repo, doing);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -40,6 +40,26 @@ describe('undo', () => {
     expect(capability(item({ app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24 } }), 'undo', tokens)).toMatchObject({ status: 'capture' });
   });
 
+  it('reopens with GitHub connected for the closed item’s repository, and says what to capture otherwise', () => {
+    const closed = item({ app: 'github', type: 'issue_close', refs: { repo: 'acme/web', issue: '#12' } });
+    expect(capability(closed, 'undo', githubApp('acme', 'all'))).toEqual({ status: 'ready' });
+    expect(capability(closed, 'undo', githubApp('other', 'all'))).toMatchObject({ status: 'setup', reason: expect.stringContaining('isn’t installed on acme') });
+    expect(capability(closed, 'undo', nothing)).toMatchObject({ status: 'setup', reason: 'Connect GitHub to reopen this issue.' });
+    expect(capability(item({ app: 'github', type: 'pr_close', refs: { pr: 24 } }), 'undo', tokens)).toMatchObject({ status: 'capture' });
+  });
+
+  it('marks a Sentry issue unresolved only with Sentry connected, and names the write scope it needs', () => {
+    const resolved = item({ app: 'sentry', type: 'issue_resolve', refs: { issue: 'WEB-2' } });
+    expect(capability(resolved, 'undo', nothing)).toEqual({
+      status: 'setup', reason: 'Connect Sentry to mark this issue unresolved.', fix: { label: 'Connect Sentry', href: 'integrations' },
+    });
+    // Reno's Sentry token usually only reads: only Sentry can tell, when Undo runs.
+    expect(capability(resolved, 'undo', tokens)).toEqual({
+      status: 'probably', reason: 'The Sentry token needs Issues & Events → Write (event:write) to mark this issue unresolved. Reno checks when you go ahead.',
+    });
+    expect(capability(item({ app: 'sentry', type: 'issue_resolve', refs: {} }), 'undo', tokens)).toMatchObject({ status: 'capture' });
+  });
+
   it('is ready with Linear, and with a GitHub App that covers every repository of the owner', () => {
     expect(capability(linearComment, 'undo', tokens)).toEqual({ status: 'ready' });
     expect(capability(linearIssue, 'undo', tokens)).toEqual({ status: 'ready' });

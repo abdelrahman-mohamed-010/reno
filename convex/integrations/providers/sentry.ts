@@ -3,12 +3,22 @@ import { z } from 'zod';
 import { sentryGroupId, type SentryConnection, type SentryOutcome } from '../../../packages/core/sentry';
 import { send } from './http';
 
+const organizationUrl = (connection: SentryConnection, path: string) => {
+  const host = connection.region === 'de' ? 'de.sentry.io' : 'us.sentry.io';
+  return new URL(`https://${host}/api/0/organizations/${encodeURIComponent(connection.organization)}/${path}`);
+};
+
 /** A read from an organization's API, e.g. `issues/123/`. */
 export function sentry(connection: SentryConnection, token: string, path: string, params?: URLSearchParams) {
-  const host = connection.region === 'de' ? 'de.sentry.io' : 'us.sentry.io';
-  const url = new URL(`https://${host}/api/0/organizations/${encodeURIComponent(connection.organization)}/${path}`);
+  const url = organizationUrl(connection, path);
   if (params) url.search = params.toString();
   return send(url, { token, method: 'GET' });
+}
+
+/** Marks one issue unresolved, by its numeric ID. Needs Issues & Events → Write (event:write). Never retried. */
+export function unresolveSentryIssue(connection: SentryConnection, token: string, id: string) {
+  if (!sentryGroupId.test(id)) throw new Error('Sentry issue IDs are numeric');
+  return send(organizationUrl(connection, `issues/${id}/`), { token, method: 'PUT', json: { status: 'unresolved' } });
 }
 
 export class SentryReadError extends Error {
@@ -33,7 +43,8 @@ const eventPage = z.array(z.object({
   dateCreated: z.string().transform(Date.parse).refine(Number.isFinite),
 })).max(100);
 
-async function loadIssue(connection: SentryConnection, token: string, id: string) {
+/** One issue as Sentry has it now, by its numeric or short ID: its numeric ID, short ID and status. */
+export async function loadIssue(connection: SentryConnection, token: string, id: string) {
   if (sentryGroupId.test(id)) {
     const row = issue.parse(await (await read(connection, token, `issues/${id}/`)).json());
     if (row.id !== id) throw new Error('Sentry issue changed');

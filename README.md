@@ -19,7 +19,7 @@ Claude Code and Cursor now comment on pull requests, post in Slack and close Lin
 
 - **Captured agent actions, in one inbox.** Review comments, pull requests, Slack messages, Linear tickets, pushes and failed attempts from linked folders on your devices.
 - **Claims, checked.** When an agent tells someone "#310 is merged and CI is green", Reno checks GitHub, Linear and Sentry and marks it true, partly true or false, with the evidence. If it changes later, for example an error comes back, you hear about it.
-- **Undo.** Delete a comment or Slack message, close a pull request or trash a ticket the agent created, in one confirmed click. Slack messages need your own Slack account, since the agent sent them as you.
+- **Undo.** Delete a comment or Slack message, close a pull request or trash a ticket the agent created, reopen a pull request or issue it closed, or mark a Sentry issue it resolved unresolved again, in one confirmed click. Slack messages need your own Slack account, since the agent sent them as you.
 - **Needs attention, not noise.** Failures, wrong claims and destructive database changes go to the top. Everything else stays quiet unless you ask for it.
 - **Workflows.** Decide what happens next: a Slack message or an email when a claim is false, a CI check on pull requests agents open, a second look an hour later, or a daily digest. Start from a template, or describe it and let Ask Reno build the draft.
 - **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send the Slack messages and emails your workflows ask for, and perform supported actions such as Undo or Post correction when you request them (or when a workflow you opted in does, after a cancel window). Stored integration tokens are encrypted.

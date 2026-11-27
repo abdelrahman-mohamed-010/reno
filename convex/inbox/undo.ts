@@ -23,7 +23,7 @@ export const undoContext = internalQuery({
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', plan.provider)).unique() : null;
     return { item, connection: connection && {
       encryptedToken: connection.encryptedToken, githubApp: connection.githubApp,
-      slackAccount: connection.slackAccount && { encryptedToken: connection.slackAccount.encryptedToken },
+      slackAccount: connection.slackAccount && { encryptedToken: connection.slackAccount.encryptedToken }, sentry: connection.sentry,
     } };
   },
 });
