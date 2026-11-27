@@ -14,7 +14,9 @@ export const claimTone: Record<ClaimState, Tone> = {
   // Amber for what needs a look; "can't tell" is no alarm, so it stays quiet. Green only for what matched.
   true: 'ok', partly: 'warn', checking: 'info', cant_tell: 'mute', false: 'warn', broke_later: 'warn',
 };
-export const checkIcon: Record<CheckState, IconName> = { holds: 'good', fails: 'bad', pending: 'clock', unavailable: 'help' };
+// Each check's mark, like a CI check: a plain tick or cross in its color, a dash for what Reno couldn't check.
+export const checkIcon: Record<CheckState, IconName> = { holds: 'check', fails: 'x', pending: 'clock', unavailable: 'minus' };
+export const checkColor: Record<CheckState, string> = { holds: 'text-ok', fails: 'text-warn', pending: 'text-ink-3', unavailable: 'text-ink-3' };
 export const checkStateLabel: Record<CheckState, string> = { holds: 'Matches', fails: 'Doesn’t match', pending: 'Checking', unavailable: 'Not checked' };
 export const claimLabel = (state: ClaimState) => claimStateLabels[state];
 
@@ -72,7 +74,7 @@ function checkedWith(claim: Pick<Claim, 'checks'>) {
 
 /**
  * What a statement's verdict means, after its chip: "when sent (3:01 PM)", "Didn’t match when sent (2:52 PM). True since
- * 3:15 PM.", "GitHub", or why Reno can't tell.
+ * 3:15 PM.", "Matches GitHub.", or why Reno can't tell.
  */
 export function claimLine(claim: Pick<Claim, 'state' | 'at' | 'checks' | 'resolved' | 'closed'>, clock: (at: number) => string = timeOf) {
   const sent = clock(claim.at);
@@ -83,7 +85,7 @@ export function claimLine(claim: Pick<Claim, 'state' | 'at' | 'checks' | 'resolv
   switch (claim.state) {
     case 'false': return `Didn’t match when it was sent (${sent}).`;
     case 'broke_later': return `Matched when it was sent (${sent}), and doesn’t hold now.`;
-    case 'true': return checkedWith(claim) || undefined;
+    case 'true': { const names = checkedWith(claim); return names ? `Matches ${names}.` : undefined; }
     case 'partly': {
       const held = claim.checks.filter(({ state }) => state === 'holds').length;
       return `${held} of ${claim.checks.length} checks matched.`;

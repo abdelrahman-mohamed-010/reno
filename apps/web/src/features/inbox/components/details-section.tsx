@@ -22,10 +22,10 @@ export function DetailsSection({ details }: { details: Details }) {
   ];
   return <Disclosure className="reviewSection">
     <DisclosureTrigger asChild>
-      <Button variant="ghost" size="sm" className="group h-auto justify-start gap-2 px-0 font-semibold text-ink-2">
-        <span className="shrink-0 transition-transform group-data-[state=open]:rotate-90" aria-hidden><Icon name="right" size={13}/></span>Details
+      <Button variant="ghost" size="sm" className="group -mx-2 h-auto justify-start gap-1.5 px-2 font-semibold text-ink">
+        Details<span className="shrink-0 text-ink-3 transition-transform -rotate-90 group-data-[state=open]:rotate-0" aria-hidden><Icon name="down" size={13}/></span>
       </Button>
     </DisclosureTrigger>
-    <DisclosureContent className="pt-2"><DataList layout="rows" items={items}/></DisclosureContent>
+    <DisclosureContent className="pt-(--space-5)"><DataList layout="rows" items={items}/></DisclosureContent>
   </Disclosure>;
 }

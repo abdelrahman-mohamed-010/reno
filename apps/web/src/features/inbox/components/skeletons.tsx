@@ -17,8 +17,8 @@ export function ActivitySkeleton() {
 
 /** Claims being loaded: rows like the claim list. */
 export function ClaimsSkeleton() {
-  return <LoadingRegion label="Loading claims" className="grid overflow-hidden rounded-(--radius-card) border border-line motion-safe:animate-pulse">
-    {['w-3/5', 'w-2/5'].map((width) => <div key={width} className="flex items-center gap-(--space-4) border-b border-line-2 px-(--space-5) py-(--space-4) last:border-b-0">
+  return <LoadingRegion label="Loading claims" className="grid gap-1 motion-safe:animate-pulse">
+    {['w-3/5', 'w-2/5'].map((width) => <div key={width} className="flex items-center gap-(--space-4) py-(--space-3)">
       <Skeleton className="h-5 w-16 shrink-0 rounded-full"/><Skeleton className={`h-3 ${width}`}/>
     </div>)}
   </LoadingRegion>;

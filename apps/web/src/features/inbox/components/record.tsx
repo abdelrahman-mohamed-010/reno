@@ -30,11 +30,11 @@ export function Record({ item, review, message, openItem }: { item: Action; revi
     : review.isComment ? <CommentCard item={item} message={message}/>
       : item.app === 'slack' && item.type === 'message' && (item.content || item.agentEdit || item.commentEdit)
         ? <SlackMessage message={message} title={review.contentTitle} badge={review.contentBadge}
-          author={review.author} service={review.agent.service} time={review.time} href={review.source?.href}/>
+          author={review.author} via={review.agent.name} service={review.agent.service} time={review.time} href={review.source?.href}/>
         : review.command ? <ActivitySection title={review.failed ? 'Command it tried' : 'Command'}><pre className="command">{review.command}</pre></ActivitySection>
           : (item.content || item.agentEdit) && <ActivitySection title={review.contentTitle}>
             <MessageSurface badge={review.contentBadge}>
-              <MessageBody service={review.agent.service} author={review.author} time={review.time}>
+              <MessageBody service={review.agent.service} author={review.author} via={review.agent.name} time={review.time}>
                 {review.content === undefined ? 'Edited message text was unavailable.' : review.content || 'Empty message body'}
               </MessageBody>
             </MessageSurface>

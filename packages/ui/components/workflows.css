@@ -41,16 +41,6 @@
 
 /* ---------------------------------------------------------------- lists */
 .wfList { border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; background: var(--panel); }
-.wfRow { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--line-2); min-width: 0; }
-.wfRow:last-child { border-bottom: 0; }
-.wfRowMain { display: grid; gap: var(--space-3); min-width: 0; flex: 1; color: inherit; }
-.wfRowMain strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wfRowMeta { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; color: var(--ink-3); font-size: var(--text-sm); min-width: 0; }
-.wfRowControls { display: flex; align-items: center; gap: var(--space-5); flex: none; }
-.wfRow[data-selectable] { cursor: pointer; user-select: none; }
-.wfRow[data-selectable]:hover { background: var(--hover); }
-.wfRow[data-selected] { background: var(--selected); }
-.wfRow[data-selected]:hover { background: var(--selected); }
 .wfSelectionBar {
   position: sticky; bottom: var(--space-8); z-index: 2; display: flex; align-items: center; gap: var(--space-5);
   width: fit-content; max-width: 100%; margin: var(--space-6) auto 0; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
@@ -265,8 +255,6 @@
 
 @media (max-width: 740px) {
   .wfDrawer { width: 100%; border-left: 0; }
-  .wfRow { flex-wrap: wrap; padding: var(--space-6); }
-  .wfRowControls { width: 100%; justify-content: space-between; }
   .wfSelectionBar { width: 100%; gap: var(--space-3); padding-left: var(--space-5); }
   .wfSelectionCount { flex: 1; min-width: 0; }
   .wfSelectionActions { gap: 0; padding-left: var(--space-3); }

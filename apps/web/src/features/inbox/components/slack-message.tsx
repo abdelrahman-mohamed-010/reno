@@ -4,9 +4,9 @@ import { CommentMenu } from './comment-menu';
 import { EditInPlace } from './edit-in-place';
 
 /** The message the agent sent to Slack as you, as it was sent: the record, with its own menu (Edit, Copy, Open in Slack). */
-export function SlackMessage({ message, title, badge, author, service, time, href }: {
+export function SlackMessage({ message, title, badge, author, via, service, time, href }: {
   message: ReturnType<typeof useMessage>; title: string; badge?: string; href?: string;
-  author: string; service: string; time: { text: string; dateTime: string };
+  author: string; via: string; service: string; time: { text: string; dateTime: string };
 }) {
   const { edit, editing, slackText: text } = message;
   return <ActivitySection title={title}>
@@ -21,7 +21,7 @@ export function SlackMessage({ message, title, badge, author, service, time, hre
           <Button size="sm" type="submit" variant="primary" disabled={!edit.canSave}>{edit.saving ? 'Saving…' : 'Save changes'}</Button>
         </div>
       </Form> : <EditInPlace loading={edit.loading} error={edit.loadError} onCancel={edit.cancel}>
-        <MessageBody service={service} author={author} time={time}>
+        <MessageBody service={service} author={author} via={edit.current ? undefined : via} time={time}>
           {text === undefined ? 'Edited message text was unavailable.' : text || 'Empty message body'}
         </MessageBody>
       </EditInPlace>}

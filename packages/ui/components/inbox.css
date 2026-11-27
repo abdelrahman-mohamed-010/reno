@@ -435,8 +435,9 @@ a.sessionTag:hover {
   @apply font-medium;
   @apply text-ink-2;
 }
+/* Sections are set apart by space, not boxes or lines: a clear gap between them, a smaller one under each title. */
 .reviewSection {
-  @apply mt-(--space-7);
+  @apply mt-(--space-11);
 }
 .sectionLabel {
   @apply flex;
@@ -446,13 +447,13 @@ a.sessionTag:hover {
   @apply [gap:var(--space-1)_var(--space-4)];
   @apply text-ink-3;
   @apply text-[length:var(--text-sm)];
-  @apply mb-(--space-3);
+  @apply mb-(--space-5);
 }
 .sectionLabel h2 {
   @apply flex;
   @apply items-center;
   @apply gap-(--space-3);
-  @apply text-ink-2;
+  @apply text-ink;
   @apply font-semibold;
   @apply text-[length:var(--text-sm)];
 }
@@ -463,20 +464,31 @@ a.sessionTag:hover {
   @apply text-ellipsis;
   @apply whitespace-nowrap;
 }
-.message, .properties {
+.properties {
   @apply [border:1px_solid_var(--line)];
   @apply rounded-(--radius-card);
   @apply overflow-hidden;
 }
+/* A message as it was sent, laid out like a comment in a thread: no frame, a small round avatar, the text beside it.
+   While it's being edited (a form inside), it gets a frame, like any field. */
 .message {
   @apply relative;
 }
-/* The message's menu, at the end of its author line, in the frame's top corner. Content keeps clear of it. */
+.message:has(form) {
+  @apply [border:1px_solid_var(--line)];
+  @apply rounded-(--radius-card);
+  @apply overflow-hidden;
+}
+/* The message's menu, at the end of its author line. Content keeps clear of it. */
 .messageMenu {
   @apply absolute;
+  @apply -top-(--space-2);
+  @apply right-0;
+  @apply [z-index:1];
+}
+.message:has(form) .messageMenu {
   @apply top-(--space-4);
   @apply right-(--space-4);
-  @apply [z-index:1];
 }
 .message[data-menu] .messageAuthor {
   @apply pr-(--space-11);
@@ -496,26 +508,41 @@ a.sessionTag:hover {
 .messageContent {
   @apply flex;
   @apply items-start;
-  @apply gap-(--space-5);
-  @apply p-(--space-6);
+  @apply gap-(--space-4);
 }
 .messageAvatar {
-  @apply w-[35px];
-  @apply h-[35px];
+  @apply w-[24px];
+  @apply h-[24px];
   @apply flex-none;
   @apply grid;
   @apply place-items-center;
-  @apply rounded-(--radius-card);
+  @apply rounded-full;
   @apply bg-brand-soft;
+}
+/* What can be done about the message (connect, try again), lined up with its text. */
+.messageActions {
+  @apply flex;
+  @apply flex-wrap;
+  @apply items-center;
+  @apply gap-(--space-3);
+  @apply mt-(--space-4);
+  @apply pl-[calc(24px+var(--space-4))];
 }
 .messageAuthor {
   @apply flex;
+  @apply flex-wrap;
   @apply items-center;
-  @apply gap-(--space-3);
+  @apply [gap:0_var(--space-3)];
 }
+/* "You via Claude Code · 3:01 PM": the account in ink, who wrote it and when in grey. */
 .messageVia {
   @apply text-ink-3;
   @apply text-[length:var(--text-sm)];
+  @apply whitespace-nowrap;
+}
+.messageVia + time::before {
+  content: '·';
+  @apply mr-(--space-3);
 }
 .messageAuthor time {
   @apply text-ink-3;
@@ -549,18 +576,24 @@ a.sessionTag:hover {
   @apply [margin:var(--space-1)_0_0];
   @apply [overflow-wrap:anywhere];
 }
-/* Details: one label and value per row. */
+/* Details: one label and value per row, like a properties list: no frame and no lines, the labels quiet in their own
+   column, the rows set apart by space. */
 .properties.rows {
   @apply [grid-template-columns:minmax(0,1fr)];
+  @apply gap-(--space-5);
+  @apply border-0;
+  @apply rounded-none;
+  @apply overflow-visible;
 }
 .properties.rows div {
   @apply grid;
   @apply [grid-template-columns:minmax(96px,150px)_minmax(0,1fr)];
+  @apply items-baseline;
   @apply gap-(--space-6);
+  @apply p-0;
 }
 .properties.rows div+div {
   @apply [border-left:0];
-  @apply [border-top:1px_solid_var(--line-2)];
 }
 .properties.rows dt {
   @apply text-[length:var(--text-sm)];
@@ -664,33 +697,19 @@ a.sessionTag:hover {
 }
 
 /* ---------------------------------------------------------------- your note */
-/* A sticky note at the top of the item, in the same paper and edge as the workflow canvas's notes. */
-.itemNote {
-  margin-top: var(--space-6); border: 1px solid var(--note-line); border-left: 3px solid var(--note-edge);
-  border-radius: var(--radius-card); background: var(--note-bg); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
-}
-.itemNote[data-editing] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--note-edge) 28%, transparent); }
-.itemNoteHead {
-  display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: var(--space-2) var(--space-3) 0 var(--space-5);
-  color: var(--note-muted); font-size: var(--text-xs);
-}
-.itemNoteHead strong { color: var(--ink-2); font-weight: 600; }
+/* A section like the others, no box: the note color only marks it, on the thin rule beside the text. */
+.itemNote .sectionLabel { min-height: 24px; }
 .itemNoteActions { display: flex; margin-left: auto; opacity: 0; transition: opacity 120ms; }
 .itemNote:hover .itemNoteActions, .itemNote:focus-within .itemNoteActions { opacity: 1; }
 @media (hover: none) { .itemNoteActions { opacity: 1; } }
-.itemNoteActions .uiButton { color: var(--note-muted); }
-.itemNoteActions .uiButton:hover { color: var(--ink); background: color-mix(in srgb, var(--note-edge) 16%, transparent); }
-.itemNoteBody { padding: var(--space-2) var(--space-5) var(--space-5); font-size: var(--text-md); }
-.itemNoteBody .markdown { color: inherit; }
-.itemNoteBody .markdown :not(pre) > code { background: color-mix(in srgb, var(--note-edge) 18%, transparent); }
-.itemNoteText {
-  display: block; width: 100%; min-height: 76px; max-height: 340px; field-sizing: content; resize: none; border: 0; outline: none;
-  padding: var(--space-2) var(--space-5) var(--space-3); background: transparent; color: inherit; font: var(--text-md)/1.55 var(--font);
+.itemNoteBody { padding-left: var(--space-5); border-left: 2px solid var(--note-line); font-size: var(--text-lg); }
+.itemNoteBody .markdown { color: var(--ink); }
+/* Written in a plain text field (uiInput), growing with the text. */
+textarea.uiInput.itemNoteText {
+  display: block; min-height: 84px; max-height: 340px; field-sizing: content; resize: none;
+  padding: var(--space-4) var(--space-5); font: var(--text-lg)/1.55 var(--font);
 }
-.itemNoteText::placeholder { color: var(--note-muted); }
-.itemNoteFoot {
-  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3) var(--space-5);
-}
+.itemNoteFoot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
 /* The header's note button: a dot says the item has a note. */
 .noteToggle { position: relative; }
 .noteToggle[data-has-note]::after {

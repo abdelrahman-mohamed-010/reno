@@ -111,29 +111,31 @@ export function ActivitySection({ title, detail, children }: { title: string; de
 }
 
 /**
- * The person's own note on an item: a sticky note at the top of it, like the ones on the workflow canvas. Markdown
- * when read; a text box with Save and Cancel when written (Ctrl+Enter saves, Esc cancels).
+ * The person's own note on an item, at the top of it: a section like the others, no box. Its text sits beside a thin
+ * rule in the note color, so it reads as yours. Markdown when read; a plain text field with Save and Cancel when
+ * written, like a chat box: Enter saves, Shift+Enter starts a new line, Esc cancels.
  */
 export function ItemNote({ text, draft, editing, saving, limit, onDraft, onEdit, onSave, onCancel, onDelete }: {
   text: string; draft: string; editing: boolean; saving: boolean; limit: number;
   onDraft: (text: string) => void; onEdit: () => void; onSave: () => void; onCancel: () => void; onDelete: () => void;
 }) {
-  return <section className="itemNote" data-editing={editing || undefined} aria-label="Your note">
-    <header className="itemNoteHead">
-      <Icon name="note" size={14}/><strong>Note</strong>
+  return <section className="reviewSection itemNote" data-editing={editing || undefined} aria-label="Your note">
+    <div className="sectionLabel">
+      <h2>Your note</h2>
       {!editing && <span className="itemNoteActions">
         <IconButton icon="edit" label="Edit note" size="sm" onClick={onEdit}/>
         <IconButton icon="trash" label="Delete note" size="sm" onClick={onDelete}/>
       </span>}
-    </header>
+    </div>
     {editing
       ? <>
-        <textarea className="itemNoteText" aria-label="Note" value={draft} autoFocus maxLength={limit} rows={3}
+        <textarea className="uiInput itemNoteText" aria-label="Note" value={draft} autoFocus maxLength={limit} rows={3}
           placeholder="Why you reviewed it, who you asked to fix it, what to check later. Markdown works."
           onChange={(event) => onDraft(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSave(); }
+            // Enter saves; Shift+Enter is a new line. Not while an input method is composing a word (Enter picks it).
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!saving) onSave(); }
           }}/>
         <footer className="itemNoteFoot">
           <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
