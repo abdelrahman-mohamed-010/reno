@@ -1,0 +1,58 @@
+/* ---------------------------------------------------------------- Docs */
+/* The Docs home is topic cards like Templates (.wfTemplates); an article reads like the item detail: a breadcrumb, a
+   title, sections set apart by space, and the steps on one numbered rail like the session timeline. */
+
+.docCard {
+  display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-7);
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel); color: var(--ink);
+  transition: border-color 120ms;
+}
+.docCard:hover { border-color: var(--ink-4); }
+.docCard:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.docCard strong { font-weight: 600; font-size: var(--text-lg); }
+.docCardGlyph {
+  display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: var(--radius-card);
+  background: var(--panel-2); color: var(--ink-2);
+}
+.docCardText { flex: 1; color: var(--ink-3); font-size: var(--text-sm); line-height: 1.45; }
+.docCardAction { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--brand); font-size: var(--text-sm); font-weight: 500; }
+
+/* An article on its own, a comfortable reading width: the Docs home lists every topic, and Browse docs reaches them. */
+.docArticle { min-width: 0; max-width: 720px; padding-top: var(--space-4); }
+.docCrumbs { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 28px; color: var(--ink-3); font-size: var(--text-md); }
+.docHead { display: grid; justify-items: start; gap: var(--space-3); margin: var(--space-8) 0 var(--space-11); }
+.docHeadLogo {
+  display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: var(--space-2);
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel);
+}
+.docHead h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; }
+.docHead p { max-width: 58ch; color: var(--ink-2); font-size: var(--text-xl); line-height: 1.55; }
+
+.docBody { display: grid; gap: var(--space-11); }
+.docBody h2 { margin-bottom: var(--space-4); color: var(--ink); font-size: var(--text-xl); font-weight: 600; letter-spacing: -.01em; }
+.docBody .markdown { color: var(--ink-2); }
+.docBody .markdown strong { color: var(--ink); }
+
+/* Steps on one rail: a numbered dot, a line down to the next step. A step followed by a plain section ends its rail. */
+.docStep { position: relative; padding-left: 40px; }
+.docStep + .docStep { margin-top: calc(-1 * var(--space-4)); }
+.docStep::before { content: ""; position: absolute; left: 11px; top: 26px; bottom: calc(var(--space-4) - var(--space-11) + 1px); width: 1px; background: var(--line); }
+.docStep:not(:has(+ .docStep))::before { display: none; }
+.docStepNumber {
+  position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 23px; height: 23px;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink-2);
+  font: 600 var(--text-sm)/1 var(--mono);
+}
+
+/* Previous and next topic, at the end. */
+.docPager { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); margin-top: var(--space-11); padding-top: var(--space-9); border-top: 1px solid var(--line); }
+.docPagerLink {
+  display: grid; gap: var(--space-2); padding: var(--space-6) var(--space-7); border: 1px solid var(--line); border-radius: var(--radius-card);
+  color: var(--ink); transition: border-color 120ms;
+}
+.docPagerLink:hover { border-color: var(--ink-4); }
+.docPagerLink span { color: var(--ink-3); font-size: var(--text-sm); }
+.docPagerLink strong { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: var(--text-lg); }
+.docPagerLink[data-next] { grid-column: 2; text-align: right; }
+.docPagerLink[data-next] strong { justify-content: flex-end; }
+@media (max-width: 560px) { .docPager { grid-template-columns: 1fr; } .docPagerLink[data-next] { grid-column: auto; } }
