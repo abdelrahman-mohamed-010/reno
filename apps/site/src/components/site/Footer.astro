@@ -8,8 +8,8 @@ const columns = [
     title: 'Product',
     items: [
       { label: 'How it works', href: '#how' },
-      { label: 'Claims', href: '#claims' },
-      { label: 'Inbox', href: '#features' },
+      { label: 'Governance', href: '#governance' },
+      { label: 'One-click undo', href: '#undo' },
       { label: 'Workflows', href: '#workflows' },
       { label: 'Self-host', href: '#start' },
     ],
@@ -17,9 +17,10 @@ const columns = [
   {
     title: 'Docs',
     items: [
+      { label: 'Using Reno', href: links.usingReno },
       { label: 'Run your own Reno', href: links.selfHosting },
-      { label: 'How claims are checked', href: links.claims },
       { label: 'Security and your data', href: links.security },
+      { label: 'Optional claim checks', href: links.claims },
       { label: 'All docs', href: links.docs },
     ],
   },
@@ -42,7 +43,9 @@ const columns = [
         <Mark size={26} />
         <span class="font-semibold tracking-[-0.02em]">Reno</span>
       </a>
-      <p class="max-w-[34ch] text-small text-ink-3">The record of what your agents did in your name. Open source under AGPL-3.0; the collector is MIT.</p>
+      <p class="max-w-[34ch] text-small text-ink-3">
+        Multi-agent visibility, undo and governance for what coding agents do in your name. Open source under AGPL-3.0; the collector is MIT.
+      </p>
     </div>
     {
       columns.map((column) => (
@@ -67,7 +70,7 @@ const columns = [
     }
   </Container>
   <Container class="flex flex-col justify-between gap-2 border-t border-line-2 py-6 text-micro text-ink-3 sm:flex-row">
-    <p>Claude Code, Cursor and the other names here belong to their owners. Reno isn't affiliated with them.</p>
-    <p>Screens use made-up data.</p>
+    <p>Claude Code, Cursor, Codex CLI and the other names here belong to their owners. Reno isn't affiliated with them.</p>
+    <p>Interactive demos use made-up data.</p>
   </Container>
 </footer>

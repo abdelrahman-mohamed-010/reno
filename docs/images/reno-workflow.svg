@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="405" viewBox="0 0 1120 405" role="img" aria-labelledby="heading description">
-  <title id="heading">How Reno captures activity and checks claims</title>
-  <desc id="description">Claude Code and Cursor are connected to a local collector that captures actions from linked folders and redacts known secrets. Convex stores the actions. GitHub, Linear, and Sentry feed evidence into claim checks. The Reno Inbox shows the action, evidence, and suggested corrections.</desc>
+  <title id="heading">How Reno captures and governs agent activity</title>
+  <desc id="description">Coding agents connect to a local collector that captures actions from linked folders and redacts known secrets. Convex stores activity, runs workflows and guardrails, and connects with GitHub, Linear, and Sentry. The Reno Inbox shows flagged actions and one-click Undo.</desc>
   <defs>
     <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" class="grid-dot"/></pattern>
     <clipPath id="frame"><rect width="1120" height="405" rx="6"/></clipPath>
@@ -43,7 +43,7 @@
   <rect x=".5" y=".5" width="1119" height="404" rx="6" class="frame"/>
   <rect x="32" y="136" width="418" height="244" rx="6" class="zone"/>
   <text x="52" y="160" text-anchor="start" class="group-label">ON YOUR MACHINE</text>
-  <text x="645" y="34" text-anchor="middle" class="group-label">EVIDENCE SOURCES</text>
+  <text x="645" y="34" text-anchor="middle" class="group-label">CONNECTED TOOLS</text>
   <path class="wire activity" d="M145 209H166C196 209 190 266 218 266"/>
   <path class="wire activity" d="M145 313H166C196 313 190 266 218 266"/>
   <path class="wire activity" d="M218 266H227" marker-end="url(#arrow-activity)"/>
@@ -93,7 +93,7 @@
     <text x="771" y="143" text-anchor="middle" class="provider">Sentry</text>
   </g>
   <text x="477" y="250" text-anchor="middle" class="edge-label">Actions</text>
-  <text x="799" y="250" text-anchor="middle" class="edge-label">Results</text>
+  <text x="799" y="250" text-anchor="middle" class="edge-label">Flags</text>
   <g>
     <rect x="235" y="221" width="192" height="91" rx="4" class="node"/>
     <text x="254" y="252" text-anchor="start" class="title">Local collector</text>
@@ -102,9 +102,9 @@
   </g>
   <g>
     <rect x="523" y="221" width="238" height="91" rx="4" class="node backend"/>
-    <text x="542" y="252" text-anchor="start" class="title">Store &amp; verify</text>
+    <text x="542" y="252" text-anchor="start" class="title">Store &amp; govern</text>
     <text x="542" y="276" text-anchor="start" class="body">Convex backend</text>
-    <text x="542" y="296" text-anchor="start" class="body">Checks claims against evidence</text>
+    <text x="542" y="296" text-anchor="start" class="body">Runs workflows &amp; guardrails</text>
   </g>
   <g>
     <rect x="848" y="194" width="238" height="145" rx="4" class="node inbox"/>
@@ -115,8 +115,8 @@
     <rect x="867" y="250" width="108" height="22" rx="3" class="alert"/>
     <circle cx="877.5" cy="261.5" r="2.5" class="alert-dot"/>
     <text x="885" y="265" text-anchor="start" class="alert-label">Needs attention</text>
-    <text x="867" y="295" text-anchor="start" class="example">PR #310 is still open</text>
-    <text x="867" y="316" text-anchor="start" class="body">Evidence · Suggested correction</text>
+    <text x="867" y="295" text-anchor="start" class="example">Sent in #customers</text>
+    <text x="867" y="316" text-anchor="start" class="body">Flagged · One-click Undo</text>
   </g>
   <circle cx="427" cy="266" r="4.5" class="port activity"/>
   <circle cx="761" cy="266" r="4.5" class="port activity"/>

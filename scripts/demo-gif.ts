@@ -1,5 +1,6 @@
-// Records the landing page's hero loop (an agent working with permission prompts off, and Reno checking what it sent)
-// and turns it into the README's GIF, in light and dark: docs/images/reno-demo-light.gif and reno-demo-dark.gif.
+// Records the landing page's hero loop (three parallel agent sessions running with permission prompts off, and Reno recording,
+// flagging and undoing mistakes in one inbox) and turns it into the README's GIF, in light and dark:
+// docs/images/reno-demo-light.gif and reno-demo-dark.gif.
 // Needs the site running (`pnpm site:dev`, or `pnpm site:build` and `astro preview`), Microsoft Edge and ffmpeg.
 //
 //   pnpm demo:gif
@@ -11,7 +12,7 @@ import { join } from 'node:path';
 
 const site = process.env.RENO_SITE_URL ?? 'http://127.0.0.1:4321';
 const out = process.env.RENO_SHOTS_DIR ?? join(import.meta.dirname, '..', 'docs', 'images');
-// One pass of the loop: its last row appears at 10.6s and it starts over at 15.8s (apps/site/src/components/demo/LoopDemo.astro).
+// One pass of the loop: its last element appears at 10.65s and it starts over at 15.65s (apps/site/src/components/demo/LoopDemo.astro).
 const length = 15.2;
 const width = 960;
 const fps = 12;

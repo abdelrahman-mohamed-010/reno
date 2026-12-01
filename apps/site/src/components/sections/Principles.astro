@@ -1,5 +1,5 @@
 ---
-import { BadgeCheck, Code, Gauge, Server } from '@lucide/astro'
+import { Code, Gauge, Lock, SlidersHorizontal } from '@lucide/astro'
 
 import Container from '../ui/Container.astro'
 import Reveal from '../ui/Reveal.astro'
@@ -7,10 +7,26 @@ import Section from '../ui/Section.astro'
 
 /** The rules Reno keeps: four white cards on Reno's painted backdrop, each with a mono tag. */
 const principles = [
-  { icon: BadgeCheck, tag: 'No false alarms', text: 'Flagging a claim needs exact evidence. When Reno can’t be sure, it says “can’t tell”, and why.' },
-  { icon: Gauge, tag: 'Never in the way', text: 'Reno reads hooks after each action. It doesn’t gate, pause or slow down your agent’s loop.' },
-  { icon: Server, tag: 'Self-hosted and private', text: 'Run it on your machine or your own servers. Your activity and tokens never leave your deployment, and we never see them.' },
-  { icon: Code, tag: 'Open source, every line', text: 'Read exactly how Reno handles your data and tokens. Nothing hidden, and you can change anything you want.' },
+  {
+    icon: Gauge,
+    tag: 'Never slows the loop',
+    text: 'Reno listens to hooks passively after each action. Run one agent or ten in parallel—it never gates, pauses or interrupts your sessions.',
+  },
+  {
+    icon: Lock,
+    tag: 'Code stays local',
+    text: 'File reads, edits, local databases and your chat transcripts never leave your machine. Recognized secrets are redacted by the local collector.',
+  },
+  {
+    icon: SlidersHorizontal,
+    tag: 'Safe automation by default',
+    text: 'Any workflow step that posts, closes or deletes stays off until you opt in, supports “Ask me first” approvals, and gives you a cancel window.',
+  },
+  {
+    icon: Code,
+    tag: 'Self-hosted & open source',
+    text: 'AGPL-3.0 backend and MIT collector. Run on your machine or your own servers with encrypted tokens—your data never touches our infrastructure.',
+  },
 ]
 ---
 
@@ -27,7 +43,11 @@ const principles = [
       <ul class="mx-auto mt-12 grid max-w-[60rem] gap-3 sm:grid-cols-2">
         {
           principles.map((item, index) => (
-            <Reveal as="li" delay={index * 60} class="flex flex-col gap-4 rounded-(--radius-frame) bg-panel p-5 shadow-[0_20px_50px_-24px_rgb(9_12_40/0.6)] sm:p-6">
+            <Reveal
+              as="li"
+              delay={index * 60}
+              class="flex flex-col gap-4 rounded-(--radius-frame) bg-panel p-5 shadow-[0_20px_50px_-24px_rgb(9_12_40/0.6)] sm:p-6"
+            >
               <span class="inline-flex w-fit items-center gap-1.5 rounded-(--radius-input) border border-line bg-panel-2 px-2 py-1 font-mono text-[11px] font-medium tracking-wide text-ink-2 uppercase">
                 <item.icon size={13} class="text-brand" />
                 {item.tag}

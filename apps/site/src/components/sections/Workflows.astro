@@ -1,54 +1,890 @@
 ---
-import { Bell, GitPullRequest, Mail, RefreshCw } from '@lucide/astro'
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Database,
+  Ellipsis,
+  Flag,
+  Funnel,
+  GitBranch,
+  GitPullRequest,
+  Hourglass,
+  Mail,
+  Maximize2,
+  Play,
+  Plus,
+  Redo2,
+  ShieldCheck,
+  Sparkles,
+  StickyNote,
+  Trash,
+  Undo2,
+  WandSparkles,
+  Zap,
+  ZoomIn,
+  ZoomOut,
+} from '@lucide/astro'
 
-import canvasDark from '../../../../../docs/images/reno-workflows-dark.png'
-import canvas from '../../../../../docs/images/reno-workflows-light.png'
+import type { LogoName } from '../../data/logos'
 import Container from '../ui/Container.astro'
-import ProductShot from '../ui/ProductShot.astro'
+import Logo from '../ui/Logo.astro'
 import Reveal from '../ui/Reveal.astro'
 import Section from '../ui/Section.astro'
 import SectionHeading from '../ui/SectionHeading.astro'
 
-/** What Reno does next, on its own: templates, the canvas, and Ask Reno. */
-const templates = [
-  { icon: Bell, title: 'Message me when a claim is false', text: 'In Slack or by email, the moment Reno confirms it.' },
-  { icon: RefreshCw, title: 'Check again an hour later', text: 'For claims that were still settling, like a deploy or an error rate.' },
-  { icon: GitPullRequest, title: 'Watch pull requests agents open', text: 'Flag the ones whose CI fails before anyone reviews them.' },
-  { icon: Mail, title: 'A daily digest', text: 'What your agents did yesterday, in one email.' },
+/**
+ * Governance workflows built with Reno's real canvas design language:
+ * - Template cards with mini StepChain glyph strips
+ * - Exact 64×64 square tiles (rounded-left triggers with Zap bolt), 38×38 tinted glyphs,
+ *   centered labels underneath, input/output handles, port labels, dashed "+" stubs,
+ *   smooth cubic Bézier connectors with arrowheads, and floating canvas controls + Dry run.
+ */
+type Tone = 'trigger' | 'logic' | 'evidence' | 'action' | 'danger'
+type IconKey = 'db' | 'flag' | 'funnel' | 'branch' | 'pr' | 'hourglass' | 'mail' | 'shield' | 'undo' | 'check'
+type PortTone = 'ok' | 'bad' | 'mute'
+
+interface Port {
+  id: string
+  label?: string
+  tone?: PortTone
+  open?: boolean
+}
+
+interface CanvasNode {
+  id: string
+  x: number
+  y: number
+  label: string
+  sub: string
+  tone: Tone
+  trigger?: boolean
+  logo?: LogoName
+  icon?: IconKey
+  outputs: Port[]
+  /** Whether this node is hit in the simulated Dry run highlight. */
+  dryRun?: boolean
+}
+
+interface CanvasEdge {
+  from: string
+  port?: string
+  to: string
+  dryRun?: boolean
+}
+
+interface ChainStep {
+  tone: Tone
+  logo?: LogoName
+  icon?: IconKey
+}
+
+interface Blueprint {
+  id: string
+  group: string
+  title: string
+  short: string
+  canvasName: string
+  askPrompt: string
+  dryRunSummary: string
+  chain: ChainStep[]
+  nodes: CanvasNode[]
+  edges: CanvasEdge[]
+}
+
+const CANVAS_W = 920
+const CANVAS_H = 380
+const TILE = 64
+
+const blueprints: Blueprint[] = [
+  {
+    id: 'prod-db',
+    group: 'Alerts',
+    title: 'Guard production databases',
+    short: 'Alert #ops on prod DB writes, email immediately on drops, and remind if unreviewed after 30m.',
+    canvasName: 'Guard production database changes',
+    askPrompt: 'Alert #ops immediately if any agent changes a prod database, email me on drops, and remind in thread after 30m.',
+    dryRunSummary: 'Dry run matched: Codex CLI dropped table legacy_orders → #ops alerted, owner emailed',
+    chain: [
+      { tone: 'trigger', icon: 'db' },
+      { tone: 'action', logo: 'slack' },
+      { tone: 'logic', icon: 'branch' },
+      { tone: 'action', icon: 'mail' },
+      { tone: 'logic', icon: 'hourglass' },
+    ],
+    nodes: [
+      {
+        id: 't',
+        x: 112,
+        y: 170,
+        label: 'Database write',
+        sub: 'Production or destructive',
+        tone: 'trigger',
+        trigger: true,
+        icon: 'db',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'slack',
+        x: 318,
+        y: 170,
+        label: 'Send a Slack message',
+        sub: 'To #ops · ignore quiet hrs',
+        tone: 'action',
+        logo: 'slack',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'if',
+        x: 526,
+        y: 170,
+        label: 'Destructive write?',
+        sub: 'DROP, TRUNCATE or DELETE',
+        tone: 'logic',
+        icon: 'branch',
+        outputs: [
+          { id: 'yes', label: 'Destructive', tone: 'bad' },
+          { id: 'wait', label: 'After 30m', tone: 'mute' },
+        ],
+        dryRun: true,
+      },
+      {
+        id: 'email',
+        x: 770,
+        y: 88,
+        label: 'Send an email',
+        sub: 'Immediate alert to owner',
+        tone: 'action',
+        icon: 'mail',
+        outputs: [{ id: 'main', open: true }],
+        dryRun: true,
+      },
+      {
+        id: 'remind',
+        x: 770,
+        y: 252,
+        label: 'Wait 30m & remind',
+        sub: 'Reply in thread if unreviewed',
+        tone: 'logic',
+        icon: 'hourglass',
+        outputs: [{ id: 'main', open: true }],
+      },
+    ],
+    edges: [
+      { from: 't', to: 'slack', dryRun: true },
+      { from: 'slack', to: 'if', dryRun: true },
+      { from: 'if', port: 'yes', to: 'email', dryRun: true },
+      { from: 'if', port: 'wait', to: 'remind' },
+    ],
+  },
+  {
+    id: 'push-main',
+    group: 'Checks',
+    title: 'Flag pushes straight to main',
+    short: 'Catch direct pushes to main, master or release/* that skipped pull request review.',
+    canvasName: 'Flag pushes straight to main',
+    askPrompt: 'Whenever an agent pushes straight to main or release/*, put it in Needs attention and alert #eng-alerts.',
+    dryRunSummary: 'Dry run matched: Cursor pushed 3 commits to main → marked Needs attention, #eng-alerts pinged',
+    chain: [
+      { tone: 'trigger', logo: 'github' },
+      { tone: 'logic', icon: 'funnel' },
+      { tone: 'action', icon: 'flag' },
+      { tone: 'action', logo: 'slack' },
+    ],
+    nodes: [
+      {
+        id: 't',
+        x: 112,
+        y: 170,
+        label: 'GitHub push',
+        sub: 'Succeeded · any agent',
+        tone: 'trigger',
+        trigger: true,
+        logo: 'github',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'filter',
+        x: 326,
+        y: 170,
+        label: 'Protected branch?',
+        sub: 'main, master, release/*',
+        tone: 'logic',
+        icon: 'funnel',
+        outputs: [
+          { id: 'yes', label: 'Protected', tone: 'bad' },
+          { id: 'no', label: 'Feature', tone: 'ok' },
+        ],
+        dryRun: true,
+      },
+      {
+        id: 'mark',
+        x: 562,
+        y: 92,
+        label: 'Mark item',
+        sub: 'Needs attention',
+        tone: 'action',
+        icon: 'flag',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'slack',
+        x: 780,
+        y: 92,
+        label: 'Send a Slack message',
+        sub: 'To #eng-alerts with diff',
+        tone: 'action',
+        logo: 'slack',
+        outputs: [{ id: 'main', open: true }],
+        dryRun: true,
+      },
+      {
+        id: 'quiet',
+        x: 562,
+        y: 252,
+        label: 'Record quietly',
+        sub: 'Keep in audit log, no ping',
+        tone: 'logic',
+        icon: 'check',
+        outputs: [{ id: 'main', open: true }],
+      },
+    ],
+    edges: [
+      { from: 't', to: 'filter', dryRun: true },
+      { from: 'filter', port: 'yes', to: 'mark', dryRun: true },
+      { from: 'mark', to: 'slack', dryRun: true },
+      { from: 'filter', port: 'no', to: 'quiet' },
+    ],
+  },
+  {
+    id: 'pr-ci',
+    group: 'Checks',
+    title: 'Watch agent PRs & CI',
+    short: 'Wait for CI on pull requests agents open; flag failed checks or stale PRs after 2 days.',
+    canvasName: 'Check CI on pull requests agents open',
+    askPrompt: 'When an agent opens a PR, wait for GitHub CI. Flag failures in Slack, or remind me if still open after 2 days.',
+    dryRunSummary: 'Dry run matched: Claude Code opened #318 → 1 CI check failed → Needs attention + DM sent',
+    chain: [
+      { tone: 'trigger', logo: 'github' },
+      { tone: 'evidence', icon: 'pr' },
+      { tone: 'action', icon: 'flag' },
+      { tone: 'action', logo: 'slack' },
+    ],
+    nodes: [
+      {
+        id: 't',
+        x: 108,
+        y: 170,
+        label: 'Pull request opened',
+        sub: 'Any linked GitHub repo',
+        tone: 'trigger',
+        trigger: true,
+        logo: 'github',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'ci',
+        x: 320,
+        y: 170,
+        label: 'Check GitHub CI',
+        sub: 'Wait up to 1 hour',
+        tone: 'evidence',
+        icon: 'pr',
+        outputs: [
+          { id: 'failed', label: 'Failed', tone: 'bad' },
+          { id: 'open', label: 'Passed', tone: 'ok' },
+        ],
+        dryRun: true,
+      },
+      {
+        id: 'mark',
+        x: 558,
+        y: 92,
+        label: 'Mark item',
+        sub: 'Needs attention',
+        tone: 'action',
+        icon: 'flag',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'dm',
+        x: 780,
+        y: 92,
+        label: 'DM me in Slack',
+        sub: 'With failed job names',
+        tone: 'action',
+        logo: 'slack',
+        outputs: [{ id: 'main', open: true }],
+        dryRun: true,
+      },
+      {
+        id: 'wait',
+        x: 558,
+        y: 252,
+        label: 'Wait 2 days',
+        sub: 'Check if still open',
+        tone: 'logic',
+        icon: 'hourglass',
+        outputs: [{ id: 'main' }],
+      },
+      {
+        id: 'stale',
+        x: 780,
+        y: 252,
+        label: 'Send a reminder',
+        sub: 'Only if still unmerged',
+        tone: 'action',
+        logo: 'slack',
+        outputs: [{ id: 'main', open: true }],
+      },
+    ],
+    edges: [
+      { from: 't', to: 'ci', dryRun: true },
+      { from: 'ci', port: 'failed', to: 'mark', dryRun: true },
+      { from: 'mark', to: 'dm', dryRun: true },
+      { from: 'ci', port: 'open', to: 'wait' },
+      { from: 'wait', to: 'stale' },
+    ],
+  },
+  {
+    id: 'sensitive-guard',
+    group: 'Auto-fix',
+    title: 'Sensitive channels & approval',
+    short: 'Catch agent posts in #customers or at night, ask you first, and undo after a cancel window.',
+    canvasName: 'Guard sensitive channels with approval',
+    askPrompt: 'If an agent posts in #customers or during someone’s night, ask me first before deleting the message.',
+    dryRunSummary: 'Dry run matched: Claude Code posted in #customers → paused at Ask me first for your approval',
+    chain: [
+      { tone: 'trigger', logo: 'slack' },
+      { tone: 'logic', icon: 'funnel' },
+      { tone: 'logic', icon: 'shield' },
+      { tone: 'danger', icon: 'undo' },
+    ],
+    nodes: [
+      {
+        id: 't',
+        x: 110,
+        y: 170,
+        label: 'Slack message',
+        sub: 'Sent as you by an agent',
+        tone: 'trigger',
+        trigger: true,
+        logo: 'slack',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'filter',
+        x: 316,
+        y: 170,
+        label: 'Filter',
+        sub: '#customers or night hrs',
+        tone: 'logic',
+        icon: 'funnel',
+        outputs: [{ id: 'main' }],
+        dryRun: true,
+      },
+      {
+        id: 'ask',
+        x: 526,
+        y: 170,
+        label: 'Ask me first',
+        sub: 'Approve in inbox',
+        tone: 'logic',
+        icon: 'shield',
+        outputs: [
+          { id: 'approved', label: 'Approved', tone: 'ok' },
+          { id: 'declined', label: 'Declined', tone: 'mute' },
+        ],
+        dryRun: true,
+      },
+      {
+        id: 'undo',
+        x: 770,
+        y: 92,
+        label: 'Undo message',
+        sub: 'Delete after 5m window',
+        tone: 'danger',
+        icon: 'undo',
+        outputs: [{ id: 'main', open: true }],
+        dryRun: true,
+      },
+      {
+        id: 'keep',
+        x: 770,
+        y: 252,
+        label: 'Mark reviewed',
+        sub: 'Keep message, stop run',
+        tone: 'action',
+        icon: 'check',
+        outputs: [{ id: 'main', open: true }],
+      },
+    ],
+    edges: [
+      { from: 't', to: 'filter', dryRun: true },
+      { from: 'filter', to: 'ask', dryRun: true },
+      { from: 'ask', port: 'approved', to: 'undo', dryRun: true },
+      { from: 'ask', port: 'declined', to: 'keep' },
+    ],
+  },
 ]
+
+const icons: Record<IconKey, typeof Database> = {
+  db: Database,
+  flag: Flag,
+  funnel: Funnel,
+  branch: GitBranch,
+  pr: GitPullRequest,
+  hourglass: Hourglass,
+  mail: Mail,
+  shield: ShieldCheck,
+  undo: Undo2,
+  check: Check,
+}
+
+/** Exact output handle vertical offset (matches workflow-canvas.tsx outputAt). */
+const portY = (node: CanvasNode, portId?: string) => {
+  const index = Math.max(
+    0,
+    node.outputs.findIndex((p) => (portId ? p.id === portId : true)),
+  )
+  const count = node.outputs.length
+  return node.y - TILE / 2 + ((index + 1) / (count + 1)) * TILE
+}
+
+/** Smooth cubic Bézier edge + filled arrowhead pointing cleanly into target's left input handle. */
+function buildEdge(nodes: CanvasNode[], edge: CanvasEdge) {
+  const src = nodes.find((n) => n.id === edge.from)!
+  const dst = nodes.find((n) => n.id === edge.to)!
+  const sx = src.x + TILE / 2 + 5
+  const sy = portY(src, edge.port)
+  const tx = dst.x - TILE / 2 - 4
+  const ty = dst.y
+  const arrowLen = 10
+  const arrowHalf = 5.5
+  const endX = tx - (arrowLen - 2)
+  const dx = Math.max(48, Math.abs(endX - sx) * 0.45)
+  const path = `M ${sx} ${sy} C ${sx + dx} ${sy}, ${endX - dx} ${ty}, ${endX} ${ty}`
+  const baseX = tx - arrowLen
+  const head = `M ${baseX} ${ty - arrowHalf} L ${tx} ${ty} L ${baseX} ${ty + arrowHalf} Z`
+  return { path, head, dryRun: edge.dryRun }
+}
 ---
 
 <Section id="workflows" rule>
   <Container>
     <SectionHeading
-      eyebrow="Workflows"
-      title="Decide what happens next."
-      description="Start from a template, edit it on the canvas, or describe what you want and let Ask Reno draft it. Anything that posts, deletes or closes waits for your opt-in and gives you time to cancel."
+      eyebrow="Workflows & automation"
+      title="Encode your rules once. Let Reno enforce them."
+      description="Start from a template, wire branches on Reno’s visual canvas, or describe a rule and let Ask Reno draft it. Every workflow supports Dry run, quiet hours, Ask me first approvals and cancel windows."
     />
 
-    <ul class="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {
-        templates.map((item, index) => (
-          <Reveal as="li" delay={index * 60} class="flex flex-col gap-3 rounded-(--radius-frame) border border-line bg-panel p-4">
-            <span class="grid size-8 place-items-center rounded-(--radius-card) bg-brand-soft text-brand">
-              <item.icon size={15} />
-            </span>
-            <span>
-              <span class="block text-small font-medium text-ink">{item.title}</span>
-              <span class="mt-0.5 block text-small text-ink-3">{item.text}</span>
-            </span>
-          </Reveal>
-        ))
-      }
-    </ul>
+    <Reveal class="mt-12" data-wf-demo="">
+      <!-- 4 template cards matching Reno's own Templates page (with mini StepChain) -->
+      <div role="tablist" aria-label="Governance workflow templates" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {
+          blueprints.map((item, index) => (
+            <button
+              type="button"
+              role="tab"
+              id={`wf-tab-${item.id}`}
+              aria-controls={`wf-panel-${item.id}`}
+              aria-selected={index === 0 ? 'true' : 'false'}
+              data-wf-tab={index}
+              class="flex flex-col gap-3 rounded-(--radius-frame) border border-line bg-panel p-4 text-left transition-all hover:border-ink-4 aria-selected:border-ink aria-selected:shadow-(--shadow)"
+            >
+              <span class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center" aria-hidden="true">
+                  {item.chain.map((step, stepIdx) => {
+                    const StepIcon = step.icon ? icons[step.icon] : undefined
+                    return (
+                      <span class="inline-flex items-center">
+                        {stepIdx > 0 && <span class="h-px w-2 bg-ink-4" />}
+                        <span class="grid size-6 place-items-center rounded-(--radius-input) border border-line bg-panel">
+                          <span class="wf-glyph-sm grid place-items-center" data-tone={step.tone}>
+                            {step.logo ? <Logo name={step.logo} size={13} class="text-ink" /> : StepIcon && <StepIcon size={13} />}
+                          </span>
+                        </span>
+                      </span>
+                    )
+                  })}
+                </span>
+                <span class="text-[11px] font-medium text-ink-3">{item.group}</span>
+              </span>
+              <span>
+                <span class="block text-small font-semibold text-ink">{item.title}</span>
+                <span class="mt-1 block text-[12.5px] leading-snug text-ink-3">{item.short}</span>
+              </span>
+            </button>
+          ))
+        }
+      </div>
 
-    <Reveal delay={120} class="mt-4">
-      <ProductShot
-        tone="dusk"
-        image={canvas}
-        dark={canvasDark}
-        alt="A Reno workflow on the canvas: when a claim couldn’t be fully checked, wait an hour and check it again. If the result changed, send a Slack message to #agent-alerts; if not, and you haven’t reviewed it, mark the item as needing attention."
-      />
+      <!-- Authentic Reno visual workflow canvas on the dusk backdrop -->
+      <div class="backdrop-dusk relative isolate mt-4 overflow-hidden rounded-[14px] p-3 sm:p-6 md:p-10">
+        <div class="grain absolute inset-0 -z-10 opacity-[0.22] mix-blend-overlay" aria-hidden="true"></div>
+
+        <div class="overflow-hidden rounded-[10px] border border-line bg-panel shadow-[0_30px_90px_-20px_rgb(9_12_40/0.6)]">
+          <div class="grid min-w-0">
+            {
+              blueprints.map((bp, index) => {
+                const edges = bp.edges.map((e) => buildEdge(bp.nodes, e))
+                return (
+                  <div
+                    role="tabpanel"
+                    id={`wf-panel-${bp.id}`}
+                    aria-labelledby={`wf-tab-${bp.id}`}
+                    data-wf-panel={index}
+                    data-active={index === 0 ? '' : undefined}
+                    class="wf-panel flex min-w-0 flex-col [grid-area:1/1]"
+                  >
+                    <!-- Real Reno Editor top bar -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel px-4 py-2.5">
+                      <div class="flex min-w-0 items-center gap-2.5">
+                        <span class="text-ink-3" aria-hidden="true"><ArrowLeft size={15} /></span>
+                        <span class="truncate text-[13.5px] font-semibold text-ink">{bp.canvasName}</span>
+                      </div>
+
+                      <div class="hidden rounded-(--radius-card) border border-line bg-panel-2 p-0.5 text-[12px] md:inline-flex" aria-hidden="true">
+                        <span class="rounded-(--radius-input) bg-panel px-3 py-0.5 font-medium text-ink shadow-[0_0_0_1px_var(--line)]">Editor</span>
+                        <span class="px-3 py-0.5 font-medium text-ink-3">Runs</span>
+                      </div>
+
+                      <div class="flex items-center gap-2 text-[12px]">
+                        <span class="hidden items-center gap-1 text-ink-3 lg:inline-flex">
+                          <Check size={13} />
+                          Saved
+                        </span>
+                        <span class="hidden items-center gap-1 text-ink-4 sm:inline-flex" aria-hidden="true">
+                          <span class="grid size-7 place-items-center"><Undo2 size={14} /></span>
+                          <span class="grid size-7 place-items-center"><Redo2 size={14} /></span>
+                          <span class="grid size-7 place-items-center"><Trash size={14} /></span>
+                        </span>
+                        <span class="inline-flex h-7 items-center gap-1.5 rounded-(--radius-card) border border-line bg-panel px-2.5 font-medium text-ink">
+                          <ChevronDown size={13} class="text-ink-3" />
+                          Ask Reno
+                        </span>
+                        <span class="inline-flex items-center gap-1.5 font-medium text-ink-2">
+                          On
+                          <span class="inline-flex h-4 w-7 items-center justify-end rounded-full bg-brand p-0.5" aria-hidden="true">
+                            <span class="size-3 rounded-full bg-white" />
+                          </span>
+                        </span>
+                        <span class="hidden text-ink-3 sm:inline-grid size-7 place-items-center" aria-hidden="true">
+                          <Ellipsis size={15} />
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- Real Reno dotted canvas with 64×64 nodes & cubic Bézier edges -->
+                    <div class="wf-canvas relative overflow-x-auto bg-panel-2">
+                      <!-- Floating top-right canvas tools -->
+                      <div class="pointer-events-none sticky right-3 top-3 z-10 float-right hidden flex-col gap-1.5 sm:flex" aria-hidden="true">
+                        <span class="grid size-7 place-items-center rounded-(--radius-card) border border-line bg-panel text-ink-2 shadow-[0_1px_2px_rgb(16_18_24/0.06)]">
+                          <Plus size={14} />
+                        </span>
+                        <span class="grid size-7 place-items-center rounded-(--radius-card) border border-line bg-panel text-ink-2 shadow-[0_1px_2px_rgb(16_18_24/0.06)]">
+                          <StickyNote size={13} />
+                        </span>
+                      </div>
+
+                      <!-- Scrollable fixed-coordinate stage so handles & SVG curves align to the exact pixel -->
+                      <div class="relative mx-auto" style={`width: ${CANVAS_W}px; height: ${CANVAS_H}px;`}>
+                        <svg
+                          width={CANVAS_W}
+                          height={CANVAS_H}
+                          viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+                          class="pointer-events-none absolute inset-0"
+                          aria-hidden="true"
+                        >
+                          {edges.map((edge) => (
+                            <g class="wf-edge" data-dry={edge.dryRun ? '' : undefined}>
+                              <path d={edge.path} class="wf-edge-path" />
+                              <path d={edge.head} class="wf-edge-arrow" />
+                            </g>
+                          ))}
+                        </svg>
+
+                        {bp.nodes.map((node) => {
+                          const Icon = node.icon ? icons[node.icon] : undefined
+                          const labelled = node.outputs.length > 1
+                          return (
+                            <div
+                              class="wf-node absolute flex w-[172px] flex-col items-center"
+                              style={`left: ${node.x - 86}px; top: ${node.y - TILE / 2}px;`}
+                              data-trigger={node.trigger ? '' : undefined}
+                              data-dry={node.dryRun ? '' : undefined}
+                            >
+                              <div class="wf-tile relative grid size-16 place-items-center bg-panel">
+                                {node.trigger && (
+                                  <span class="wf-bolt absolute top-1/2 -left-[22px] -translate-y-1/2" aria-hidden="true">
+                                    <Zap size={13} />
+                                  </span>
+                                )}
+                                {!node.trigger && (
+                                  <span class="wf-handle-in absolute top-1/2 -left-[5px] h-[18px] w-[8px] -translate-y-1/2 rounded-[2px]" aria-hidden="true" />
+                                )}
+
+                                <span class="wf-glyph grid size-[38px] place-items-center rounded-(--radius-frame)" data-tone={node.tone}>
+                                  {node.logo ? <Logo name={node.logo} size={22} class="text-ink" /> : Icon && <Icon size={22} />}
+                                </span>
+
+                                <!-- Right output handles, port labels, and dashed "+" stubs -->
+                                {node.outputs.map((port, pIdx) => {
+                                  const topPct = `${((pIdx + 1) / (node.outputs.length + 1)) * 100}%`
+                                  return (
+                                    <>
+                                      <span
+                                        class="wf-handle-out absolute -right-[6px] size-[11px] -translate-y-1/2 rounded-full border-2 border-panel-2"
+                                        style={`top: ${topPct};`}
+                                        data-tone={port.tone}
+                                        aria-hidden="true"
+                                      />
+                                      {labelled && port.label && (
+                                        <span
+                                          class="wf-port-label absolute left-[calc(100%+11px)] -translate-y-1/2 text-[10.5px] leading-none font-medium whitespace-nowrap"
+                                          style={`top: ${topPct};`}
+                                          data-tone={port.tone}
+                                          aria-hidden="true"
+                                        >
+                                          {port.label}
+                                        </span>
+                                      )}
+                                      {port.open && (
+                                        <span
+                                          class="wf-stub absolute left-[calc(100%+9px)] flex -translate-y-1/2 items-center"
+                                          style={`top: ${topPct};`}
+                                          aria-hidden="true"
+                                        >
+                                          <span class="w-6 border-t-2 border-dashed border-ink-4" />
+                                          <span class="grid size-5 place-items-center rounded-[6px] border-[1.5px] border-ink-4 bg-panel text-ink-3">
+                                            <Plus size={11} />
+                                          </span>
+                                        </span>
+                                      )}
+                                    </>
+                                  )
+                                })}
+
+                                {/* Dry-run green completion checkmark */}
+                                {node.dryRun && (
+                                  <span class="wf-run-mark pointer-events-none absolute right-[3px] bottom-[3px] text-ok opacity-0 transition-opacity duration-200" aria-hidden="true">
+                                    <Check size={12} stroke-width={2.8} />
+                                  </span>
+                                )}
+                              </div>
+
+                              <p class="mt-2 max-w-[172px] text-center text-[12px] leading-[1.3] font-semibold text-ink">{node.label}</p>
+                              <p class="mt-0.5 max-w-[172px] text-center text-[11px] leading-[1.3] text-ink-3">{node.sub}</p>
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      <!-- Bottom overlay controls: zoom bar (left) & interactive Dry run pill (center) -->
+                      <div class="pointer-events-none sticky inset-x-0 bottom-0 flex items-center justify-between px-4 pb-3.5">
+                        <div class="hidden items-center gap-1 rounded-(--radius-card) border border-line bg-panel p-1 text-ink-3 shadow-[0_1px_2px_rgb(16_18_24/0.06)] sm:inline-flex" aria-hidden="true">
+                          <span class="grid size-6 place-items-center"><Maximize2 size={12} /></span>
+                          <span class="grid size-6 place-items-center"><ZoomIn size={12} /></span>
+                          <span class="grid size-6 place-items-center"><ZoomOut size={12} /></span>
+                          <span class="grid size-6 place-items-center"><WandSparkles size={12} /></span>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-dry-run=""
+                          class="pointer-events-auto mx-auto inline-flex h-[34px] items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-semibold text-panel shadow-(--shadow) transition-transform hover:scale-[1.02] active:scale-[0.98] sm:mx-0"
+                        >
+                          <Play size={12} />
+                          <span data-dry-label="">Dry run</span>
+                        </button>
+
+                        <div class="hidden w-[116px] sm:block" aria-hidden="true" />
+                      </div>
+                    </div>
+
+                    <!-- Ask Reno prompt / dry-run status footer -->
+                    <div class="flex flex-col justify-between gap-2 border-t border-line bg-panel px-4 py-2.5 text-[12px] md:flex-row md:items-center">
+                      <p class="wf-ask-line flex items-start gap-2 text-ink-2">
+                        <Sparkles size={14} class="mt-0.5 flex-none text-brand" />
+                        <span>
+                          <span class="font-medium text-ink">Ask Reno:</span> “{bp.askPrompt}”
+                        </span>
+                      </p>
+                      <p class="wf-dry-line hidden items-center gap-2 font-medium text-ok">
+                        <Check size={14} stroke-width={2.5} class="flex-none" />
+                        <span>{bp.dryRunSummary}</span>
+                      </p>
+                      <span class="flex-none font-mono text-[11px] text-ink-3">Opt-in · Cancel window · Quiet hours</span>
+                    </div>
+                  </div>
+                )
+              })
+            }
+          </div>
+        </div>
+      </div>
     </Reveal>
   </Container>
 </Section>
+
+<style>
+  /* Exact Reno workflow canvas tokens from packages/ui/components/workflows.css */
+  .wf-canvas {
+    background-image: radial-gradient(color-mix(in srgb, var(--ink-4) 50%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .wf-glyph {
+    color: var(--wf-tone);
+    background: color-mix(in srgb, var(--wf-tone) 11%, transparent);
+  }
+  .wf-glyph-sm {
+    color: var(--wf-tone);
+  }
+  [data-tone='trigger'] {
+    --wf-tone: var(--claude);
+  }
+  [data-tone='logic'] {
+    --wf-tone: var(--ok);
+  }
+  [data-tone='evidence'] {
+    --wf-tone: var(--brand);
+  }
+  [data-tone='action'] {
+    --wf-tone: var(--merge);
+  }
+  [data-tone='danger'] {
+    --wf-tone: var(--bad);
+  }
+
+  .wf-tile {
+    border: 2px solid var(--ink-4);
+    border-radius: var(--radius-frame);
+    transition:
+      border-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+  .wf-node[data-trigger] .wf-tile {
+    border-radius: 30px var(--radius-frame) var(--radius-frame) 30px;
+  }
+  .wf-node:hover .wf-tile {
+    border-color: var(--ink-3);
+  }
+  .wf-bolt {
+    color: var(--claude);
+  }
+  .wf-handle-in {
+    background: var(--ink-3);
+  }
+  .wf-handle-out {
+    background: var(--ink-3);
+  }
+  .wf-handle-out[data-tone='ok'] {
+    background: var(--ok);
+  }
+  .wf-handle-out[data-tone='bad'] {
+    background: var(--bad);
+  }
+  .wf-port-label {
+    color: var(--ink-3);
+    background: color-mix(in srgb, var(--panel-2) 92%, transparent);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .wf-port-label[data-tone='ok'] {
+    color: var(--ok);
+  }
+  .wf-port-label[data-tone='bad'] {
+    color: var(--bad);
+  }
+
+  .wf-edge-path {
+    fill: none;
+    stroke: var(--ink-4);
+    stroke-width: 2.25;
+    stroke-linecap: round;
+    transition: stroke 200ms ease;
+  }
+  .wf-edge-arrow {
+    fill: var(--ink-4);
+    stroke: var(--ink-4);
+    stroke-width: 1;
+    stroke-linejoin: round;
+    transition:
+      fill 200ms ease,
+      stroke 200ms ease;
+  }
+
+  /* Dry-run simulation state */
+  .wf-panel[data-dry-active] .wf-node[data-dry] .wf-tile {
+    border-color: var(--ok);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent);
+  }
+  .wf-panel[data-dry-active] .wf-node[data-dry] .wf-run-mark {
+    opacity: 1;
+  }
+  .wf-panel[data-dry-active] .wf-node:not([data-dry]) .wf-tile {
+    opacity: 0.55;
+  }
+  .wf-panel[data-dry-active] .wf-edge[data-dry] .wf-edge-path {
+    stroke: var(--ok);
+  }
+  .wf-panel[data-dry-active] .wf-edge[data-dry] .wf-edge-arrow {
+    fill: var(--ok);
+    stroke: var(--ok);
+  }
+  .wf-panel[data-dry-active] .wf-ask-line {
+    display: none;
+  }
+  .wf-panel[data-dry-active] .wf-dry-line {
+    display: flex;
+  }
+
+  .wf-panel {
+    transition:
+      opacity 260ms var(--ease-out-soft),
+      transform 260ms var(--ease-out-soft);
+  }
+  .wf-panel:not([data-active]) {
+    opacity: 0;
+    transform: translateY(6px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+</style>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-wf-demo]')
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-wf-tab]')]
+    const panels = [...root.querySelectorAll<HTMLElement>('[data-wf-panel]')]
+    const clearDry = () => {
+      panels.forEach((panel) => {
+        panel.removeAttribute('data-dry-active')
+        const label = panel.querySelector<HTMLElement>('[data-dry-label]')
+        if (label) label.textContent = 'Dry run'
+      })
+    }
+    const show = (index: number) => {
+      clearDry()
+      tabs.forEach((tab, i) => tab.setAttribute('aria-selected', String(i === index)))
+      panels.forEach((panel, i) => panel.toggleAttribute('data-active', i === index))
+    }
+    tabs.forEach((tab, i) => tab.addEventListener('click', () => show(i)))
+
+    panels.forEach((panel) => {
+      const btn = panel.querySelector<HTMLButtonElement>('[data-dry-run]')
+      const label = panel.querySelector<HTMLElement>('[data-dry-label]')
+      btn?.addEventListener('click', () => {
+        const active = panel.toggleAttribute('data-dry-active')
+        if (label) label.textContent = active ? 'Reset dry run' : 'Dry run'
+      })
+    })
+  }
+</script>

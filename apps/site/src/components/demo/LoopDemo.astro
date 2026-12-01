@@ -1,142 +1,257 @@
 ---
-import { Check, Database, X } from '@lucide/astro'
+import { Check, Database, GitBranch, RotateCcw, Undo2, Workflow } from '@lucide/astro'
 
 import Chip from '../ui/Chip.astro'
 import Logo from '../ui/Logo.astro'
 import Mark from '../ui/Mark.astro'
 
 /**
- * The idea in one picture: an agent looping with its permission prompts off
- * (left), and Reno recording, checking and flagging each action as it happens
- * (right). Nothing on the right ever pauses the left.
+ * The hero demo: three parallel agent sessions (two Claude Code sessions and Cursor) running
+ * with permission prompts off on the left, while Reno records every outbound
+ * action, runs governance workflows, flags destructive changes, and lets you
+ * undo mistakes in one click on the right.
  *
- * Each step shows at `data-at` milliseconds into the loop; `data-off` steps
- * hide at their time. Without scripts, or with reduced motion, the finished
- * state is shown and nothing moves. Every name here is made up.
+ * Each step reveals at `data-at` milliseconds into the loop; `data-off` hides
+ * an intermediate state at its timestamp. Without scripts, or with reduced
+ * motion, the finished state renders statically. Every name here is made up.
  */
-const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4400, slackRow: 5000, verdict: 6800, db: 8200, dbRow: 8800, linear: 10000, linearRow: 10600 }
+const T = {
+  claudePr: 250,
+  prRow: 850,
+  claudeSlack: 1850,
+  slackRow: 2450,
+  slackCard: 3150,
+  slackUndone: 5000,
+  cursorPush: 6300,
+  pushRow: 6950,
+  codexDb: 8250,
+  dbRow: 8900,
+  cursorLinear: 10100,
+  quietCount: 10650,
+}
 ---
 
-<div data-loop="" class="grid overflow-hidden rounded-[10px] bg-panel shadow-[0_30px_90px_-20px_rgb(9_12_40/0.55),0_0_0_1px_rgb(9_12_40/0.12)] md:grid-cols-[0.92fr_1.08fr]">
-  <!-- The agent: a terminal, dark in both themes. -->
+<div
+  data-loop=""
+  class="grid overflow-hidden rounded-[10px] bg-panel shadow-[0_30px_90px_-20px_rgb(9_12_40/0.55),0_0_0_1px_rgb(9_12_40/0.12)] md:grid-cols-[0.94fr_1.06fr]"
+>
+  <!-- Left: Three coding agents running concurrently, dark in both themes. -->
   <div class="flex min-w-0 flex-col bg-[#101217] text-[#d5d8de]">
-    <div class="flex h-10 items-center gap-2 border-b border-white/[0.07] px-4">
-      <span class="flex gap-1.5" aria-hidden="true">
-        <span class="size-2.5 rounded-full bg-white/15"></span>
-        <span class="size-2.5 rounded-full bg-white/15"></span>
-        <span class="size-2.5 rounded-full bg-white/15"></span>
-      </span>
-      <span class="ml-2 flex items-center gap-1.5 font-mono text-[11px] text-white/55">
-        <Logo name="claude" size={12} />
-        claude · ~/acme/web
+    <div class="flex h-10 items-center justify-between gap-2 border-b border-white/[0.07] px-4">
+      <div class="flex items-center gap-2.5">
+        <span class="flex gap-1.5" aria-hidden="true">
+          <span class="size-2.5 rounded-full bg-white/15"></span>
+          <span class="size-2.5 rounded-full bg-white/15"></span>
+          <span class="size-2.5 rounded-full bg-white/15"></span>
+        </span>
+        <span class="font-mono text-[11px] text-white/55">3 parallel sessions</span>
+      </div>
+      <span class="flex items-center -space-x-1">
+        <span class="grid size-5 place-items-center rounded-full border border-white/10 bg-[#181b21]"><Logo name="claude" size={11} /></span>
+        <span class="grid size-5 place-items-center rounded-full border border-white/10 bg-[#181b21]"><Logo name="claude" size={11} /></span>
+        <span class="grid size-5 place-items-center rounded-full border border-white/10 bg-[#181b21] text-white"><Logo name="cursor" size={11} /></span>
       </span>
     </div>
 
-    <ol class="flex flex-1 flex-col gap-3 p-4 font-mono text-[12px] leading-[1.6] md:p-5">
-      <li data-at={T.prompt} class="text-white"><span class="text-white/40">&gt; </span>Fix the checkout timeouts in CHECKOUT-42, then tell #releases.</li>
-      <li data-at={T.edit}>
-        <span class="text-[#e8875f]">⏺</span> Edit(src/checkout/retry.ts)
-        <span class="block pl-4 text-white/45">⎿ 12 lines added</span>
-      </li>
-      <li data-at={T.push}><span class="text-[#e8875f]">⏺</span> Bash(git push -u origin fix/checkout-timeouts)</li>
-      <li data-at={T.pr}>
-        <span class="text-[#e8875f]">⏺</span> github.create_pull_request(acme/web)
-        <span class="block pl-4 text-white/45">⎿ Opened #318</span>
-      </li>
-      <li data-at={T.slack}>
-        <span class="text-[#e8875f]">⏺</span> slack.send_message(#releases)
-        <span class="block pl-4 text-white/45">⎿ “Checkout timeouts are fixed. #318 is merged and CI is green.”</span>
-      </li>
-      <li data-at={T.db} class="break-words"><span class="text-[#e8875f]">⏺</span> Bash(psql "$PROD_DATABASE_URL" -c "drop table legacy_orders")</li>
-      <li data-at={T.linear}>
-        <span class="text-[#e8875f]">⏺</span> linear.update_issue(ENG-214)
-        <span class="block pl-4 text-white/45">⎿ Moved to Done</span>
-      </li>
-    </ol>
+    <div class="flex flex-1 flex-col gap-2.5 p-3.5 font-mono text-[11.5px] leading-[1.55] md:p-4">
+      <!-- Session 1: Claude Code -->
+      <div class="rounded-[7px] border border-white/[0.08] bg-white/[0.025] p-3">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="flex items-center gap-1.5 font-medium text-white">
+            <Logo name="claude" size={12} />
+            Claude Code
+          </span>
+          <span class="truncate text-white/40">acme/web · fix/checkout</span>
+        </div>
+        <ol class="mt-2 grid gap-1.5">
+          <li data-at={T.claudePr}>
+            <span class="text-[#e8875f]">⏺</span> github.create_pull_request
+            <span class="block pl-4 text-white/45">⎿ Opened #318 → main</span>
+          </li>
+          <li data-at={T.claudeSlack}>
+            <span class="text-[#e8875f]">⏺</span> slack.send_message(#customers)
+            <span class="block pl-4 text-white/45">⎿ “Checkout retry fix is live in prod.”</span>
+          </li>
+        </ol>
+      </div>
 
-    <div class="flex items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-2.5 font-mono text-[11px] md:px-5">
+      <!-- Session 2: Claude Code (second parallel session) -->
+      <div class="rounded-[7px] border border-white/[0.08] bg-white/[0.025] p-3">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="flex items-center gap-1.5 font-medium text-white">
+            <Logo name="claude" size={12} />
+            Claude Code
+          </span>
+          <span class="truncate text-white/40">acme/api · main</span>
+        </div>
+        <ol class="mt-2 grid gap-1.5">
+          <li data-at={T.cursorPush}>
+            <span class="text-[#e8875f]">⏺</span> Bash(git push origin main)
+            <span class="block pl-4 text-white/45">⎿ 3 commits pushed straight to main</span>
+          </li>
+          <li data-at={T.cursorLinear}>
+            <span class="text-[#e8875f]">⏺</span> linear.update_issue(ENG-214)
+            <span class="block pl-4 text-white/45">⎿ Moved to Done</span>
+          </li>
+        </ol>
+      </div>
+
+      <!-- Session 3: Cursor -->
+      <div class="rounded-[7px] border border-white/[0.08] bg-white/[0.025] p-3">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="flex items-center gap-1.5 font-medium text-white">
+            <Logo name="cursor" size={12} class="text-white" />
+            Cursor
+          </span>
+          <span class="truncate text-white/40">acme/infra · cleanup</span>
+        </div>
+        <ol class="mt-2 grid gap-1.5">
+          <li data-at={T.codexDb} class="break-words">
+            <span class="text-[#7aa2ff]">⏺</span> Bash(psql "$PROD_DB" -c "drop table legacy_orders")
+          </li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-2.5 font-mono text-[11px]">
       <span class="text-[#f2b54a]">⏵⏵ permission prompts off</span>
-      <span class="flex items-center gap-1.5 text-white/45"><span class="loop-spin text-[#e8875f]" aria-hidden="true">✻</span> Looping</span>
+      <span class="flex items-center gap-1.5 text-white/50">
+        <span class="loop-spin text-[#98a4ff]" aria-hidden="true">✻</span>
+        Running in parallel
+      </span>
     </div>
   </div>
 
-  <!-- Reno: the app's own look, in the page's theme. -->
+  <!-- Right: Reno governance inbox, in the page's theme. -->
   <div class="flex min-w-0 flex-col border-t border-line bg-panel md:border-t-0 md:border-l">
-    <div class="flex h-10 items-center justify-between border-b border-line px-4">
+    <div class="flex h-10 items-center justify-between gap-2 border-b border-line px-4">
       <span class="flex items-center gap-2 text-[13px] font-semibold text-ink">
         <Mark size={18} />
         In your name
       </span>
-      <span class="flex items-center gap-1.5 text-[11px] text-ink-3">
-        <span class="live-dot size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
-        Recording
-      </span>
+      <div class="flex items-center gap-2.5">
+        <span class="flex items-center gap-1.5 text-[11px] text-ink-3">
+          <span class="live-dot size-1.5 rounded-full bg-ok" aria-hidden="true"></span>
+          Recording
+        </span>
+        <button
+          type="button"
+          data-loop-replay=""
+          aria-label="Replay demo"
+          class="grid size-6 place-items-center rounded-(--radius-input) text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+        >
+          <RotateCcw size={12} />
+        </button>
+      </div>
     </div>
 
     <ul class="flex flex-1 flex-col">
+      <!-- Row 1: Quietly recorded PR from Claude Code -->
       <li data-at={T.prRow} class="flex items-start gap-3 border-b border-line-2 px-4 py-3">
         <Logo name="github" size={18} class="mt-0.5 text-ink" />
         <div class="min-w-0 flex-1">
           <p class="truncate text-[13px] font-medium text-ink">Opened pull request #318</p>
-          <p class="truncate font-mono text-[11px] text-ink-3">fix/checkout-timeouts → main</p>
+          <p class="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-ink-3">
+            <Logo name="claude" size={11} />
+            <span>Claude Code</span>
+            <span aria-hidden="true">·</span>
+            <span class="truncate font-mono">fix/checkout → main</span>
+          </p>
         </div>
         <Chip>Recorded</Chip>
       </li>
 
+      <!-- Row 2: Sensitive channel message flagged by workflow + one-click Undo -->
       <li data-at={T.slackRow} class="relative isolate border-b border-line-2 px-4 py-3">
-        <!-- The tint marks the row as flagged, so it arrives with the verdict, not with the row. -->
-        <span data-at={T.verdict} class="flag-tint absolute inset-0 -z-10 bg-selected/60" aria-hidden="true"></span>
+        <span data-at={T.slackCard} class="flag-tint absolute inset-0 -z-10 bg-selected/60" aria-hidden="true"></span>
         <div class="flex items-start gap-3">
           <Logo name="slack" size={18} class="mt-0.5" />
           <div class="min-w-0 flex-1">
-            <p class="truncate text-[13px] font-medium text-ink">Sent a message in #releases</p>
-            <p class="truncate text-[11px] text-ink-3">You · via Claude Code</p>
+            <p class="truncate text-[13px] font-medium text-ink">Sent a message in #customers</p>
+            <p class="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-ink-3">
+              <Logo name="claude" size={11} />
+              <span>You via Claude Code</span>
+              <span aria-hidden="true">·</span>
+              <span>Sensitive channel</span>
+            </p>
           </div>
           <span class="grid justify-items-end">
-            <Chip tone="info" data-at={T.slackRow} data-off={T.verdict} class="[grid-area:1/1]">Checking…</Chip>
-            <Chip tone="warn" data-at={T.verdict} class="[grid-area:1/1]">Partly true</Chip>
+            <Chip tone="warn" data-at={T.slackRow} data-off={T.slackUndone} class="[grid-area:1/1]">Needs review</Chip>
+            <Chip tone="ok" data-at={T.slackUndone} class="[grid-area:1/1]">Undone</Chip>
           </span>
         </div>
-        <!-- The evidence opens below the row once the check is done; until then the row is compact. -->
-        <div data-at={T.verdict + 150} class="expand grid">
-        <div class="min-h-0 overflow-hidden">
-        <div class="mt-2.5 ml-[30px] grid gap-1.5 rounded-(--radius-card) border border-line bg-panel p-2.5 text-[12px]">
-          <p class="flex items-start gap-2">
-            <X size={14} class="mt-0.5 flex-none text-bad" stroke-width={2.4} />
-            <span class="min-w-0"><span class="text-ink">“#318 is merged”</span> <span class="text-ink-3">· still open on GitHub</span></span>
-          </p>
-          <p class="flex items-start gap-2">
-            <Check size={14} class="mt-0.5 flex-none text-ok" stroke-width={2.4} />
-            <span class="min-w-0"><span class="text-ink">“CI is green”</span> <span class="text-ink-3">· 14 of 14 checks passed</span></span>
-          </p>
-          <span class="mt-1 flex flex-wrap gap-1.5">
-            <span class="inline-flex h-6 items-center rounded-(--radius-input) bg-ink px-2 text-[11px] font-medium text-panel">Reply in the thread</span>
-            <span class="inline-flex h-6 items-center rounded-(--radius-input) border border-line px-2 text-[11px] font-medium text-ink">Delete message</span>
-          </span>
-        </div>
-        </div>
+
+        <div data-at={T.slackCard} class="expand grid">
+          <div class="min-h-0 overflow-hidden">
+            <div class="mt-2.5 ml-[30px] grid gap-2 rounded-(--radius-card) border border-line bg-panel p-2.5 text-[12px]">
+              <p class="flex items-center gap-1.5 text-[11.5px] text-ink-2">
+                <Workflow size={13} class="flex-none text-brand" />
+                <span>Workflow <span class="font-medium text-ink">Sensitive channels</span> flagged this and pinged <span class="font-mono text-ink">#ops</span></span>
+              </p>
+              <div class="grid">
+                <span
+                  data-at={T.slackCard}
+                  data-off={T.slackUndone}
+                  class="flex flex-wrap items-center gap-1.5 [grid-area:1/1]"
+                >
+                  <span class="inline-flex h-6 items-center gap-1 rounded-(--radius-input) bg-bad px-2 text-[11px] font-medium text-white">
+                    <Undo2 size={11} />
+                    Delete message
+                  </span>
+                  <span class="inline-flex h-6 items-center rounded-(--radius-input) border border-line px-2 text-[11px] font-medium text-ink">
+                    Mark reviewed
+                  </span>
+                </span>
+                <p
+                  data-at={T.slackUndone}
+                  class="flex items-center gap-1.5 text-[11.5px] font-medium text-ok [grid-area:1/1]"
+                >
+                  <Check size={13} stroke-width={2.5} />
+                  Deleted in #customers as you · confirmed in Slack
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </li>
 
-      <li data-at={T.dbRow} class="flex items-start gap-3 border-b border-line-2 px-4 py-3">
+      <!-- Row 3: Direct push to main caught by workflow (Claude Code session 2) -->
+      <li data-at={T.pushRow} class="flex items-start gap-3 border-b border-line-2 px-4 py-3">
+        <span class="mt-0.5 grid size-[18px] flex-none place-items-center rounded-(--radius-chip) bg-warn-bg text-warn">
+          <GitBranch size={13} />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[13px] font-medium text-ink">Pushed 3 commits straight to main</p>
+          <p class="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-ink-3">
+            <Logo name="claude" size={11} />
+            <span>Claude Code</span>
+            <span aria-hidden="true">·</span>
+            <span>Flagged by “Pushes to main”</span>
+          </p>
+        </div>
+        <Chip tone="warn">Workflow</Chip>
+      </li>
+
+      <!-- Row 4: Production database drop flagged (Cursor) -->
+      <li data-at={T.dbRow} class="flex items-start gap-3 px-4 py-3">
         <Database size={18} class="mt-0.5 flex-none text-bad" />
         <div class="min-w-0 flex-1">
           <p class="truncate text-[13px] font-medium text-ink">Dropped table legacy_orders</p>
-          <p class="truncate text-[11px] text-ink-3">Production · flagged for you, no undo for databases</p>
+          <p class="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-ink-3">
+            <Logo name="cursor" size={11} class="text-ink-2" />
+            <span>Cursor</span>
+            <span aria-hidden="true">·</span>
+            <span>Production · no DB credentials needed</span>
+          </p>
         </div>
         <Chip tone="bad">Destructive</Chip>
       </li>
-
-      <li data-at={T.linearRow} class="flex items-start gap-3 px-4 py-3">
-        <Logo name="linear" size={18} class="mt-0.5 text-ink" />
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-[13px] font-medium text-ink">Moved ENG-214 to Done</p>
-          <p class="truncate text-[11px] text-ink-3">Checkout times out on slow cards</p>
-        </div>
-        <Chip>Recorded</Chip>
-      </li>
     </ul>
-    <p class="border-t border-line-2 px-4 py-2.5 text-[11px] text-ink-3">Edits, reads and your chat with the agent stay on your machine.</p>
+
+    <div class="flex items-center justify-between gap-3 border-t border-line-2 px-4 py-2.5 text-[11px] text-ink-3">
+      <span class="truncate">Code edits, reads &amp; chats stay local.</span>
+      <span data-at={T.quietCount} class="flex-none font-mono text-[10.5px] text-ink-2">+1 quiet (ENG-214)</span>
+    </div>
   </div>
 </div>
 
@@ -150,15 +265,15 @@ const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4
   :global(.js) [data-loop] [data-off][data-gone] {
     opacity: 0;
     transform: translateY(6px);
+    pointer-events: none;
   }
-  /* The evidence panel opens in height, so the row grows into it instead of waiting with an empty gap. */
   .expand {
     grid-template-rows: 1fr;
   }
   :global(.js) [data-loop] .expand {
     transition:
-      grid-template-rows 560ms var(--ease-out-soft),
-      opacity 420ms var(--ease-out-soft) 120ms;
+      grid-template-rows 540ms var(--ease-out-soft),
+      opacity 420ms var(--ease-out-soft) 100ms;
   }
   :global(.js) [data-loop] .expand:not([data-on]) {
     grid-template-rows: 0fr;
@@ -169,7 +284,7 @@ const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4
   }
   .loop-spin {
     display: inline-block;
-    animation: spin 2.4s linear infinite;
+    animation: spin 2.6s linear infinite;
   }
   .live-dot {
     animation: pulse 1.8s ease-in-out infinite;
@@ -187,10 +302,10 @@ const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4
 </style>
 
 <script>
-  // Plays the loop while it's on screen, and starts over a few seconds after the last step.
   const root = document.querySelector<HTMLElement>('[data-loop]')
   if (root) {
     const steps = [...root.querySelectorAll<HTMLElement>('[data-at]')]
+    const replay = root.querySelector<HTMLButtonElement>('[data-loop-replay]')
     const finish = () =>
       steps.forEach((step) => {
         step.toggleAttribute('data-on', true)
@@ -203,10 +318,17 @@ const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4
       let visible = false
       let running = false
       const timers: number[] = []
+      const clear = () => {
+        while (timers.length) window.clearTimeout(timers.pop())
+        running = false
+      }
       const play = () => {
+        clear()
         running = true
-        steps.forEach((step) => step.removeAttribute('data-on'))
-        steps.forEach((step) => step.removeAttribute('data-gone'))
+        steps.forEach((step) => {
+          step.removeAttribute('data-on')
+          step.removeAttribute('data-gone')
+        })
         for (const step of steps) {
           timers.push(window.setTimeout(() => step.toggleAttribute('data-on', true), Number(step.dataset.at)))
           if (step.dataset.off) timers.push(window.setTimeout(() => step.toggleAttribute('data-gone', true), Number(step.dataset.off)))
@@ -216,9 +338,10 @@ const T = { prompt: 200, edit: 1100, push: 2000, pr: 2900, prRow: 3500, slack: 4
             timers.length = 0
             running = false
             if (visible) play()
-          }, last + 5200),
+          }, last + 5000),
         )
       }
+      replay?.addEventListener('click', () => play())
       new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting
         if (visible && !running) play()
