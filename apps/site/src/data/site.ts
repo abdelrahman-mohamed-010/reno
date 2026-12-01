@@ -24,7 +24,7 @@ export const nav = [
 ]
 
 export const site = {
-  title: 'Reno: run multiple agents, govern what they do in your name',
+  title: 'Reno — Run parallel coding agents without risking your name or production',
   description:
-    'Open source. Run Claude Code, Cursor and Codex CLI in parallel, see every external action they take in your name, undo mistakes in one click, and automate guardrails with workflows.',
+    'Open source. Run Claude Code, Cursor and Codex CLI in parallel with permission prompts off. Reno captures every pull request, Slack message, deploy and database write in one inbox, with one-click Undo and automated guardrails.',
 }
