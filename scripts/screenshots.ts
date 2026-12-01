@@ -67,7 +67,7 @@ const timelines: Record<string, unknown[]> = {
 };
 
 // The workflow on the canvas: guard production database changes with immediate alerts, email on drops, and a 30-minute reminder.
-const opsChannel = { kind: 'channel', id: 'C0OPS99', name: 'ops', team: 'T0ACME' };
+const opsChannel = { kind: 'channel' as const, id: 'C0OPS99', name: 'ops', team: 'T0ACME' };
 const definition = branches([
   { key: 'trigger', type: 'trigger.action', at: [0, 0], settings: { apps: ['database'], categories: ['database_destructive', 'database_production'] } },
   { key: 'mark', type: 'act.mark', at: [1, 0], after: ['trigger'], settings: { as: 'attention' } },

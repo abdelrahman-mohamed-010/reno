@@ -15,12 +15,18 @@ const svg = (body: string, extra = '') => `<svg xmlns="http://www.w3.org/2000/sv
 /** The app icon: the mark on an ink tile. `bleed` fills the whole square, for platforms that round corners themselves. */
 const tile = (bleed = false) => svg(`<rect width="32" height="32" rx="${bleed ? 0 : 7}" fill="${ink}"/>${chevrons('#fff')}`);
 
+const alertDot = '#e5484d';
+const maskedChevrons = (color: string, ghost = 0.4) =>
+  `<defs><mask id="cut"><rect width="32" height="32" fill="#fff"/><circle cx="25" cy="7" r="6.4" fill="#000"/></mask></defs><g mask="url(#cut)">${chevrons(color, ghost)}</g><circle cx="25" cy="7" r="4.6" fill="${alertDot}"/>`;
+
 // The bare mark follows the viewer's theme: ink on light, light on dark. Used for the browser tab, READMEs and docs.
-const themed = svg(chevrons(ink).replaceAll(`stroke="${ink}"`, 'class="m"'),
-  `<style>.m{stroke:${ink}}@media (prefers-color-scheme:dark){.m{stroke:${paper}}}</style>`);
+const themeStyle = `<style>.m{stroke:${ink}}@media (prefers-color-scheme:dark){.m{stroke:${paper}}}</style>`;
+const themed = svg(chevrons(ink).replaceAll(`stroke="${ink}"`, 'class="m"'), themeStyle);
+const themedAlert = svg(maskedChevrons(ink).replaceAll(`stroke="${ink}"`, 'class="m"'), themeStyle);
 
 const files: Record<string, string> = {
   'reno.svg': themed,
+  'reno-alert.svg': themedAlert,
   'reno-mark.svg': themed,
   'reno-mark-dark.svg': svg(chevrons(ink, 0.32)),
   'reno-mark-light.svg': svg(chevrons(paper, 0.35)),
@@ -52,13 +58,16 @@ async function png(markup: string, size: number) {
   return page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
 }
 try {
+  const alertDark = svg(maskedChevrons(ink, 0.32));
   const pngs = {
     // The .ico is for older browsers, which can't switch with the theme: ink on transparent, like the tab icon in light mode.
     'favicon-16.png': await png(files['reno-mark-dark.svg'], 16), 'favicon-32.png': await png(files['reno-mark-dark.svg'], 32), 'favicon-48.png': await png(files['reno-mark-dark.svg'], 48),
+    'favicon-alert-16.png': await png(alertDark, 16), 'favicon-alert-32.png': await png(alertDark, 32), 'favicon-alert-48.png': await png(alertDark, 48),
     'apple-touch-icon.png': await png(tile(true), 180),
     'icon-192.png': await png(tile(), 192), 'icon-512.png': await png(tile(), 512), 'icon-maskable-512.png': await png(tile(true), 512),
   };
   writeFileSync(resolve(out, 'favicon.ico'), ico([16, 32, 48].map((size) => ({ size, png: pngs[`favicon-${size}.png` as keyof typeof pngs] }))));
+  writeFileSync(resolve(out, 'favicon-alert.ico'), ico([16, 32, 48].map((size) => ({ size, png: pngs[`favicon-alert-${size}.png` as keyof typeof pngs] }))));
   for (const [name, data] of Object.entries(pngs)) if (!name.startsWith('favicon-')) writeFileSync(resolve(out, name), data);
 } finally { await browser.close(); }
 
