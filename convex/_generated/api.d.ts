@@ -35,6 +35,7 @@ import type * as http from "../http.js";
 import type * as inbox_cleanup from "../inbox/cleanup.js";
 import type * as inbox_commentEdits from "../inbox/commentEdits.js";
 import type * as inbox_comments from "../inbox/comments.js";
+import type * as inbox_exports from "../inbox/exports.js";
 import type * as inbox_items from "../inbox/items.js";
 import type * as inbox_lib_commentSource from "../inbox/lib/commentSource.js";
 import type * as inbox_lib_githubComments from "../inbox/lib/githubComments.js";
@@ -143,6 +144,7 @@ declare const fullApi: ApiFromModules<{
   "inbox/cleanup": typeof inbox_cleanup;
   "inbox/commentEdits": typeof inbox_commentEdits;
   "inbox/comments": typeof inbox_comments;
+  "inbox/exports": typeof inbox_exports;
   "inbox/items": typeof inbox_items;
   "inbox/lib/commentSource": typeof inbox_lib_commentSource;
   "inbox/lib/githubComments": typeof inbox_lib_githubComments;

@@ -66,7 +66,7 @@ export function AccountPanel() {
     </PanelPage>
 
     <PanelPage value="notifications" title="Notifications" description="Alerts Reno shows you directly. Slack and email alerts are workflows.">
-      <SettingsGroup title="Browser" description="Saved in this browser, and shown only while Reno is open in a tab.">
+      <SettingsGroup title="Browser" description="Saved in this browser, and active only while Reno is open in a tab.">
         <SettingRow label="Notify me when something needs attention" description={!alerts.supported ? 'This browser can’t show notifications.'
           : alerts.permission === 'denied' ? 'Your browser blocks notifications from Reno. Allow them in this site’s settings (the icon left of the address), then turn this on.'
             : alerts.on ? 'On: when a new action lands in Needs attention and Reno’s tab isn’t in front, a notification shows it. Click it to open the item.'
@@ -76,6 +76,15 @@ export function AccountPanel() {
         </SettingRow>
         {alerts.on && <SettingRow label="Test notification" description="Shows one now, so you can see what they look like.">
           <Button size="sm" onClick={alerts.test}><Icon name="bell" size={14}/>Send a test</Button>
+        </SettingRow>}
+        <SettingRow label="Play a sound when something needs attention" description={!alerts.sound.supported ? 'This browser can’t play alert sounds.'
+          : alerts.sound.on ? 'On: plays a subtle chime when a new action lands in Needs attention while you’re in another window — even if OS banners are muted.'
+            : 'Off. Works independently of browser notifications, with no permission prompt.'}>
+          <Switch label="Play a sound when something needs attention" checked={alerts.sound.on} disabled={!alerts.sound.supported}
+            onChange={alerts.sound.toggle}/>
+        </SettingRow>
+        {alerts.sound.on && <SettingRow label="Test sound" description="Plays the chime once at its normal volume.">
+          <Button size="sm" onClick={() => void alerts.sound.test()}><Icon name="volume" size={14}/>Play test sound</Button>
         </SettingRow>}
       </SettingsGroup>
     </PanelPage>

@@ -103,9 +103,12 @@ export function ActivityByline({ agent, identity, chips, date, time }: {
   </>;
 }
 
-export function ActivitySection({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
+export function ActivitySection({ title, detail, actions, children }: { title: string; detail?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return <section className="reviewSection">
-    <div className="sectionLabel"><h2>{title}</h2>{detail && <span>{detail}</span>}</div>
+    <div className="sectionLabel">
+      <h2>{title}</h2>
+      {(detail || actions) && <div className="sectionMeta">{detail && <span>{detail}</span>}{actions}</div>}
+    </div>
     {children}
   </section>;
 }

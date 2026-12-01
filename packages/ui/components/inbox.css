@@ -458,12 +458,19 @@ a.sessionTag:hover {
   @apply font-semibold;
   @apply text-[length:var(--text-sm)];
 }
-.sectionLabel > span {
+.sectionLabel > span, .sectionMeta > span {
   @apply min-w-0;
   @apply max-w-full;
   @apply overflow-hidden;
   @apply text-ellipsis;
   @apply whitespace-nowrap;
+}
+.sectionMeta {
+  @apply flex;
+  @apply items-center;
+  @apply gap-(--space-3);
+  @apply min-w-0;
+  @apply max-w-full;
 }
 .properties {
   @apply [border:1px_solid_var(--line)];

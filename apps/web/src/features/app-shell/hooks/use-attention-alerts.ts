@@ -2,25 +2,28 @@ import { useEffect, useRef } from 'react';
 import { useQuery } from 'convex/react';
 import { useNavigate } from 'react-router';
 import { displayTitle, flagReasons, plainPreview, type Action } from '@reno/core';
-import { alertsReady, useAlertsSwitch } from '@/hooks/use-browser-alerts';
+import { alertSoundReady, alertsReady, useAlertSoundSwitch, useAlertsSwitch } from '@/hooks/use-browser-alerts';
+import { playAlertSound } from '@/lib/alert-sound';
 import { api, type Id } from '@/lib/convex';
 import { routes, withQuery, workspaceHref } from '@/lib/routing';
 
 const watched = 10;
 
 /**
- * While this tab is open and not in front, shows a browser notification for each new item in Needs attention
- * (one summary when several arrive together). Clicking one brings the tab back and opens the item.
- * The shell remounts per workspace, so this watches one workspace for its whole life.
+ * While this tab is open and not focused, alerts for each new item in Needs attention (browser notification and/or
+ * subtle sound chime, depending on the person's settings). Clicking a notification brings the tab back and opens the
+ * item. The shell remounts per workspace, so this watches one workspace for its whole life.
  */
 export function useAttentionAlerts(workspaceId?: Id<'workspaces'>) {
   const navigate = useNavigate();
-  const on = useAlertsSwitch((state) => state.on);
-  const feed = useQuery(api.inbox.items.list, on ? {
+  const notifyOn = useAlertsSwitch((state) => state.on);
+  const soundOn = useAlertSoundSwitch((state) => state.on);
+  const active = notifyOn || soundOn;
+  const feed = useQuery(api.inbox.items.list, active ? {
     workspaceId, attention: true, apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: watched },
   } : 'skip');
-  // What was already in Needs attention when watching started, so only new items notify. When the newest few were all
-  // watched, an older item can slide into view as others are reviewed elsewhere: `floor` keeps that from notifying.
+  // What was already in Needs attention when watching started, so only new items alert. When the newest few were all
+  // watched, an older item can slide into view as others are reviewed elsewhere: `floor` keeps that from alerting.
   const seen = useRef<{ ids: Set<string>; floor: number }>(undefined);
 
   useEffect(() => {
@@ -33,7 +36,9 @@ export function useAttentionAlerts(workspaceId?: Id<'workspaces'>) {
     const fresh = items.filter(({ id, at }) => !known.has(id) && at >= before);
     for (const { id } of items) known.add(id);
     seen.current.floor = floor;
-    if (!fresh.length || !alertsReady() || (document.visibilityState === 'visible' && document.hasFocus())) return;
+    if (!fresh.length || (document.visibilityState === 'visible' && document.hasFocus())) return;
+    if (alertSoundReady()) void playAlertSound();
+    if (!alertsReady()) return;
     const open = (item?: Action) => {
       window.focus();
       const query = new URLSearchParams(item ? { item: item.id } : {});
