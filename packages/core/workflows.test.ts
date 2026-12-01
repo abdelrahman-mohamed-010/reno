@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyDraftOp, approvedFirst, sameDefinition, canConnect, checkWorkflow, describeDraft, fieldsFor, fillMessage, messageProblem, nodeCatalog, tidyLayout, defaultNodeSettings, defaultSettings, eventKey, eventTopic, evaluateCondition, executionOrder, flagLabel,
+  applyDraftOp, approvedFirst, sameDefinition, canConnect, checkWorkflow, describeDraft, fieldsFor, fillMessage, formatSessionDuration, messageProblem, nodeCatalog, tidyLayout, defaultNodeSettings, defaultSettings, eventKey, eventTopic, evaluateCondition, executionOrder, flagLabel,
   flagReasons, isSensitive, nextScheduledRun, nodeTypes, notificationWorkflows, parseDefinition, quietHours, templateGroups, triggerMatches, withoutLegacyNotifications,
   workflowDefinition, workflowFacts, workflowTemplates, zonedInstant, type Action, type ConditionRule, type NodeType, type ReadinessContext,
   type DraftOp, type WorkflowDefinition, type WorkflowFacts, type WorkflowNode,
@@ -433,8 +433,15 @@ describe('message headlines', () => {
     expect(messageProblem('{claim}', ['item'])).toBe('{claim} needs a claim, and this workflow’s trigger doesn’t have one.');
     expect(messageProblem('{claim} in {repository}', ['item', 'claim'])).toBeUndefined();
     expect(fieldsFor([])).toEqual(['workflow', 'workspace', 'link']);
+    expect(fieldsFor(['session'])).toEqual(['workflow', 'workspace', 'link', 'repository', 'agent', 'branch', 'action_count', 'attention_count', 'duration']);
+    expect(messageProblem('{agent} on {repository} ({branch}): {action_count} actions ({attention_count} flagged) in {duration}', ['session'])).toBeUndefined();
+    expect(messageProblem('{action_count}', ['item', 'session'])).toBe('{action_count} needs a session summary, and this workflow’s trigger doesn’t have one.');
     const slack = graph([node('t', 'trigger.schedule'), node('s', 'act.slack', { to: slackTo, note: 'About {repository}' })], [edge('t', 's')]);
-    expect(checkWorkflow(slack, everything)).toEqual([{ nodeId: 's', field: 'note', message: '{repository} needs a captured action, and this workflow’s trigger doesn’t have one.' }]);
+    expect(checkWorkflow(slack, everything)).toEqual([{ nodeId: 's', field: 'note', message: '{repository} needs a captured action or a session, and this workflow’s trigger doesn’t have one.' }]);
+    expect(formatSessionDuration(0, 30_000)).toBe('< 1m');
+    expect(formatSessionDuration(0, 18 * 60_000)).toBe('18m');
+    expect(formatSessionDuration(0, 90 * 60_000)).toBe('1h 30m');
+    expect(formatSessionDuration(0, 120 * 60_000)).toBe('2h');
   });
 });
 

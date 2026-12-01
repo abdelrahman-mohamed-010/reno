@@ -25,6 +25,7 @@ export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, eve
   ]);
   let rows: Doc<'actions'>[] = [];
   let partial = false;
+  let sessionId = event.type === 'session' ? event.sessionId : undefined;
   if (event.type === 'session') {
     rows = (await ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', event.sessionId)).take(150));
@@ -33,13 +34,22 @@ export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, eve
     rows = await ctx.db.query('actions').withIndex('by_user_workspace_at', (q) =>
       q.eq('userId', userId).eq('workspaceId', workspaceId).gte('at', event.since).lt('at', event.at)).order('desc').take(limit);
     partial = rows.length === limit;
+  } else if ('actionId' in event) {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', event.actionId)).unique();
+    if (item && item.workspaceId === workspaceId) sessionId = item.sessionId;
   }
+  const sessionRow = sessionId
+    ? await ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique()
+    : null;
+  const session = sessionRow && sessionRow.workspaceId === workspaceId
+    ? { repo: sessionRow.repo, branch: sessionRow.branch, folder: sessionRow.folder, startedAt: sessionRow.startedAt, endedAt: sessionRow.endedAt }
+    : undefined;
   return {
     settings: row?.settings ?? defaultSettings, name: workspace?.name ?? row?.personalName ?? 'Personal',
     email: user?.email, emailEnabled: Boolean(email?.sender) || emailAuthConfigured(),
     emailSender: email?.sender ? { _id: email._id, encryptedToken: email.encryptedToken, sender: email.sender, error: email.error } : null,
     slack: slack && { _id: slack._id, encryptedToken: slack.encryptedToken, team: slack.team, error: slack.error },
-    actions: rows.map(toAction), partial, time,
+    actions: rows.map(toAction), partial, time, session,
   };
 }
 

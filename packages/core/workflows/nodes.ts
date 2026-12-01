@@ -83,8 +83,8 @@ export type SlackTarget = z.infer<typeof slackTarget>;
 const delivery = {
   /** During quiet hours, wait until they end, or send anyway. */
   quietHours: z.enum(['wait', 'send']).default('wait'),
-  /** Your headline above Reno's message, with fields such as {repository} (workflows/message.ts). */
-  note: z.string().max(280).default(''),
+  /** Your headline or custom intro above Reno's message, with fields such as {repository} or {branch} (workflows/message.ts). */
+  note: z.string().max(1000).default(''),
   /** Detailed: Reno's whole message (evidence, correction, summary). Short: one line and the link. */
   format: z.enum(['detailed', 'short']).default('detailed'),
 };
