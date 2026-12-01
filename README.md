@@ -6,6 +6,7 @@
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
   <a href="https://github.com/abdelrahman-mohamed-010/reno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/abdelrahman-mohamed-010/reno/actions/workflows/ci.yml/badge.svg"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
+  <a href="https://tally.so/r/5X1x9N"><img alt="Reno Cloud Waitlist" src="https://img.shields.io/badge/Reno%20Cloud-Join%20waitlist-15171c"></a>
 </p>
 
 <picture>
@@ -39,7 +40,7 @@ Works with **Claude Code**, **Cursor** and **Codex CLI**; connects with **GitHub
 
 ## Get started
 
-**Reno Cloud:** a hosted version is coming soon.
+**Reno Cloud:** skip self-hosting — [join the early access waitlist](https://tally.so/r/5X1x9N).
 
 **Run your own:** deploy to Vercel and Convex, with your own keys, in about 10 minutes. Follow [docs/self-hosting.md](docs/self-hosting.md).
 
