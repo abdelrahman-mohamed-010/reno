@@ -2,6 +2,7 @@ import {
   Button, Field, Form, FormActions, GroupByMenu, Hint, Icon, IconButton, Input, Keys, Popover, PopoverContent, PopoverPortal, PopoverTrigger,
 } from '@reno/ui';
 import { useListDelete } from '../hooks/use-list-delete';
+import { useListExport } from '../hooks/use-list-export';
 import { ListMenu } from './list-menu';
 import { useShell } from '@/features/app-shell';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
@@ -37,7 +38,9 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const listName = view.current?.name ?? viewTitle;
   const filters = { attention, apps, sessions, search, advanced, date, workspaceId, changeFilters, changeDate, clearAdvancedFilters };
   const reviewLabel = exhausted ? 'Mark all reviewed' : 'Mark these reviewed';
-  const cleanup = useListDelete(listArgs, { where: filtered ? 'that match your filters' : `in ${listName}`, empty: exhausted && count === 0 });
+  const empty = exhausted && count === 0;
+  const cleanup = useListDelete(listArgs, { where: filtered ? 'that match your filters' : `in ${listName}`, empty });
+  const exporter = useListExport(listArgs, { view: listName, empty });
 
   return <InboxLayout compact={compact} expanded={layout.expanded} listPanel={layout.listPanel} onListResize={layout.resizeList}
     list={<section className="inbox" data-density={density} aria-label={viewTitle}>
@@ -45,7 +48,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
         <h1>{listName} {total !== undefined && <span>{total}</span>}</h1>
-        <ListMenu cleanup={cleanup} review={{ label: reviewLabel, enabled: hasUnreviewed, run: markLoadedReviewed }}/>
+        <ListMenu cleanup={cleanup} review={{ label: reviewLabel, enabled: hasUnreviewed, run: markLoadedReviewed }} onExport={exporter}/>
         <span className="inboxTools">
           <IconButton icon="checks" label={reviewLabel} aria-disabled={!hasUnreviewed || undefined} onClick={hasUnreviewed ? markLoadedReviewed : undefined}/>
           <FeedFilterMenu {...filters}/>

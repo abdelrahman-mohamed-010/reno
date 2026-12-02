@@ -1,8 +1,8 @@
 import {
   ArrowLeft, ArrowUpRight, Bold, BookOpen, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Code2,
-  ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
+  ChevronUp, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock3, Copy, Database, Download, EllipsisVertical, ExternalLink, Info, Maximize2, Minimize2,
   Ellipsis, Eye, FolderOpen, GitBranch, GitPullRequest, Github, Inbox, Italic, Laptop, Layers, LayoutGrid, Link2, List, ListFilter, ListOrdered, LogOut, Menu, MessageSquare, Moon, Pencil, Plug, Plus, Strikethrough, UserRound, Bell,
-  Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Sun, Terminal, TriangleAlert, X,
+  Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Sun, Terminal, TriangleAlert, Volume2, X,
   Server,
   AlarmClock, ArrowUp, Lightbulb, CalendarClock, Command, Keyboard, ListTree, ListChecks, Minus, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
@@ -29,16 +29,18 @@ import kubernetesLogo from '../branding/kubernetes.svg';
 import npmLogo from '../branding/npm.svg';
 import stripeLogo from '../branding/stripe.svg';
 import terraformLogo from '../branding/terraform.svg';
+import csvLogo from '../branding/csv.svg';
+import jsonLogo from '../branding/json.svg';
 
 export const icons = {
   arrowLeft: ArrowLeft, arrow: ArrowUpRight, book: BookOpen, check: Check, checks: CheckCheck,
   down: ChevronDown, left: ChevronLeft, right: ChevronRight, up: ChevronUp, switcher: ChevronsUpDown, attention: TriangleAlert,
   alert: CircleAlert, good: CircleCheck, help: CircleHelp, info: Info, bad: CircleX, clock: Clock3, copy: Copy,
-  database: Database, external: ExternalLink, branch: GitBranch, pr: GitPullRequest, github: Github,
+  database: Database, download: Download, external: ExternalLink, branch: GitBranch, pr: GitPullRequest, github: Github,
   inbox: Inbox, laptop: Laptop, layers: Layers, link: Link2, menu: Menu, message: MessageSquare, moon: Moon, plug: Plug, plus: Plus,
   user: UserRound, bell: Bell, folderOpen: FolderOpen, workspace: LayoutGrid, captureRules: ListFilter, logout: LogOut,
   quote: Quote, refresh: RefreshCw, search: Search, settings: Settings, shield: ShieldCheck,
-  filters: SlidersHorizontal, sun: Sun, terminal: Terminal, x: X,
+  filters: SlidersHorizontal, sun: Sun, terminal: Terminal, volume: Volume2, x: X,
   more: EllipsisVertical, moreHorizontal: Ellipsis, maximize: Maximize2, minimize: Minimize2,
   edit: Pencil, bold: Bold, italic: Italic, code: Code2, bulletList: List, orderedList: ListOrdered, strike: Strikethrough, preview: Eye,
   calendar: CalendarClock, flag: Flag, filter: Funnel, wait: Hourglass, mail: Mail, play: Play, redo: Redo2, recheck: RotateCw, fit: Scan,
@@ -69,6 +71,8 @@ const providerLogos: Record<string, string | undefined> = {
   stripe: stripeLogo, cloudflare: cloudflareLogo, terraform: terraformLogo, kubernetes: kubernetesLogo, gcloud: gcloudLogo, npm: npmLogo,
   // The Email integration sends through Resend.
   email: resendLogo, resend: resendLogo,
+  // File export formats.
+  csv: csvLogo, json: jsonLogo,
 };
 // Single-color marks that would disappear on a dark background.
 const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'codex', 'planetscale', 'prisma', 'email', 'resend']);
