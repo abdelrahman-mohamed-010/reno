@@ -77,6 +77,8 @@ export type Action = ActionData & {
   agent?: MarkedAgent;
   /** Set when a workflow put the item in Needs attention, naming the workflow as the reason. */
   workflowFlag?: { workflowId: string; name: string; at: number };
+  /** Set when the person put the item in Needs attention themselves. Reviewing it takes it out, like any reason. */
+  manualFlag?: { at: number };
   /** The person's own note on the item, in Markdown. */
   note?: { text: string; at: number };
   /** Reading the claims waits for the AI: when it's tried again, and why. */

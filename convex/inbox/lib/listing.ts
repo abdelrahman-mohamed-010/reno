@@ -54,7 +54,7 @@ export function listQuery(db: DatabaseReader, userId: string, filters: ListFilte
         q.and(q.neq(q.field('secretTypes'), undefined), q.or(q.neq(q.field('result'), 'error'), q.eq(q.field('resultUnsure'), true))),
         q.and(q.neq(q.field('repeats'), undefined), q.eq(q.field('repeats.clearedAt'), undefined)),
         q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true),
-        q.neq(q.field('workflowFlag'), undefined))) : true,
+        q.neq(q.field('workflowFlag'), undefined), q.neq(q.field('manualFlag'), undefined))) : true,
   ));
 }
 

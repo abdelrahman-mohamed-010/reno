@@ -315,3 +315,54 @@ describe('a workspace’s own secret formats at capture (#20)', () => {
     expect(row?.content).toBe('Deployed with [redacted] to [redacted], see ENG-12.');
   });
 });
+
+describe('Add to Needs attention by hand', () => {
+  const listArgs = { apps: [], sessions: [], search: '', paginationOpts: { cursor: null, numItems: 20 } };
+
+  it('puts a reviewed, snoozed item in Needs attention, says why, and Undo puts back how it was', async () => {
+    const { t, userId, account, workspaceId } = await setupConvex();
+    await t.run((ctx) => ctx.db.insert('actions', {
+      userId, workspaceId, id: 'plain-1', sessionId: 's1', at: Date.now(), app: 'github', type: 'comment', title: 'Commented on a pull request',
+      destination: 'acme/web#12', tool: 'github.comment', result: 'ok', refs: { repo: 'acme/web', pr: 12 }, reviewed: true,
+      snoozed: { until: Date.now() + 60 * 60 * 1000 },
+    }));
+    const inAttention = async () => (await account.query(api.inbox.items.list, { workspaceId, attention: true, ...listArgs })).page.map(({ item }) => item.id);
+    expect(await inAttention()).toEqual([]);
+
+    await account.mutation(api.inbox.items.flag, { workspaceId, id: 'plain-1', flagged: true });
+    expect(await inAttention()).toEqual(['plain-1']);
+    const row = await t.run((ctx) => ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', 'plain-1')).unique());
+    expect(row).toMatchObject({ reviewed: false, manualFlag: { at: expect.any(Number) } });
+    expect(row?.snoozed).toBeUndefined();
+    // The sidebar's count reads the same reasons.
+    const overview = await account.query(api.workspaces.manage.snapshot, { workspaceId, overviewOnly: true });
+    expect(overview?.activity?.attention).toBe(1);
+
+    // Undo: the flag goes and the item is reviewed again, as it was.
+    await account.mutation(api.inbox.items.flag, { workspaceId, id: 'plain-1', flagged: false, reviewed: true });
+    expect(await inAttention()).toEqual([]);
+    const after = await t.run((ctx) => ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', 'plain-1')).unique());
+    expect(after?.manualFlag).toBeUndefined();
+    expect(after?.reviewed).toBe(true);
+  });
+
+  it('is a reason like the others: last in line, gone once reviewed, and a workflow can’t clear it', async () => {
+    const { flagReasons, flagLabel } = await import('../packages/core/index');
+    const base = { app: 'github' as const, type: 'comment', title: 'Commented', destination: 'acme/web#12', result: 'ok' as const };
+    expect(flagReasons({ ...base, manualFlag: { at: 1 } })).toEqual([{ by: 'you', label: 'added by you', message: 'You added it to Needs attention.' }]);
+    expect(flagLabel(flagReasons({ ...base, manualFlag: { at: 1 } })[0]!)).toBe('Added by you');
+    expect(flagReasons({ ...base, manualFlag: { at: 1 }, reviewed: true })).toEqual([]);
+    expect(flagReasons({ ...base, result: 'error', manualFlag: { at: 1 } }).map(({ by }) => by)).toEqual(['reno', 'you']);
+  });
+
+  it('only flags the person’s own items', async () => {
+    const { t, userId, account, workspaceId } = await setupConvex();
+    await t.run((ctx) => ctx.db.insert('actions', {
+      userId, workspaceId, id: 'plain-2', sessionId: 's1', at: Date.now(), app: 'slack', type: 'message', title: 'Sent a Slack message',
+      destination: '#releases', tool: 'slack.post', result: 'ok', refs: { channel: 'C0123456789' },
+    }));
+    const other = await t.run((ctx) => ctx.db.insert('users', { name: 'Other Person' }));
+    await expect(t.withIdentity({ subject: other }).mutation(api.inbox.items.flag, { workspaceId, id: 'plain-2', flagged: true })).rejects.toThrow();
+    await expect(account.mutation(api.inbox.items.flag, { workspaceId, id: 'missing', flagged: true })).rejects.toThrow(/can’t find this item/);
+  });
+});

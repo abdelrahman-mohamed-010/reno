@@ -186,7 +186,7 @@ function claimSentence(state: 'false' | 'broke_later', claims?: ActionClaims) {
  * Why the item is in Needs attention now, one plain sentence per reason, or nothing when it isn't (reviewed, snoozed,
  * or nothing needs a look). Failures carry the tool's own error.
  */
-export function needsYou(item: Item & Pick<Action, 'error' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'claimResolved' | 'workflowFlag' | 'secretTypes' | 'repeats' | 'at'>, claims?: ActionClaims): NeedsYou | undefined {
+export function needsYou(item: Item & Pick<Action, 'error' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'claimResolved' | 'workflowFlag' | 'manualFlag' | 'secretTypes' | 'repeats' | 'at'>, claims?: ActionClaims): NeedsYou | undefined {
   if (item.snoozed) return undefined;
   const reasons = flagReasons(item);
   if (!reasons.length) return undefined;
@@ -205,6 +205,7 @@ export function needsYou(item: Item & Pick<Action, 'error' | 'sentryOutcome' | '
     }
     if (reason.by === 'capture rule') return { key: 'capture', text: `Your capture rule “${reason.label}” asks you to review it.`, fix: { label: 'Capture and claims', href: 'rules' } };
     if (reason.by === 'claim rule') return { key: 'claims', text: 'Your claim rule asks you to review every message with claims.', fix: { label: 'Capture and claims', href: 'rules' } };
+    if (reason.by === 'you') return { key: 'you', text: `You added it to Needs attention at ${timeOf(item.manualFlag!.at)}.` };
     return { key: `workflow:${reason.label}`, text: reason.message };
   });
   // Amber, like every "needs you": red is kept for actions that destroy something.

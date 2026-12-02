@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { ariaKeys, Button, Icon, Keys, Logo, Menu, MenuContent, MenuItem, MenuPortal, MenuSeparator, MenuTrigger, type IconName } from '@reno/ui';
 import type { Capability, CapabilityFix } from '@reno/core';
 import type { useActionMenu } from '../hooks/use-action-menu';
+import type { AttentionAction } from '../hooks/use-attention-flag';
 import { canRun } from '../hooks/use-capabilities';
 
 /** Edit or Load, with whether it can run (`can`). */
@@ -38,7 +39,7 @@ export function CapabilityItem({ action, except }: { action?: MenuAction; except
  * The item's menu: copying and opening it where it is. In the top bar it is as it always was; in the bar at the bottom
  * it also lists Edit and Load (with why they can't run).
  */
-export function ActivityActionsMenu({ menu, source, service, edit, load, copyText, review }: {
+export function ActivityActionsMenu({ menu, source, service, edit, load, copyText, review, attention }: {
   menu: ReturnType<typeof useActionMenu>; source?: { href: string; label: string };
   /** Whose logo marks "Open in …". */
   service: string;
@@ -47,6 +48,8 @@ export function ActivityActionsMenu({ menu, source, service, edit, load, copyTex
   copyText?: () => void;
   /** Opening an item marks it reviewed; this takes the mark off again (or puts it on before then). E does the same. */
   review?: { reviewed: boolean; toggle: () => void };
+  /** Add to (or take out of) Needs attention by hand, where that means something (use-attention-flag.ts). */
+  attention?: AttentionAction;
 }) {
   const { copyLink, copyContent, copyPrompt } = menu;
   const changes = [edit, load].some((action) => action && action.can.status !== 'none');
@@ -63,6 +66,7 @@ export function ActivityActionsMenu({ menu, source, service, edit, load, copyTex
             <Icon name={review.reviewed ? 'undo' : 'check'} size={14}/>{review.reviewed ? 'Mark as not reviewed' : 'Mark reviewed'}
             <Keys keys="e" spoken={false} className="menuKeys"/>
           </MenuItem>
+          {attention && <MenuItem className="uiSelectItem" onSelect={attention.run}><Icon name={attention.icon} size={14}/>{attention.label}</MenuItem>}
           <MenuSeparator className="my-1 border-t border-line"/>
         </>}
         <CapabilityItem action={edit}/>

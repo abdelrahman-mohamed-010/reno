@@ -6,6 +6,7 @@ import { displayTitle, messageUndoKinds, noteLimit, serviceOf, type Action, type
 import { PendingChanges } from '@/features/workflows';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useActionMenu } from '../hooks/use-action-menu';
+import { useAttentionFlag } from '../hooks/use-attention-flag';
 import { useClaims } from '../hooks/use-claims';
 import { usePullRequest } from '../hooks/use-pull-request';
 import { useItemCommands } from '../hooks/use-item-commands';
@@ -142,6 +143,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   const repeats = useRepeats(item, review?.workspaceId);
   const menu = useActionMenu(item, review?.claims, review?.source?.href);
   const pull = usePullRequest(item);
+  const flagFor = useAttentionFlag();
   const snooze = useSnooze(item, review?.claims, onSnoozed);
   const claims = useClaims(item, review?.claims, review?.workspaceId);
   useRecentItem(item);
@@ -168,7 +170,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
       {item && <ActivityActionsMenu menu={menu} source={review?.source} service={serviceOf(item)}
-        review={{ reviewed: Boolean(item.reviewed), toggle: onReview }}/>}
+        review={{ reviewed: Boolean(item.reviewed), toggle: onReview }} attention={flagFor(item)}/>}
     </>}>
     {body}
   </ActivityDetail>;
