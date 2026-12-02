@@ -1026,6 +1026,60 @@ describe('templates, end to end', () => {
     expect(texts.join('\n')).toContain('Closed pull request #42');
   });
 
+  it('flags pushes that landed on main or a release branch, not other branches, rejected pushes or ones with no branch', async () => {
+    const { connect, fromTemplate, capture, runAll, fake, t } = await setup();
+    await connect('slack');
+    await fromTemplate('pushes-to-main', blanks);
+    const push = (id: string, branch: string | undefined, result = 'ok') =>
+      capture(id, { tool: 'Bash', command: `git push origin ${branch ?? 'HEAD'}`, result, repo, refs: { repo, ...(branch && { branch }) } });
+    await push('main', 'main');
+    await push('release', 'release/2026-11');
+    await push('feature', 'fix-login');
+    await push('rejected', 'main', 'error');
+    await push('unknown', undefined);
+    await runAll();
+    const rows = await t.run((ctx) => ctx.db.query('actions').collect());
+    expect(rows.filter((row) => row.workflowFlag).map((row) => row.id.split(':').at(-1)).sort()).toEqual(['main', 'release']);
+    expect(rows.find((row) => row.id.endsWith(':main'))?.workflowFlag).toMatchObject({ name: 'Flag pushes straight to main' });
+    expect(fake.slack).toHaveLength(2);
+  });
+
+  it('flags a merge whose CI failed, and leaves passing and failed merges alone', async () => {
+    const { connect, fromTemplate, capture, runAll, fake, t } = await setup();
+    await connect('github');
+    await connect('slack');
+    await fromTemplate('merged-failing-ci', blanks);
+    const merge = async (id: string, ci: 'success' | 'failure', result = 'ok') => {
+      fake.state.ci = ci;
+      await capture(id, { tool: 'Bash', command: 'gh pr merge 42 --squash', result, repo, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` } });
+      await runAll();
+    };
+    await merge('red', 'failure');
+    await merge('green', 'success');
+    // The merge didn't happen, so its CI isn't news.
+    await merge('refused', 'failure', 'error');
+    const rows = await t.run((ctx) => ctx.db.query('actions').collect());
+    expect(rows.filter((row) => row.workflowFlag).map((row) => row.id.split(':').at(-1))).toEqual(['red']);
+    expect(rows.find((row) => row.id.endsWith(':red'))?.workflowFlag).toMatchObject({ name: 'Flag merges with failing CI' });
+    expect(fake.slack).toHaveLength(1);
+    expect(String(fake.slack[0].text)).toContain('CI failed on aaaaaaa: test.');
+  });
+
+  it('reminds about an agent pull request still open two days later, not one merged by then', async () => {
+    const { connect, fromTemplate, capture, runAll, fake } = await setup();
+    await connect('github');
+    await connect('slack');
+    await fromTemplate('stale-agent-prs', blanks);
+    const open = (id: string) => capture(id, { tool: 'Bash', command: 'gh pr create --fill', result: 'ok', repo, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` } });
+    await open('forgotten');
+    await runAll();
+    expect(fake.slack.map(({ text }) => String(text))).toEqual([expect.stringMatching(/^Still open after 2 days\.\n/)]);
+    fake.state.pull = { state: 'closed', merged: true };
+    await open('merged');
+    await runAll();
+    expect(fake.slack).toHaveLength(1);
+  });
+
   it('gives a heads-up when an agent posts in a chosen Slack channel or acts in a chosen repository', async () => {
     const { connect, fromTemplate, action, dispatch, runAll, fake, item } = await setup();
     await connect('slack');

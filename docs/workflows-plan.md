@@ -234,9 +234,11 @@ end to end, branch by branch, in `tests/workflows.test.ts`.
 | | Guard production database changes | Data deleted or production database changed → Needs attention → Slack at once → If data deleted: email / Wait 30 minutes → Filter: not reviewed → reminder in the thread |
 | | Ping me about failed writes, once an hour per app | A write failed → Only once per app per hour → First time: Slack right away |
 | | Ping me when a returning error is busy | Sentry error came back → Count events in the last hour → More than 10: Slack right away |
-| | Route false claims by repository | Claim isn't true → If repository is … → Yes: team channel / No: DM |
 | Checks | Check CI on pull requests agents open | Pull request opened → Check CI (waits up to an hour) → Failed: Needs attention → Slack |
-| Follow-ups | Check again after one day | Partly true or can't tell → Wait 1 day → Check again → Changed: Slack |
+| | Flag pushes straight to main | Push → Filter: it landed, on main, master or release/* → Needs attention → Slack |
+| | Flag merges with failing CI | Pull request merged → Filter: it merged → Check CI (waits up to an hour) → Failed: Needs attention → Slack |
+| Follow-ups | Remind me about agent pull requests still open after 2 days | Pull request opened → Filter: it opened → Wait 2 days → Check the pull request → Open: Slack reminder |
+| | Check again after one day | Partly true or can't tell → Wait 1 day → Check again → Changed: Slack |
 | | Remind me about false claims I haven't reviewed | Claim isn't true → Wait 4 hours → Filter: still needs attention → Slack reminder |
 | | Session summary with branch status | Session ended → Check branch → (any result) → Slack summary saying whether the branch is merged |
 | Auto-fix | Fix wrong claims where they were posted | Confirmed false → If Slack → Yes: post the correction in its thread / No: delete the comment → Slack |
