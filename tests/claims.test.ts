@@ -75,6 +75,10 @@ function fixtures(statements: () => Statement[], attachments: string[] = []) {
     if (url.hostname === 'api.linear.app') {
       const request = JSON.parse(String(init?.body));
       if (request.query.includes('viewer')) return Response.json({ data: { viewer: { id: 'fixture-viewer' } } });
+      // The issue a comment is on; a comment on a document has none.
+      if (request.query.includes('RenoCommentIssue')) {
+        return Response.json({ data: { comment: request.variables.id === 'comment-9' ? { issue: { identifier: 'ENG-41' } } : { issue: null } } });
+      }
       if (request.query.includes('RenoIssueAttachments') && request.variables.id === 'ENG-42') {
         return Response.json({ data: { issue: { identifier: 'ENG-42', attachments: { nodes: attachments.map((url) => ({ url })) } } } });
       }
@@ -358,6 +362,27 @@ describe('reading what was sent', () => {
     await comment('first', 'The export is ready.', { issue: 'ENG-40', commentId: 'comment-1' }, 'ENG-40');
     await comment('reply', 'Yes, it sends totals now.', { parentId: 'comment-1', commentId: 'comment-2' });
     expect((await actions(t)).find((row) => row.id.endsWith(':reply'))).toMatchObject({ destination: 'ENG-40', refs: { issue: 'ENG-40', parentId: 'comment-1' } });
+  });
+
+  it('asks Linear which issue a reply is on when Reno didn’t record the comment it answers, and never places it on the repository', async () => {
+    fixtures(() => []);
+    const { t, account, workspaceId, route, at, runJobs } = await setup();
+    const reply = (id: string, parentId: string) => t.mutation(internal.capture.ingest.ingest, { ...route, capture: {
+      id, sessionId: 'session', at: at(), kind: 'tool', tool: 'mcp__linear__save_comment', result: 'ok', repo, content: 'Yes, it sends totals now.', refs: { parentId },
+    } });
+    const row = async (id: string) => (await actions(t)).find((item) => item.id.endsWith(`:${id}`))!;
+    // Linear isn't connected: no place, rather than the repository the agent worked in.
+    await reply('unplaced', 'comment-9');
+    await runJobs();
+    expect(await row('unplaced')).toMatchObject({ destination: '', refs: { parentId: 'comment-9' } });
+    expect((await row('unplaced')).refs.issue).toBeUndefined();
+    await account.action(api.integrations.connections.connect, { workspaceId, provider: 'linear', token: 'lin_api_fixture' });
+    await reply('placed', 'comment-9');
+    await reply('on-a-document', 'comment-on-a-document');
+    await runJobs();
+    expect(await row('placed')).toMatchObject({ destination: 'ENG-41', refs: { issue: 'ENG-41', parentId: 'comment-9' } });
+    expect(await row('on-a-document')).toMatchObject({ destination: '' });
+    expect((await row('on-a-document')).refs.issue).toBeUndefined();
   });
 
   it('leaves out statements Reno has no way to check', async () => {

@@ -19,6 +19,7 @@ import type * as capture_lib_ingestLimit from "../capture/lib/ingestLimit.js";
 import type * as capture_lib_messageEdits from "../capture/lib/messageEdits.js";
 import type * as capture_lib_redone from "../capture/lib/redone.js";
 import type * as capture_lib_repeats from "../capture/lib/repeats.js";
+import type * as capture_linearReplies from "../capture/linearReplies.js";
 import type * as capture_pullRequests from "../capture/pullRequests.js";
 import type * as capture_reviewRequests from "../capture/reviewRequests.js";
 import type * as claims_checking from "../claims/checking.js";
@@ -130,6 +131,7 @@ declare const fullApi: ApiFromModules<{
   "capture/lib/messageEdits": typeof capture_lib_messageEdits;
   "capture/lib/redone": typeof capture_lib_redone;
   "capture/lib/repeats": typeof capture_lib_repeats;
+  "capture/linearReplies": typeof capture_linearReplies;
   "capture/pullRequests": typeof capture_pullRequests;
   "capture/reviewRequests": typeof capture_reviewRequests;
   "claims/checking": typeof claims_checking;
