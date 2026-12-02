@@ -1,9 +1,9 @@
 import { Link } from 'react-router';
 import {
-  Button, Callout, Chip, Empty, Field, Form, FormActions, Icon, IconButton, Input, Menu, MenuContent, MenuItem, MenuPortal, MenuSeparator, MenuTrigger,
-  Modal, PageHeader, RunBadge, SelectionBar, StepChain, Switch, TemplateCard, WorkflowRow,
+  Button, Callout, CellText, Checkbox, DataTable, Empty, Field, Form, FormActions, Hint, Icon, IconButton, Input, Menu, MenuContent, MenuItem, MenuPortal,
+  MenuSeparator, MenuTrigger, Modal, PageHeader, RunBadge, SelectionBar, StepChain, Switch, TableCell, TableHead, TableRow, TemplateCard, type Column,
 } from '@reno/ui';
-import { untilOf, whenOf } from '@/lib/format';
+import { fullWhenOf, untilOf, whenOf } from '@/lib/format';
 import { chainOf } from '../nodes/registry';
 import { runStatuses } from '../hooks/use-runs-table';
 import { useWorkflowsPage } from '../hooks/use-workflows-page';
@@ -39,42 +39,55 @@ function RowMenu({ page, workflow }: { page: Page; workflow: Workflow }) {
   </Menu>;
 }
 
-function RowSummary({ workflow }: { workflow: Workflow }) {
-  return <>
-    <strong>{workflow.name}</strong>
-    <span className="wfRowMeta">
-      <StepChain steps={chainOf(workflow.steps)} label={`${workflow.steps.length} steps`}/>
-      <span>{workflow.enabled ? 'On' : 'Off'}</span>
-      {workflow.lastRun && <span className="flex items-center gap-(--space-2)">· Last run {whenOf(workflow.lastRun.at)}
-        <RunBadge state={workflow.lastRun.status} label={runStatuses.find(({ value }) => value === workflow.lastRun!.status)!.label}/></span>}
-    </span>
-  </>;
+/** The last run: when, and how it went. "Never" until it has run. */
+function LastRun({ workflow }: { workflow: Workflow }) {
+  const run = workflow.lastRun;
+  if (!run) return <span className="text-ink-3">Never</span>;
+  return <span className="flex items-center gap-(--space-3)">
+    <RunBadge state={run.status} label={runStatuses.find(({ value }) => value === run.status)!.label}/>
+    <Hint label={fullWhenOf(run.at)}><time data-raise dateTime={new Date(run.at).toISOString()}>{whenOf(run.at)}</time></Hint>
+  </span>;
 }
 
-/** Your workflows. Each row's menu edits, renames or deletes it, or starts picking several to turn on, off or delete at once. */
+/**
+ * Your workflows, as a table like Runs: each row opens its workflow; its switch turns it on or off, and its menu
+ * renames or deletes it, or starts picking several to turn on, off or delete at once.
+ */
 function WorkflowList({ page, workflows }: { page: Page; workflows: Workflow[] }) {
   const { list } = page;
+  const columns: Column[] = [
+    ...list.picking ? [{ label: 'Select', width: 'fit' as const }] : [],
+    { label: 'Workflow', width: 'fill' }, { label: 'Steps', width: 'fit', hideOnMobile: true },
+    { label: 'Last run', width: 'fit', hideOnMobile: true }, { label: 'On', width: 'fit', align: 'end' },
+  ];
   return <>
-    <div className="wfList" aria-label="Workflows">
-      {workflows.map((workflow) => {
-        const problems = workflow.problems > 0 && <Chip tone="warn" icon="alert">{workflow.problems} to fix</Chip>;
-        return list.picking
-          ? <WorkflowRow key={workflow.id} controls={problems}
-            selection={{ checked: list.isPicked(workflow.id), onChange: (on) => list.pick(workflow.id, on), label: `Select ${workflow.name}` }}>
-            <div className="wfRowMain"><RowSummary workflow={workflow}/></div>
-          </WorkflowRow>
-          : <WorkflowRow key={workflow.id} controls={<>
-            {problems}
-            <span className="ml-auto flex items-center gap-(--space-3)">
-              <Switch label={`Turn ${workflow.name} ${workflow.enabled ? 'off' : 'on'}`} checked={workflow.enabled} disabled={page.busy === workflow.id}
-                onChange={(enabled) => void page.toggle(workflow.id, enabled)}/>
-              <RowMenu page={page} workflow={workflow}/>
-            </span>
-          </>}>
-            <Link className="wfRowMain" to={page.href(workflow.id)}><RowSummary workflow={workflow}/></Link>
-          </WorkflowRow>;
-      })}
-    </div>
+    <DataTable label="Workflows">
+      <TableHead columns={columns}/>
+      <tbody>
+        {workflows.map((workflow) => {
+          const problems = workflow.problems > 0 ? <span className="text-warn">{workflow.problems === 1 ? '1 thing to fix' : `${workflow.problems} things to fix`}</span> : undefined;
+          return <TableRow key={workflow.id} selected={list.picking && list.isPicked(workflow.id)}>
+            {list.picking && <TableCell><span data-raise className="flex">
+              <Checkbox checked={list.isPicked(workflow.id)} onChange={(on) => list.pick(workflow.id, on)} label={`Select ${workflow.name}`}/>
+            </span></TableCell>}
+            <TableCell className="max-w-0">
+              <Link className="uiRowLink" to={page.href(workflow.id)}><CellText main={workflow.name} sub={problems}/></Link>
+            </TableCell>
+            <TableCell hideOnMobile><span data-raise className="inline-flex"><StepChain steps={chainOf(workflow.steps)} label={`${workflow.steps.length} steps`}/></span></TableCell>
+            <TableCell hideOnMobile><LastRun workflow={workflow}/></TableCell>
+            <TableCell align="end">
+              <span className="inline-flex items-center gap-(--space-3)">
+                <span data-raise className="inline-flex">
+                  <Switch label={`Turn ${workflow.name} ${workflow.enabled ? 'off' : 'on'}`} checked={workflow.enabled}
+                    disabled={list.picking || page.busy === workflow.id} onChange={(enabled) => void page.toggle(workflow.id, enabled)}/>
+                </span>
+                {!list.picking && <RowMenu page={page} workflow={workflow}/>}
+              </span>
+            </TableCell>
+          </TableRow>;
+        })}
+      </tbody>
+    </DataTable>
     {list.picking && <SelectionBar count={list.picked} total={workflows.length} onAll={list.pickAll} onClose={list.stopPicking}>
       <Button variant="ghost" size="sm" disabled={!list.canTurnOn || page.busy === 'picked'} onClick={() => void list.turnPicked(true)}>Turn on</Button>
       <Button variant="ghost" size="sm" disabled={!list.canTurnOff || page.busy === 'picked'} onClick={() => void list.turnPicked(false)}>Turn off</Button>

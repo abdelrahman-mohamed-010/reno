@@ -4,12 +4,24 @@ import { DataTable, LoadingRegion, Skeleton, TableCell, TableHead, TableRow, typ
 
 const pulse = 'motion-safe:animate-pulse';
 
-/** The Workflows page list: rows the size of the real ones, with just a name and a line under it. */
+/** The workflows table, with its real header: a name, its steps, its last run and its switch on each row. */
 export function WorkflowListSkeleton() {
-  return <LoadingRegion label="Loading workflows" className={`wfList ${pulse}`}>
-    {['w-48', 'w-64', 'w-40'].map((width) => <div key={width} className="wfRow min-h-[72px]">
-      <div className="grid flex-1 gap-(--space-3)"><Skeleton className={`h-3 ${width}`}/><Skeleton className="h-2 w-32"/></div>
-    </div>)}
+  const columns: Column[] = [
+    { label: 'Workflow', width: 'fill' }, { label: 'Steps', width: 'fit', hideOnMobile: true },
+    { label: 'Last run', width: 'fit', hideOnMobile: true }, { label: 'On', width: 'fit', align: 'end' },
+  ];
+  return <LoadingRegion label="Loading workflows" className={pulse}>
+    <DataTable label="Loading workflows">
+      <TableHead columns={columns}/>
+      <tbody>
+        {['w-48', 'w-64', 'w-40'].map((width) => <TableRow key={width}>
+          <TableCell><span className="flex"><Skeleton className={`h-3 ${width}`}/></span></TableCell>
+          <TableCell hideOnMobile><span className="flex"><Skeleton className="h-6 w-24"/></span></TableCell>
+          <TableCell hideOnMobile><span className="flex"><Skeleton className="h-3 w-28"/></span></TableCell>
+          <TableCell align="end"><span className="flex justify-end"><Skeleton className="h-5 w-16"/></span></TableCell>
+        </TableRow>)}
+      </tbody>
+    </DataTable>
   </LoadingRegion>;
 }
 

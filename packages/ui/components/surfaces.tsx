@@ -54,7 +54,7 @@ export function MessageSurface({ badge, menu, actions, children }: {
     <div className="message" data-menu={menu ? '' : undefined}>
       {menu && <div className="messageMenu">{menu}</div>}
       {children}
-      {actions && <div className="flex flex-wrap items-center gap-2 px-(--space-6) pb-(--space-5)">{actions}</div>}
+      {actions && <div className="messageActions">{actions}</div>}
     </div>
   </MessageBadge.Provider>;
 }
@@ -65,7 +65,7 @@ export function MessageBody({ author, via, service, time, children }: {
 }) {
   const badge = useContext(MessageBadge);
   return <div className="messageContent">
-    <Avatar name={author} appearance="message" decorative fallback={<Logo name={service} size={18}/>}/>
+    <Avatar name={author} appearance="message" decorative fallback={<Logo name={service} size={14}/>}/>
     {/* The full width beside the avatar, so a code block or a table spans the message, not just its first line. */}
     <div className="min-w-0 flex-1">
       <div className="messageAuthor">

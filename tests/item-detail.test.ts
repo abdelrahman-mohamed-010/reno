@@ -129,7 +129,7 @@ describe('claims, in neutral words', () => {
     expect(claimLine(claim({}), clock)).toBe('Didn’t match when it was sent (15:01).');
     expect(claimLine(claim({ resolved: { reason: 'true_now', at: at('15:16'), since: at('15:15') } }), clock))
       .toBe('Didn’t match when sent (15:01). True since 15:15.');
-    expect(claimLine(claim({ state: 'true', checks: [{ name: 'pr.merged', args: {}, state: 'holds', evidence: [], done: true }] }), clock)).toBe('GitHub');
+    expect(claimLine(claim({ state: 'true', checks: [{ name: 'pr.merged', args: {}, state: 'holds', evidence: [], done: true }] }), clock)).toBe('Matches GitHub.');
     expect(claimLine(claim({ state: 'cant_tell', checks: [{ name: 'issue.done', args: { issue: 'ENG-12' }, state: 'unavailable', unavailable: 'late', evidence: [], done: true }] }), clock))
       .toMatch(/^Reno first looked long after the message/);
     expect(resolvedLabel({ reason: 'message_gone', at: at('15:10'), by: 'someone' }, clock)).toBe('The message was deleted (seen at 15:10)');

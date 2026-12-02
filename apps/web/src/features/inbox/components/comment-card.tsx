@@ -4,14 +4,15 @@ import {
   ActivitySection, Button, Disclosure, DisclosureContent, DisclosureTrigger, Form, FormError, Icon,
   MarkdownEditor, MessageBody, MessagePlaceholder, MessageSkeleton, MessageSurface, RichText,
 } from '@reno/ui';
-import type { Action } from '@reno/core';
+import { agentName, type Action } from '@reno/core';
 import type { useMessage } from '../hooks/use-message';
 import { CommentMenu } from './comment-menu';
 import { EditInPlace } from './edit-in-place';
 
 /**
- * The comment the agent posted on GitHub or Linear, as posted: the record. Its author is the account that sent it; the
- * header above already says which agent wrote it. Its own menu has Edit, Copy and Open.
+ * The comment the agent posted on GitHub or Linear, as posted: the record. Its author line is the account that sent it
+ * and the agent that wrote it ("You via Claude Code"); after an edit in Reno, just the account. Its own menu has Edit,
+ * Copy and Open.
  */
 export function CommentCard({ item, message }: { item: Action; message: ReturnType<typeof useMessage> }) {
   const { edit, source, loadCan } = message;
@@ -49,7 +50,7 @@ export function CommentCard({ item, message }: { item: Action; message: ReturnTy
       </Form> : visibleBody === undefined
         ? loading ? <MessageSkeleton label={`Loading the comment from ${app}`}/> : <MessagePlaceholder>{placeholder}</MessagePlaceholder>
         : <EditInPlace loading={edit.loading} error={edit.loadError} onCancel={edit.cancel}>
-          <MessageBody service={item.agent ?? 'claude'} author={author} time={time}>
+          <MessageBody service={item.agent ?? 'claude'} author={author} via={edit.current ? undefined : agentName(item)} time={time}>
             {visibleBody || 'Empty comment body'}
           </MessageBody>
         </EditInPlace>}

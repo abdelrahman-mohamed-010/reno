@@ -6,7 +6,7 @@ import {
 import { checkLabel, claimAlarm, unavailableText } from '@reno/core';
 import { dateOf, timeOf } from '@/lib/format';
 import type { useClaims } from '../hooks/use-claims';
-import { checkIcon, checkStateLabel, claimLabel, claimLine, claimTone, feedbackReasons, type ActionClaims } from '../lib/claims';
+import { checkColor, checkIcon, checkStateLabel, claimLabel, claimLine, claimTone, feedbackReasons, type ActionClaims } from '../lib/claims';
 import { CapabilityReason } from './capability-reason';
 import { needsActionId } from './needs-you';
 import { ClaimsSkeleton } from './skeletons';
@@ -30,8 +30,10 @@ function toNeedsAction() {
  */
 function Correction({ claim, state, posts }: { claim: Claim; state: ClaimsState; posts: boolean }) {
   const { can, ready, fixHref } = state.correction(claim);
-  return <div className="grid gap-2 rounded-(--radius-card) bg-panel-2 p-3">
-    <div className="grid min-w-0 gap-0.5"><strong className="text-ink-2">Suggested correction</strong><p className="wrap-anywhere">{claim.correction}</p></div>
+  return <div className="grid gap-2">
+    <div className="grid min-w-0 gap-0.5">
+      <span className="text-[length:var(--text-xs)] font-semibold text-ink-3">Suggested correction</span><p className="wrap-anywhere">{claim.correction}</p>
+    </div>
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" onClick={() => state.copy(claim.id, claim.correction!)}>
         <Icon name="copy" size={13}/>{state.copied === claim.id ? 'Copied' : 'Copy'}
@@ -55,11 +57,11 @@ function Feedback({ claim, state }: { claim: Claim; state: ClaimsState }) {
   return <div className={`flex flex-wrap items-center gap-x-1 gap-y-1 ${quiet}`}>
     <span role="status">{answer ? `You said Reno was ${answer.right ? 'right' : `wrong${answer.reason ? `: ${answer.reason.toLowerCase()}` : ''}`}.` : 'Was Reno right?'}</span>
     <Button size="sm" variant="ghost" className={quiet} aria-pressed={answer?.right === true} disabled={busy} onClick={() => state.rate(claim.id, true)}>
-      <Icon name="good" size={12}/>Reno was right
+      Reno was right
     </Button>
     <Menu modal={false}>
       <MenuTrigger asChild>
-        <Button size="sm" variant="ghost" className={quiet} aria-pressed={answer?.right === false} disabled={busy}><Icon name="bad" size={12}/>Reno was wrong<Icon name="down" size={11}/></Button>
+        <Button size="sm" variant="ghost" className={quiet} aria-pressed={answer?.right === false} disabled={busy}>Reno was wrong<Icon name="down" size={11}/></Button>
       </MenuTrigger>
       <MenuPortal><MenuContent align="start" sideOffset={4} className="uiSelectContent min-w-44">
         {feedbackReasons.map(({ value, label }) => <MenuItem key={value} className="uiSelectItem" onSelect={() => state.rate(claim.id, false, value)}>{label}</MenuItem>)}
@@ -69,28 +71,33 @@ function Feedback({ claim, state }: { claim: Claim; state: ClaimsState }) {
   </div>;
 }
 
+/** "#24 is open." and "#24 is open" say the same thing: the note is shown only when it adds something. */
+const sameWords = (a: string, b?: string) => b !== undefined && a.replace(/\.$/, '') === b.replace(/\.$/, '');
+
 function Evidence({ claim, state, posts }: { claim: Claim; state: ClaimsState; posts: boolean }) {
   const line = claimLine(claim);
-  return <div className="grid gap-3 border-t border-line-2 px-3 py-3 text-sm">
+  // Under its statement, beside a thin rule like the session timeline's: no panel of its own. Each check is one line,
+  // like a CI check: its mark, what Reno found, and where and when, then why when that adds something.
+  return <div className="mt-1 mb-4 ml-[7px] grid gap-4 border-l border-line pl-[17px] text-sm">
     {line && <p className="text-ink-2">{line}</p>}
     {claim.checks.length === 0 && <p className="text-ink-2">{claim.meaning}</p>}
-    <ul className="grid gap-2" aria-label="Evidence">
+    <ul className="grid gap-3" aria-label="Evidence">
       {claim.checks.map((check, index) => {
         const detail = check.state === 'unavailable' ? unavailableText(check) : check.note;
         const latest = check.evidence.filter(({ label }) => !label.startsWith(laterLabel)).at(-1);
         const later = check.later?.heldAt ? check.evidence.find(({ label }) => label.startsWith(laterLabel)) : undefined;
-        return <li key={index} className="flex items-start gap-2">
-          <span className="mt-0.5 shrink-0" aria-hidden><Icon name={checkIcon[check.state]} size={14}/></span>
-          <div className="grid min-w-0 gap-0.5 wrap-anywhere">
-            {!latest && <span className="font-medium"><span className="sr-only">{checkStateLabel[check.state]}: </span>{checkLabel(check)}</span>}
-            {latest && <><strong className="text-[length:var(--text-xl)] font-semibold">{latest.value}</strong>
-              <span className="text-ink-3">{latest.label} · checked {checkedAt(latest.at)}</span>
-              <span className={claim.checks.length > 1 ? 'text-ink-2' : 'sr-only'}>{checkStateLabel[check.state]} · {checkLabel(check)}</span></>}
-            {detail && detail !== latest?.value && <span className="text-ink-3">{detail}</span>}
+        return <li key={index} className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-start gap-x-2.5">
+          <span className={`mt-[3px] ${checkColor[check.state]}`} aria-hidden><Icon name={checkIcon[check.state]} size={14}/></span>
+          <div className="grid min-w-0 gap-1 wrap-anywhere">
+            <p><span className="sr-only">{checkStateLabel[check.state]} · {checkLabel(check)}: </span>
+              <span className="font-medium text-ink">{latest ? latest.value : checkLabel(check)}</span>
+              {latest && <span className="text-ink-3"> · {latest.label}, checked {checkedAt(latest.at)}</span>}
+            </p>
+            {detail && detail !== line && !sameWords(detail, latest?.value) && <span className="text-ink-2">{detail}</span>}
             {later && <span className="text-ink-2">Later: {later.value}, seen {checkedAt(check.later!.heldAt!)}</span>}
             {check.unavailable === 'not_connected' && <Link className="inlineLink" to={state.connectHref}>Connect it in Integrations</Link>}
           </div>
-          {latest?.url && <span className="ml-auto shrink-0"><ActivitySourceLink href={latest.url} label={`Open evidence for ${checkLabel(check)}`}/></span>}
+          {latest?.url ? <ActivitySourceLink href={latest.url} label={`Open evidence for ${checkLabel(check)}`}/> : <span/>}
         </li>;
       })}
       {!claim.checks.length && <li className="text-ink-3">Reno read this, but it isn’t something Reno can check.</li>}
@@ -102,10 +109,11 @@ function Evidence({ claim, state, posts }: { claim: Claim; state: ClaimsState; p
 
 function ClaimRow({ claim, state, defaultOpen, posts }: { claim: Claim; state: ClaimsState; defaultOpen: boolean; posts: boolean }) {
   const resolved = claimAlarm(claim.state) && Boolean(claim.resolved);
-  // One line per statement: its result and its words. Why, and the evidence, open below.
-  return <Disclosure defaultOpen={defaultOpen} className="border-b border-line-2 last:border-b-0">
+  // One line per statement: its result and its words. Why, and the evidence, open below. No frame or dividers: rows
+  // like the session timeline's, lined up with the section's text.
+  return <Disclosure defaultOpen={defaultOpen}>
     <DisclosureTrigger asChild>
-      <Button variant="ghost" className="group grid h-auto w-full grid-cols-[max-content_minmax(0,1fr)_14px] items-start justify-start gap-2 whitespace-normal px-3 py-2 text-left font-normal">
+      <Button variant="ghost" className="group -mx-2 grid h-auto w-[calc(100%+16px)] grid-cols-[max-content_minmax(0,1fr)_14px] items-start justify-start gap-2 whitespace-normal px-2 py-1.5 text-left font-normal">
         <Chip tone={resolved ? 'mute' : claimTone[claim.state]}>{resolved ? 'Resolved' : claimLabel(claim.state)}</Chip>
         <span className="min-w-0 break-words font-medium text-ink">“{claim.quote}”</span>
         <span className="mt-0.5 shrink-0 text-ink-3 transition-transform group-data-[state=open]:rotate-180" aria-hidden><Icon name="down" size={14}/></span>
@@ -143,7 +151,7 @@ export function ClaimsSection({ state, posted }: { state: ClaimsState; posted?: 
     </div>}
     {state.status === 'failed' && <p className="text-ink-3">{state.note}</p>}
     {state.loading && <ClaimsSkeleton/>}
-    {!!state.claims?.length && <div className="overflow-hidden rounded-(--radius-card) border border-line">
+    {!!state.claims?.length && <div className="grid gap-1">
       {state.claims.map((claim) => <ClaimRow key={claim.id} claim={claim} state={state} defaultOpen={claim.id === firstOpen} posts={claim.id === posted}/>)}
     </div>}
     {!!state.unchecked.length && <Disclosure className="mt-2">

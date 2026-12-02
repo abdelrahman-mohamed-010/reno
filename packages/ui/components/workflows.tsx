@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Button, Hint, IconButton } from '../primitives/button';
 import { Icon, Logo, type IconName } from '../primitives/icon';
 import { Checkbox } from '../primitives/inputs';
@@ -76,22 +76,6 @@ const runIcons: Record<RunState, IconName> = {
 
 export function RunStatusIcon({ state, label }: { state: RunState; label: string }) {
   return <span className="wfRunIcon" data-state={state} role="img" aria-label={label}><Icon name={runIcons[state]} size={15}/></span>;
-}
-
-export type RowSelection = { checked: boolean; onChange: (checked: boolean) => void; label: string };
-
-/**
- * A row in a list of workflows or runs: a main part that opens it, and controls beside it.
- * With `selection`, the row picks it instead: a checkbox in front, and a click anywhere on the row toggles it.
- */
-export function WorkflowRow({ children, controls, selection }: { children: ReactNode; controls?: ReactNode; selection?: RowSelection }) {
-  const id = useId();
-  const end = controls && <div className="wfRowControls">{controls}</div>;
-  if (!selection) return <div className="wfRow">{children}{end}</div>;
-  return <label className="wfRow" htmlFor={id} data-selectable="" data-selected={selection.checked || undefined}>
-    <Checkbox id={id} checked={selection.checked} onChange={selection.onChange} label={selection.label}/>
-    {children}{end}
-  </label>;
 }
 
 /** The bar shown while picking rows: how many are picked, a box for all of them, and what to do with them. */
