@@ -8,6 +8,8 @@ import { workflowRoutes, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useWaitingActions } from './use-runs';
 
+const hour = 60 * 60 * 1000;
+
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 /** The templates shown when a workspace has no workflows yet: the first steps most people take. */
@@ -123,7 +125,9 @@ export function useWorkflowsPage() {
   const { workspaceId, snapshot, toast } = useWorkspace();
   const prepare = useMutation(api.workflows.manage.prepare);
   const setEnabled = useMutation(api.workflows.manage.setEnabled);
-  const workflows = useQuery(api.workflows.manage.list, { workspaceId });
+  // The cards count the last 7 days of runs, from the start of this hour.
+  const since = Math.floor(Date.now() / hour) * hour - 7 * 24 * hour;
+  const workflows = useQuery(api.workflows.manage.list, { workspaceId, since });
   const pending = useQuery(api.workflows.runs.pending, { workspaceId });
   const start = useStartWorkflow();
   const list = useListActions(workflows ?? [], start.guard);
