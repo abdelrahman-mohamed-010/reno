@@ -1,6 +1,7 @@
 // The person's own Slack account (a user token). It is used only for these calls, and only on messages Reno captured
-// the agent sending: read one before editing it, edit it, delete it, and reply in its thread with a correction.
-// Alerts, digests and DMs keep using the bot. See docs/slack-as-you.md.
+// the agent sending: read one before editing it, edit it, delete it, reply in its thread with a correction, and (with
+// im:read) see who a direct message the bot isn't in was with (slackDirectory.ts). Alerts, digests and DMs keep using
+// the bot. See docs/slack-as-you.md.
 import { slackHistoryScopes, slackWriteScope, type SlackMessageTarget } from '../../../packages/core/index';
 import { jsonBody, readRetry } from './http';
 import { slackForm, slackGet, slackJson } from './slack';

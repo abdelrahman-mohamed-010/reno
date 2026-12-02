@@ -27,10 +27,12 @@ corrections come from the Reno app. An optional **user token** on the Slack conn
 
 - **Optional, on the existing Slack connection.** The bot token keeps sending alerts, digests and DMs. The user token
   is used for exactly three calls: `chat.delete` and `chat.update` on a message Reno captured the agent sending,
-  and `chat.postMessage` for a correction in that message's thread. Nothing else.
+  and `chat.postMessage` for a correction in that message's thread. With `im:read`, also `conversations.info` on a
+  direct message Reno captured that the bot isn't in, to name who it was with. Nothing else.
 - **Scopes.** `chat:write` is required. The history scopes are optional and only for editing:
   `channels:history`, `groups:history`, `im:history`, `mpim:history`. Reno reads what it has from Slack and shows
-  which kinds of conversation can be edited. Reno warns about any other scope.
+  which kinds of conversation can be edited. `im:read` is optional and only names direct messages the bot can't see.
+  Reno warns about any other scope.
 - **Checks when you add it.** The token starts with `xoxp-`, `auth.test` passes, it belongs to the same Slack
   workspace as the bot, and it has `chat:write`. It's encrypted like every token and checked daily.
 - **The exact message.** Undo and Edit need the channel ID and message timestamp from the agent's own send (or its

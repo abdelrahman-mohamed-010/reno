@@ -125,7 +125,7 @@ export const connectSlackAccount = action({
 /** Names what else the token can do, since user chat:write can't be narrowed and anything more is more than Reno uses. */
 function slackScopeWarning(scopes?: readonly string[]) {
   const extra = extraSlackScopes(scopes ?? []);
-  return extra.length ? `This token can also use ${extra.slice(0, 6).join(', ')}${extra.length > 6 ? ' and more' : ''}. Reno only uses chat:write, and the history scopes to edit.` : undefined;
+  return extra.length ? `This token can also use ${extra.slice(0, 6).join(', ')}${extra.length > 6 ? ' and more' : ''}. Reno only uses chat:write, the history scopes to edit, and im:read to name direct messages.` : undefined;
 }
 
 export const removeSlackAccount = mutation({

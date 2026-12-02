@@ -72,7 +72,8 @@ export function channelError(code?: string) {
 // Names for the IDs in captured messages
 
 /** `recipient`: a DM's other person, with their time zone when Slack shares it. */
-export type SlackNameLookup = { channel?: string; error?: string; recipient?: { id: string; name: string; tz?: string } };
+/** `hidden`: a direct message the bot isn't in, which only the person's own token may see (readSlackDmAsPerson). */
+export type SlackNameLookup = { channel?: string; error?: string; recipient?: { id: string; name: string; tz?: string }; hidden?: boolean };
 
 /** A time zone name as Slack gives it (America/Los_Angeles), or nothing. */
 const zoneName = (value?: string | null) => value && value.length <= 60 && /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(value) ? value : undefined;
@@ -105,13 +106,33 @@ export async function readSlackDestination(token: string, id?: string, retry = r
     case 'channel_not_found':
     case 'access_denied':
     case 'not_in_channel':
-      return { error: id.startsWith('D') ? 'The connected Slack app can’t see this direct message.'
-        : 'The connected Slack app can’t see this channel. Check that the app is in the same Slack workspace and invite it if the channel is private.' };
+      return id.startsWith('D') ? { error: 'The connected Slack app can’t see this direct message.', hidden: true }
+        : { error: 'The connected Slack app can’t see this channel. Check that the app is in the same Slack workspace and invite it if the channel is private.' };
     case 'invalid_auth':
     case 'token_revoked':
       return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
     default:
       return { error: 'Reno couldn’t look up this conversation in Slack.' };
+  }
+}
+
+/**
+ * A direct message the bot isn't in (the agent sent it as the person), read with the person's own Slack token:
+ * `conversations.info` says who the other person is (it needs the optional im:read scope), and the bot names them.
+ */
+export async function readSlackDmAsPerson(personToken: string, botToken: string, id: string, retry = readRetry): Promise<SlackNameLookup> {
+  const result = slackChannelResponse.safeParse(await readJson(slackGet('conversations.info', personToken, { channel: id }, retry)).catch(() => null));
+  const row = result.success && result.data.ok ? result.data.channel : undefined;
+  if (row?.is_im && row.user) return readSlackDmRecipient(botToken, row.user, retry);
+  switch (result.success ? result.data.error : undefined) {
+    case 'missing_scope':
+      return { error: 'To name direct messages, add im:read to your Slack account’s User Token Scopes, reinstall the app and paste the new token in Settings → Integrations → Slack.' };
+    case 'invalid_auth':
+    case 'token_revoked':
+    case 'account_inactive':
+      return { error: 'Slack rejected your Slack account’s token. Replace it in Settings → Integrations → Slack.' };
+    default:
+      return { error: 'Neither the Slack app nor your Slack account can see this direct message.' };
   }
 }
 

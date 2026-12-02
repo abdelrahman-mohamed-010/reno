@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editableComment, extraSlackScopes, slackMessageTarget, slackTextForEditing, slackTextFromEditing, undoPlan, type Action } from './index';
+import { classify, editableComment, emojiText, extraSlackScopes, slackMessageTarget, slackTextForEditing, slackTextFromEditing, undoPlan, type Action } from './index';
 
 const people = [{ id: 'U0SAMRIVERA', name: 'Sam Rivera' }, { id: 'U0SAMOTHER1', name: 'Sam' }];
 
@@ -53,5 +53,31 @@ describe('editing Slack text', () => {
 
   it('round-trips a message unchanged', () => {
     expect(slackTextFromEditing(slackTextForEditing(original, people), people, original)).toBe(original);
+  });
+});
+
+describe('Slack reactions and places', () => {
+  const item = (tool: string, extra: Partial<Parameters<typeof classify>[0]> = {}) => classify({ id: 'a', sessionId: 's', at: 1, kind: 'tool', tool, refs: {}, result: 'ok', ...extra });
+
+  it('names a reaction by its emoji and where it was, never by the tool', () => {
+    expect(item('mcp__slack__slack_add_reaction', { command: 'emoji=white_check_mark', destination: '#deploys' })).toMatchObject({ app: 'slack', title: 'Reacted ✅ in #deploys' });
+    expect(item('mcp__slack__reactions_add', { command: 'emoji=shipit', refs: { channel: 'C0ACMEWEB01' } })).toMatchObject({ title: 'Reacted :shipit: on a Slack message', destination: 'C0ACMEWEB01' });
+    expect(item('mcp__slack__reactions_remove', { command: 'emoji=+1::skin-tone-3', destination: '#web' })?.title).toBe('Removed the 👍 reaction in #web');
+    expect(item('mcp__slack__slack_add_reaction', { result: 'error' })?.title).toBe('Tried to react');
+    expect(item('mcp__slack__slack_get_reactions')).toBeNull();
+    expect(emojiText('eyes')).toBe('👀');
+    expect(emojiText('not an emoji')).toBeUndefined();
+  });
+
+  it('never places a Slack or Linear item on the folder’s repository', () => {
+    expect(item('mcp__slack__slack_post_message', { repo: 'acme/web' })).toMatchObject({ title: 'Sent a Slack message', destination: '' });
+    expect(item('mcp__linear__save_comment', { repo: 'acme/web', refs: { parentId: 'comment-1' } })).toMatchObject({ app: 'linear', destination: '' });
+    expect(item('mcp__linear__save_comment', { repo: 'acme/web', refs: { issue: 'ENG-14' } })?.destination).toBe('ENG-14');
+    // GitHub still is: the repository is where it happened.
+    expect(item('Bash', { command: 'git push', repo: 'acme/web' })?.destination).toBe('acme/web');
+  });
+
+  it('allows im:read on the person’s Slack account, to name direct messages', () => {
+    expect(extraSlackScopes(['chat:write', 'im:read', 'im:history', 'users:read'])).toEqual(['users:read']);
   });
 });

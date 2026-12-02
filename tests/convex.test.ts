@@ -203,6 +203,46 @@ describe('Convex collector and workspace capture', () => {
     });
   });
 
+  it('names a DM the Slack app isn’t in with the person’s own Slack account, only when it may', async () => {
+    vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
+    const { t, user, account } = await setup();
+    const bot = 'fixture-slack-bot-token';
+    const person = 'fixture-slack-user-token';
+    const recipient = 'U0FIXTURE43';
+    const args = { actionId: 'slack-dm-reaction' };
+    await t.mutation(internal.integrations.connections.save, { userId: user, provider: 'slack', encryptedToken: await encrypt(bot) });
+    await t.run((ctx) => ctx.db.insert('actions', {
+      userId: user, id: args.actionId, sessionId: 'fixture', at: Date.now(), app: 'slack', type: 'add_reaction',
+      title: 'Reacted ✅ on a Slack message', tool: 'mcp__claude_ai_Slack__slack_add_reaction', result: 'ok', destination: '', refs: { channel: 'D0FIXTURE43' },
+    }));
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+      const asPerson = (options?.headers as Record<string, string> | undefined)?.Authorization === `Bearer ${person}`;
+      const method = new URL(url).pathname.replace('/api/', '');
+      calls.push(`${method} as ${asPerson ? 'person' : 'bot'}`);
+      if (method === 'conversations.info') {
+        return Response.json(asPerson ? { ok: true, channel: { id: 'D0FIXTURE43', is_im: true, user: recipient } } : { ok: false, error: 'channel_not_found' });
+      }
+      return Response.json({ ok: true, user: { id: recipient, profile: { display_name: null, real_name: 'Fixture Person' } } });
+    }));
+    // Without their own Slack account, the bot's answer stands: Reno doesn't ask for a user token just for a name.
+    await expect(account.action(api.integrations.slackDirectory.loadNames, args)).resolves.toEqual({ error: 'The connected Slack app can’t see this direct message.' });
+    const connection = await t.run((ctx) => ctx.db.query('integrations').first());
+    const encryptedToken = await encrypt(person);
+    const addAccount = (scopes: string[]) => t.run((ctx) => ctx.db.patch('integrations', connection!._id, {
+      slackAccount: { encryptedToken, id: 'U0FIXTUREME', scopes, correctionsAsYou: false } }));
+    // Their account without im:read: what to add, and the token isn't used.
+    await addAccount(['chat:write', 'im:history']);
+    await expect(account.action(api.integrations.slackDirectory.loadNames, args)).resolves.toMatchObject({ error: expect.stringContaining('add im:read') });
+    expect(calls).toEqual(['conversations.info as bot', 'conversations.info as bot']);
+    await addAccount(['chat:write', 'im:read']);
+    await expect(account.action(api.integrations.slackDirectory.loadNames, args)).resolves.toEqual({ channel: 'DM with Fixture Person' });
+    expect(calls.slice(2)).toEqual(['conversations.info as bot', 'conversations.info as person', 'users.info as bot']);
+    await expect(account.query(api.inbox.items.item, { id: args.actionId })).resolves.toMatchObject({
+      item: { title: 'Reacted ✅ in a DM with Fixture Person', destination: 'DM with Fixture Person' },
+    });
+  });
+
   it('paginates scoped inbox and session results without losing older or sparse matches', async () => {
     const { t, account, user: userId, machineId, other } = await setup();
     const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Fixture inbox' });
