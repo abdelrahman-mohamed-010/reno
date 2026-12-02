@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { forwardRef, type ComponentPropsWithoutRef, type ReactElement } from 'react';
 import { ActivityRow, Chip, Hint, Icon } from '@reno/ui';
 import { serviceOf, type Action } from '@reno/core';
 import { activityTime } from '@/lib/format';
@@ -30,14 +30,19 @@ export function ActionStatus({ item, limit = 2, evidence = false }: { item: Acti
 /** A note's first line with text, for the list's note mark. */
 const firstLine = (text: string) => text.split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, 140);
 
-export function FeedRow({ item, active, selected, onOpen, onSelect }: {
-  item: Action; active: boolean; selected: boolean; onOpen: () => void;
-  /** Ctrl+click (⌘+click on a Mac) picks the row for a bulk action, like X. */
+type FeedRowProps = {
+  item: Action;
+  active: boolean;
+  selected: boolean;
+  onOpen: () => void;
+  /** Ctrl+click (⌘+click on a Mac) picks the row for a bulk action, like X; on a picked row, the blue tick drops it. */
   onSelect: () => void;
-}) {
-  return <ActivityRow id={`feed-${item.id}`} active={active} selected={selected} service={serviceOf(item)} title={rowTitle(item)}
-    onClick={(event) => event.ctrlKey || event.metaKey ? onSelect() : onOpen()}
+} & Omit<ComponentPropsWithoutRef<'button'>, 'title' | 'className' | 'onClick'>;
+
+export const FeedRow = forwardRef<HTMLButtonElement, FeedRowProps>(function FeedRow({ item, active, selected, onOpen, onSelect, ...rest }, ref) {
+  return <ActivityRow ref={ref} {...rest} id={`feed-${item.id}`} active={active} selected={selected} service={serviceOf(item)} title={rowTitle(item)}
+    onClick={(event) => event.ctrlKey || event.metaKey || (selected && (event.target as Element).closest('.rowAvatar')) ? onSelect() : onOpen()}
     unread={!item.reviewed} time={activityTime(item.at)}
     preview={rowPreview(item)}
     note={item.note && firstLine(item.note.text)} snoozed={item.snoozed && `Snoozed ${snoozeText(item.snoozed)}`} status={<ActionStatus item={item} evidence/>}/>;
-}
+});

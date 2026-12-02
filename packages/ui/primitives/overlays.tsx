@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import { Checkbox, Collapsible, DropdownMenu, Popover as RadixPopover } from 'radix-ui';
+import { Checkbox, Collapsible, ContextMenu as RadixContextMenu, DropdownMenu, Popover as RadixPopover } from 'radix-ui';
 import { Button } from './button';
 import { Icon } from './icon';
 
@@ -22,6 +22,46 @@ export const MenuRadioGroup = DropdownMenu.RadioGroup;
 export const MenuRadioItem = DropdownMenu.RadioItem;
 export const MenuItemIndicator = DropdownMenu.ItemIndicator;
 export const MenuSeparator = DropdownMenu.Separator;
+export const MenuSub = DropdownMenu.Sub;
+export const MenuSubTrigger = DropdownMenu.SubTrigger;
+export const MenuSubContent = DropdownMenu.SubContent;
+
+// A right-click menu looks exactly like every other menu (uiSelectContent, uiSelectItem): the content brings its own
+// portal and stays inside the window, so a screen only lists its items.
+export const ContextMenu = RadixContextMenu.Root;
+export const ContextMenuTrigger = RadixContextMenu.Trigger;
+export const ContextMenuSub = RadixContextMenu.Sub;
+const menuContent = 'uiSelectContent min-w-56 max-w-80 overflow-y-auto max-h-(--radix-context-menu-content-available-height)';
+
+export function ContextMenuContent({ className, collisionPadding = 8, ...props }: ComponentPropsWithoutRef<typeof RadixContextMenu.Content>) {
+  return <RadixContextMenu.Portal>
+    <RadixContextMenu.Content collisionPadding={collisionPadding} className={`${menuContent} ${className ?? ''}`} {...props}/>
+  </RadixContextMenu.Portal>;
+}
+
+export function ContextMenuSubContent({ className, ...props }: ComponentPropsWithoutRef<typeof RadixContextMenu.SubContent>) {
+  return <RadixContextMenu.Portal>
+    <RadixContextMenu.SubContent sideOffset={4} collisionPadding={8} className={`${menuContent} ${className ?? ''}`} {...props}/>
+  </RadixContextMenu.Portal>;
+}
+
+export function ContextMenuItem({ className, ...props }: ComponentPropsWithoutRef<typeof RadixContextMenu.Item>) {
+  return <RadixContextMenu.Item className={`uiSelectItem ${className ?? ''}`} {...props}/>;
+}
+
+export function ContextMenuSubTrigger({ className, children, ...props }: ComponentPropsWithoutRef<typeof RadixContextMenu.SubTrigger>) {
+  return <RadixContextMenu.SubTrigger className={`uiSelectItem data-[state=open]:bg-selected ${className ?? ''}`} {...props}>
+    {children}<span className="ml-auto flex text-ink-3"><Icon name="right" size={13}/></span>
+  </RadixContextMenu.SubTrigger>;
+}
+
+export function ContextMenuLabel({ className, ...props }: ComponentPropsWithoutRef<typeof RadixContextMenu.Label>) {
+  return <RadixContextMenu.Label className={`px-2 py-1.5 text-sm text-ink-3 ${className ?? ''}`} {...props}/>;
+}
+
+export function ContextMenuSeparator({ className, ...props }: ComponentPropsWithoutRef<typeof RadixContextMenu.Separator>) {
+  return <RadixContextMenu.Separator className={`my-1 border-t border-line ${className ?? ''}`} {...props}/>;
+}
 
 export function CheckboxOption({ checked, label, detail, icon, onChange }: {
   checked: boolean; label: string; detail?: string; icon: ReactNode; onChange: (checked: boolean) => void;

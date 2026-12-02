@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { usePaginatedQuery, useQuery } from 'convex/react';
+import { useMutation, usePaginatedQuery, useQuery } from 'convex/react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { needsAttention, type Action } from '@reno/core';
+import { formatExport, needsAttention, type Action, type ExportFormat } from '@reno/core';
 import { useCommandOverlay, useCommands, type Command } from '@/lib/commands';
 import { useShell } from '@/features/app-shell';
 import { api } from '@/lib/convex';
-import { dayTitle } from '@/lib/format';
+import { readableError } from '@/lib/feedback';
+import { dayTitle, whenOf } from '@/lib/format';
 import { withQuery, workspaceHref } from '@/lib/routing';
 import { useWorkspace } from '@/lib/workspace';
 import { useSearchTerm } from '@/hooks/use-search-term';
+import { downloadFile } from '../lib/export';
 import { advancedFilterKeys, dateFilterKeys, dateRange, feedPageSize, isApp, matchesAdvancedFilters, readAdvancedFilters, readDateFilter, viewName,
   type AdvancedFilterKey, type DateFilterValue } from '../lib/filters';
 import { groupings, groupRows, nextToReview, type FeedGroup } from '../lib/grouping';
 import { useGroupBy } from './use-group-by';
 import { useReviewActions } from './use-review-actions';
 import { useSaveView } from './use-save-view';
+import { buildSnoozeOptions, type SnoozeOption } from './use-snooze';
 
 export function useInbox(attention: boolean) {
   const { pathname } = useLocation();
@@ -29,6 +32,8 @@ export function useInbox(attention: boolean) {
   // Collapsed runs, as "session:<id>" or "repo:<name>". Days don't collapse.
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const mark = useReviewActions();
+  const runSnooze = useMutation(api.inbox.snooze.snooze);
+  const runUnsnooze = useMutation(api.inbox.snooze.unsnooze);
   const showOverlay = useCommandOverlay((state) => state.show);
   const apps = [...new Set(query.getAll('app').filter(isApp))].sort();
   const sessions = [...new Set(query.getAll('session').filter(Boolean))].sort();
@@ -67,6 +72,11 @@ export function useInbox(attention: boolean) {
   const view = useSaveView(attention, viewName({ attention, apps, sessions, search, advanced, date }));
   const loaded = new Set(feed.results.map(({ item }) => item.id));
   const selection = picked.key === filterKey ? picked.ids.filter((id) => loaded.has(id)) : [];
+  const selectedRows = selection.length ? feed.results.filter(({ item }) => selection.includes(item.id)) : [];
+  const allLoadedSelected = feed.results.length > 0 && selection.length === feed.results.length;
+  const bulkSnoozeOptions = buildSnoozeOptions({
+    earliestAt: selectedRows.length ? Math.min(...selectedRows.map(({ item }) => item.at)) : undefined,
+  });
   // Shift+E without a selection reviews the group the item shown is in.
   const current = selected && groups.find(({ rows }) => rows.some(({ item }) => item.id === selected.item.id));
   const groupLabel = !current ? '' : groupBy === 'session' ? `Mark the run ${current.title} reviewed` : groupBy === 'repo' ? `Mark all in ${current.title} reviewed`
@@ -167,11 +177,12 @@ export function useInbox(attention: boolean) {
       return { key: filterKey, ids: ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id] };
     });
   }
+  const selectAllLoaded = () => setPicked({ key: filterKey, ids: feed.results.map(({ item }) => item.id) });
   const clearSelection = () => setPicked({ key: '', ids: [] });
 
   /** Shift+E: mark the selected rows reviewed, or with none selected, the whole group the item shown is in. */
   function reviewMany() {
-    const rows = selection.length ? feed.results.filter(({ item }) => selection.includes(item.id)) : current?.rows ?? [];
+    const rows = selection.length ? selectedRows : current?.rows ?? [];
     const ids = rows.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
     if (!ids.length) { toast(selection.length ? 'The selected items are already reviewed.' : 'Everything in this group is already reviewed.'); return; }
     void mark(ids, true);
@@ -186,6 +197,72 @@ export function useInbox(attention: boolean) {
     if (next) selectItem(next.item, false);
     else closeDetail();
     return back;
+  }
+
+  /** Bulk-snooze the currently selected rows with a single Undo toast. */
+  function snoozeMany(option: SnoozeOption) {
+    if (!selection.length) return;
+    const ids = [...selection];
+    const openAffected = Boolean(attention && selected && ids.includes(selected.item.id));
+    const back = openAffected && selected ? returnTo(selected.item) : undefined;
+    void runSnooze({ workspaceId, ids, until: option.until, untilChecks: option.untilChecks })
+      .then(() => {
+        clearSelection();
+        if (openAffected) {
+          const next = visible.find(({ item }) => !ids.includes(item.id) && !item.reviewed);
+          if (next) selectItem(next.item, false);
+          else closeDetail();
+        }
+        const label = ids.length === 1
+          ? (option.until ? `Snoozed until ${whenOf(option.until)}` : 'Snoozed until its checks finish')
+          : (option.until ? `Snoozed ${ids.length} items until ${whenOf(option.until)}` : `Snoozed ${ids.length} items until checks finish`);
+        toast(label, {
+          label: 'Undo',
+          run: () => void runUnsnooze({ workspaceId, ids })
+            .then(() => { back?.(); })
+            .catch((error) => toast(readableError(error))),
+        });
+      })
+      .catch((error) => toast(readableError(error)));
+  }
+
+  /** Row right-click snooze: acts on the whole selection when the right-clicked row is part of a multi-selection. */
+  function snoozeRow(item: Action, option: SnoozeOption) {
+    if (selection.length > 1 && selection.includes(item.id)) {
+      snoozeMany(option);
+      return;
+    }
+    void runSnooze({ workspaceId, ids: [item.id], until: option.until, untilChecks: option.untilChecks })
+      .then(() => {
+        const back = selected?.item.id === item.id ? afterSnooze(item) : undefined;
+        toast(option.until ? `Snoozed until ${whenOf(option.until)}` : 'Snoozed until its checks finish', {
+          label: 'Undo',
+          run: () => void runUnsnooze({ workspaceId, ids: [item.id] })
+            .then(() => { back?.(); })
+            .catch((error) => toast(readableError(error))),
+        });
+      })
+      .catch((error) => toast(readableError(error)));
+  }
+
+  function wakeRow(item: Action) {
+    void runUnsnooze({ workspaceId, ids: [item.id] })
+      .then(() => toast('Back in Needs attention'))
+      .catch((error) => toast(readableError(error)));
+  }
+
+  function copyRowLink(item: Action) {
+    const url = new URL(workspaceHref(`/actions/${encodeURIComponent(item.id)}`, workspaceId), window.location.origin).href;
+    void navigator.clipboard.writeText(url)
+      .then(() => toast('Review link copied'))
+      .catch(() => toast('Reno couldn’t copy to the clipboard.'));
+  }
+
+  function exportSelected(format: ExportFormat, viewLabel: string) {
+    if (!selectedRows.length) return;
+    const result = formatExport(selectedRows, { format, view: `${viewLabel} selected` });
+    downloadFile(result.content, result.filename, result.mimeType);
+    toast(`Exported ${result.count} ${result.count === 1 ? 'item' : 'items'} as ${format.toUpperCase()}`);
   }
 
   /** The check on a run's header: everything loaded in it, reviewed. */
@@ -209,6 +286,8 @@ export function useInbox(attention: boolean) {
     { id: 'inbox.open', group: 'Inbox', label: 'Open the item', keys: 'enter', hidden: true, run: openSelected },
     ...selected ? [{ id: 'inbox.select', group: 'Inbox', label: isPicked ? 'Deselect this item' : 'Select this item', icon: 'select', keys: 'x',
       run: () => toggleSelect(selected.item) } satisfies Command] : [],
+    ...feed.results.length > 1 && !allLoadedSelected ? [{ id: 'inbox.selectAll', group: 'Inbox', label: `Select all ${feed.results.length} loaded items`, icon: 'select', keywords: ['bulk'],
+      run: selectAllLoaded } satisfies Command] : [],
     ...selection.length || current ? [{ id: 'inbox.reviewMany', group: 'Inbox', icon: 'checks', keys: 'shift+e', keywords: ['bulk', 'group'],
       label: selection.length ? `Mark ${selection.length} selected reviewed` : groupLabel, run: reviewMany } satisfies Command] : [],
     ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape',
@@ -226,7 +305,10 @@ export function useInbox(attention: boolean) {
     /** The person opened this item (a click, J or K, a link), rather than the pane showing the first item on its own. */
     chosen: Boolean(selectedKey) && selected?.item.id === selectedKey,
     pageIndex, shown: visible.length, loadingSelection, selectItem, openItem, move,
-    view, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
+    view, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed),
+    selection, allLoadedSelected, toggleSelect, selectAllLoaded, clearSelection, reviewMany,
+    bulkSnoozeOptions, snoozeMany, snoozeRow, wakeRow, copyRowLink, exportSelected,
+    groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markLoadedReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
   };
 }

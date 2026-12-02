@@ -6,21 +6,38 @@ import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { useActivityList } from '../hooks/use-activity-list';
 import { feedPageSize } from '../lib/filters';
 import { FeedRow } from './feed-row';
+import { ItemContextMenu } from './item-context-menu';
 import { SwipeRow } from './swipe-row';
 
 type Inbox = ReturnType<typeof useInbox>;
-export function ActivityList({ listRef, feed, filtered, selected, selectItem, selection, toggleSelect, groups, groupBy, isCollapsed, toggleGroup, reviewGroup, toggleReviewed, attention }:
-  Pick<Inbox, 'feed' | 'filtered' | 'selected' | 'selectItem' | 'selection' | 'toggleSelect' | 'groups' | 'groupBy' | 'isCollapsed' | 'toggleGroup' | 'reviewGroup' | 'toggleReviewed'>
-  & { attention: boolean; listRef?: (element: HTMLDivElement | null) => void }) {
+export function ActivityList({
+  listRef, feed, filtered, selected, selectItem, selection, toggleSelect, groups, groupBy, isCollapsed, toggleGroup,
+  reviewGroup, toggleReviewed, reviewMany, snoozeRow, wakeRow, copyRowLink, attention,
+}:
+  Pick<Inbox, 'feed' | 'filtered' | 'selected' | 'selectItem' | 'selection' | 'toggleSelect' | 'groups' | 'groupBy' | 'isCollapsed'
+    | 'toggleGroup' | 'reviewGroup' | 'toggleReviewed' | 'reviewMany' | 'snoozeRow' | 'wakeRow' | 'copyRowLink'>
+  & {
+    attention: boolean;
+    listRef?: (element: HTMLDivElement | null) => void;
+  }) {
   const { empty } = useActivityList({ feed, filtered, attention });
-  // Phones get swipes; wider screens keep plain rows.
   const compact = useCompactLayout();
   const rows = (group: Inbox['groups'][number]) => group.rows.map(({ item }) => {
-    const row = <FeedRow key={item.id} item={item} active={item.id === selected?.item.id} selected={selection.includes(item.id)}
+    const isSelected = selection.includes(item.id);
+    const plain = <FeedRow key={item.id} item={item} active={item.id === selected?.item.id} selected={isSelected}
       onOpen={() => selectItem(item)} onSelect={() => toggleSelect(item)}/>;
-    return compact
-      ? <SwipeRow key={item.id} reviewed={Boolean(item.reviewed)} onReview={() => toggleReviewed(item)} onOpen={() => selectItem(item)}>{row}</SwipeRow>
-      : row;
+    // Phones swipe instead: a long press there would fight the swipe.
+    if (compact) return <SwipeRow key={item.id} reviewed={Boolean(item.reviewed)} onReview={() => toggleReviewed(item)} onOpen={() => selectItem(item)}>{plain}</SwipeRow>;
+    return <ItemContextMenu key={item.id} item={item} handlers={{
+      selectionCount: selection.length,
+      selected: isSelected,
+      onToggleReviewed: () => toggleReviewed(item),
+      onReviewSelected: reviewMany,
+      onToggleSelect: () => toggleSelect(item),
+      onSnooze: (option) => snoozeRow(item, option),
+      onWake: () => wakeRow(item),
+      onCopyLink: () => copyRowLink(item),
+    }}>{plain}</ItemContextMenu>;
   });
 
   return <div className="feedList" ref={listRef}>
