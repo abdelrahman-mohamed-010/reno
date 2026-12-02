@@ -16,7 +16,7 @@ import type { ActionCtx, MutationCtx, QueryCtx } from '../../../_generated/serve
 import { internal } from '../../../_generated/api';
 import type { Doc } from '../../../_generated/dataModel';
 import {
-  approvedFirst, claimResolution, clockTime, resolvedText, undoPlan,
+  approvedFirst, claimResolution, clockTime, providerNames, resolvedText, restoringKinds, undoPlan,
   type ClaimCheck, type Graph, type ReaderTime, type ResolvedReason, type UndoKind,
 } from '../../../../packages/core/index';
 import { loadCheckAccess, type CheckAccess } from '../../../claims/lib/checks';
@@ -38,13 +38,15 @@ type Ready = {
   access: CheckAccess; time: ReaderTime;
 };
 
-// Removing a review request is only for a person in the inbox: no workflow step has a setting for it.
+// Removing a review request, reopening and unresolving are only for a person in the inbox: no workflow step has a
+// setting for them, and they follow actions without claims, which a workflow's Undo never reaches.
 const undoAllowed = (kind: UndoKind, settings: ContextOf<'act.undo'>['node']['settings']) =>
-  kind === 'github_review_request' ? false
+  kind === 'github_review_request' || restoringKinds.has(kind) ? false
     : kind === 'github_pr' ? settings.pullRequests : kind === 'linear_issue' ? settings.issues : kind === 'slack_message' ? settings.slackMessages : settings.comments;
 const what: Record<UndoKind, string> = {
   github_comment: 'delete comments', github_review_comment: 'delete comments', linear_comment: 'delete comments',
   github_pr: 'close pull requests', github_review_request: 'remove review requests', linear_issue: 'trash Linear issues', slack_message: 'delete Slack messages',
+  github_pr_reopen: 'reopen pull requests', github_issue_reopen: 'reopen issues', sentry_unresolve: 'mark Sentry issues unresolved',
 };
 /** Why a claim that resolved is left alone. */
 const leftAlone: Record<ResolvedReason, string> = {
@@ -83,7 +85,7 @@ export async function readyToChange(ctx: QueryCtx, context: ContextOf<ChangeNode
   if (item.reviewed && !approved) return stop('You reviewed it, so Reno left it alone.');
   const title = actionTitle(item);
   const time = await readerTime(ctx, scope);
-  let provider: 'github' | 'linear' | 'slack';
+  let provider: 'github' | 'linear' | 'slack' | 'sentry';
   let text: string | undefined;
   let label: string;
   if (node.type === 'act.undo') {
@@ -104,7 +106,7 @@ export async function readyToChange(ctx: QueryCtx, context: ContextOf<ChangeNode
   }
   const connection = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
     q.eq('userId', scope.userId).eq('workspaceId', scope.workspaceId).eq('provider', provider)).unique();
-  if (!connection) return { ok: false, outcome: failed(`Connect ${provider === 'github' ? 'GitHub' : provider === 'linear' ? 'Linear' : 'Slack'} so Reno can do this.`) };
+  if (!connection) return { ok: false, outcome: failed(`Connect ${providerNames[provider]} so Reno can do this.`) };
   // Found before the cancel window, not after it: deleting a Slack message needs your own Slack account.
   if (node.type === 'act.undo' && provider === 'slack' && !connection.slackAccount) return { ok: false, outcome: failed(noSlackAccount) };
   const slackAccount = connection.slackAccount && { encryptedToken: connection.slackAccount.encryptedToken, correctionsAsYou: connection.slackAccount.correctionsAsYou };

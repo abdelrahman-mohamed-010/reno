@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reviewerNames, undoPlan } from './undo';
+import { closedOnGithub, restoringKinds, reviewerNames, undoPlan } from './undo';
 
 const base = { result: 'ok' as const, destination: '', refs: {} };
 
@@ -30,6 +30,44 @@ describe('undo plans', () => {
     expect(undoPlan({ ...base, app: 'github', type: 'review_request', refs: { repo: 'acme/web', pr: 24 } }))
       .toMatchObject({ ok: false, reason: expect.stringMatching(/^Reno didn’t capture who was asked/) });
     expect(reviewerNames(['sam', 'lee', 'kim'])).toBe('@sam, @lee and @kim');
+  });
+
+  it('reopens a pull request or issue the agent closed, from its number or GitHub’s link', () => {
+    expect(undoPlan({ ...base, app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } })).toEqual({
+      ok: true, provider: 'github', kind: 'github_pr_reopen', still: 'closed', label: 'Reopen pull request', done: 'Pull request reopened',
+      confirm: 'Reopen #24 in acme/web? GitHub notifies the people watching it.',
+    });
+    // gh issue close 12 says "12"; GitHub's tools say "#12".
+    for (const issue of ['12', '#12']) {
+      expect(undoPlan({ ...base, app: 'github', type: 'issue_close', refs: { repo: 'acme/web', issue } }))
+        .toMatchObject({ ok: true, kind: 'github_issue_reopen', label: 'Reopen issue', confirm: expect.stringContaining('#12 in acme/web') });
+    }
+    expect(closedOnGithub({ type: 'issue_close', refs: { url: 'https://github.com/acme/web/issues/12' } })).toEqual({ repo: 'acme/web', number: 12, pull: false });
+    expect(restoringKinds.has('github_pr_reopen')).toBe(true);
+    expect(restoringKinds.has('github_pr')).toBe(false);
+  });
+
+  it('won’t guess which pull request or issue to reopen', () => {
+    expect(undoPlan({ ...base, app: 'github', type: 'pr_close', refs: { pr: 24 } }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/^Reno didn’t capture which pull request was closed/) });
+    expect(undoPlan({ ...base, app: 'github', type: 'issue_close', refs: { repo: 'acme/web' } }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/^Reno didn’t capture which issue was closed/) });
+    // The link names another repository or number than the tool did.
+    expect(closedOnGithub({ type: 'pr_close', refs: { repo: 'acme/web', pr: 24, url: 'https://github.com/acme/api/pull/24' } })).toBeUndefined();
+    expect(closedOnGithub({ type: 'pr_close', refs: { repo: 'acme/web', pr: 24, url: 'https://github.com/acme/web/pull/25' } })).toBeUndefined();
+    // A failed close changed nothing.
+    expect(undoPlan({ ...base, result: 'error', app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } })).toBeUndefined();
+  });
+
+  it('marks a Sentry issue the agent resolved unresolved again, by its exact ID', () => {
+    expect(undoPlan({ ...base, app: 'sentry', type: 'issue_resolve', refs: { issue: 'web-2' } })).toEqual({
+      ok: true, provider: 'sentry', kind: 'sentry_unresolve', issue: 'WEB-2', still: 'resolved', label: 'Mark unresolved', done: 'Marked unresolved in Sentry',
+      confirm: 'Mark WEB-2 unresolved in Sentry? It goes back to your unresolved issues.',
+    });
+    expect(undoPlan({ ...base, app: 'sentry', type: 'issue_resolve', refs: { url: 'https://acme.sentry.io/issues/4821/' } }))
+      .toMatchObject({ ok: true, issue: '4821', confirm: expect.stringContaining('Mark issue 4821 unresolved') });
+    expect(undoPlan({ ...base, app: 'sentry', type: 'issue_resolve', refs: {} }))
+      .toMatchObject({ ok: false, reason: expect.stringMatching(/^Reno didn’t capture which Sentry issue/) });
   });
 
   it('deletes a Linear comment and moves a created issue to the trash', () => {

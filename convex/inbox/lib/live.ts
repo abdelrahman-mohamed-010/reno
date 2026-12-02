@@ -57,8 +57,8 @@ type Known = Pick<Doc<'actions'>, 'refs' | 'at' | 'agentEdit' | 'commentEdit'>;
 
 export const githubDown = 'GitHub didn’t respond, so nothing was changed. Try again.';
 export const linearDown = 'Linear didn’t respond, so nothing was changed. Try again.';
-export const cantSee = (provider: 'GitHub' | 'Linear', where: string) =>
-  `The ${provider} connection can’t see ${where} anymore, so nothing was deleted. Reconnect ${provider}.`;
+export const cantSee = (provider: 'GitHub' | 'Linear', where: string, done: 'deleted' | 'changed' = 'deleted') =>
+  `The ${provider} connection can’t see ${where} anymore, so nothing was ${done}. Reconnect ${provider}.`;
 export const gone = (note = 'It was already deleted.'): UndoLook => ({ state: 'gone', note });
 
 /** An edit someone made since Reno last knew the text counts only past this much clock difference. */

@@ -1,4 +1,5 @@
 import { Callout, ConfirmDialog, IconButton } from '@reno/ui';
+import { restoringKinds } from '@reno/core';
 import type { useUndo } from '../hooks/use-undo';
 import { CapabilityReason } from './capability-reason';
 
@@ -21,10 +22,13 @@ function UndoDialog({ undo }: { undo: Undo }) {
   }
   const go = !look || look.state === 'ready' || look.state === 'edited';
   const stopped = !go;
-  const quiet = looking ? 'Checking it’s still there…' : look?.state === 'ready' ? 'Checked just now: it’s still there.' : lookError;
+  // Reopening or unresolving puts something back, so its confirm isn't red.
+  const restores = restoringKinds.has(plan.kind);
+  const still = plan.still ?? 'there';
+  const quiet = looking ? `Checking it’s still ${still}…` : look?.state === 'ready' ? `Checked just now: it’s still ${still}.` : lookError;
   return <ConfirmDialog open onOpenChange={undo.setOpen} title={plan.label}
-    description={stopped ? 'Reno looked before changing anything, and didn’t delete it.' : plan.confirm}
-    confirm={go ? pending ? 'Undoing…' : plan.label : undefined} danger busy={pending} onConfirm={undo.confirm}>
+    description={stopped ? `Reno looked before changing anything, and ${restores ? 'left it as it is' : 'didn’t delete it'}.` : plan.confirm}
+    confirm={go ? pending ? 'Undoing…' : plan.label : undefined} danger={!restores} busy={pending} onConfirm={undo.confirm}>
     {/* The look, in one quiet line that keeps its place: the button never waits on it. */}
     {go && look?.state !== 'edited' && <p role="status" className="min-h-[1lh] text-[length:var(--text-sm)] text-ink-3">{quiet}</p>}
     {look?.state === 'edited' && <Callout tone="warn" size="sm" role="status">{look.note}</Callout>}
@@ -47,11 +51,11 @@ export function UndoTool({ undo }: { undo: Undo }) {
     : can.status === 'done' ? can.reason ?? 'Already undone'
       : can.status === 'none' ? can.reason ?? 'Nothing to undo' : `Undo: ${can.reason ?? 'not available here'}`;
   return <>
-    {/* Red only when Undo can run: red means "this removes something". Off or needing setup stays grey. Off uses
-        aria-disabled, not disabled, so its tooltip still says why. */}
+    {/* Red only when Undo can run and removes something. Reopening or unresolving, off, or needing setup stays grey.
+        Off uses aria-disabled, not disabled, so its tooltip still says why. */}
     {/* Pointing at it (or focusing it) looks ahead, so the confirm opens knowing what Undo would find. */}
     <IconButton icon="undo" label={undo.pending ? 'Undoing…' : label} keys={off ? undefined : 'u'}
-      className={undo.plan ? 'undoTool' : undefined} aria-disabled={off || undo.pending || undefined}
+      className={undo.plan && !restoringKinds.has(undo.plan.kind) ? 'undoTool' : undefined} aria-disabled={off || undo.pending || undefined}
       onPointerEnter={off ? undefined : undo.prefetch} onFocus={off ? undefined : undo.prefetch}
       onClick={off || undo.pending ? undefined : undo.ask}/>
     <UndoDialog undo={undo}/>

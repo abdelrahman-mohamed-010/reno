@@ -2,9 +2,33 @@
 import type { Action, LiveState } from './index';
 import { clockTime, type ReaderTime } from './claims';
 import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKey, linearIssueKeyFromUrl, linearReviewComment } from './comments';
+import { sentryIssueId, sentryIssueLocation } from './sentry';
 import { slackMessageTarget } from './slack';
 
-export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'github_review_request' | 'linear_comment' | 'linear_issue' | 'slack_message';
+export type UndoKind =
+  | 'github_comment' | 'github_review_comment' | 'github_pr' | 'github_review_request' | 'github_pr_reopen' | 'github_issue_reopen'
+  | 'linear_comment' | 'linear_issue' | 'slack_message' | 'sentry_unresolve';
+
+/** Undo kinds that put something back (reopen, unresolve) instead of removing it: their buttons aren't red. */
+export const restoringKinds = new Set<UndoKind>(['github_pr_reopen', 'github_issue_reopen', 'sentry_unresolve']);
+
+/**
+ * The pull request or issue the agent closed: its repository and number, from the tool's own input or the link GitHub
+ * gave. Undefined when Reno can't be sure which one, such as a link to a different repository than the one it named.
+ */
+export function closedOnGithub(item: Pick<Action, 'type' | 'refs'>): { repo: string; number: number; pull: boolean } | undefined {
+  const pull = /^(?:pr_close|close_pull_request|close_pr)$/.test(item.type);
+  if (!pull && !/^(?:issue_close|close_issue)$/.test(item.type)) return;
+  const link = githubCommentLocation(item.refs.url);
+  const linked = link && !link.id && link.parent === (pull ? 'pull' : 'issues') ? link : undefined;
+  const said = pull ? item.refs.pr : Number(/^#?([1-9]\d{0,9})$/.exec(item.refs.issue ?? '')?.[1]);
+  const number = said || linked?.number;
+  const repo = item.refs.repo ?? linked?.repo;
+  if (!repo || !number || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return;
+  // Two answers that disagree: Reno won't pick one.
+  if (linked && (linked.repo.toLowerCase() !== repo.toLowerCase() || linked.number !== number)) return;
+  return { repo, number, pull };
+}
 
 /** "@sam", "@sam and @acme/web-team", "@sam, @lee and @kim". */
 export function reviewerNames(reviewers: string[]) {
@@ -13,9 +37,11 @@ export function reviewerNames(reviewers: string[]) {
 }
 export type UndoPlan =
   | {
-    ok: true; kind: UndoKind; provider: 'github' | 'linear' | 'slack'; label: string; confirm: string; done: string;
-    /** For a Linear issue: its key, such as ENG-12. */
+    ok: true; kind: UndoKind; provider: 'github' | 'linear' | 'slack' | 'sentry'; label: string; confirm: string; done: string;
+    /** For a Linear issue: its key, such as ENG-12. For a Sentry issue: its short ID (WEB-2) or numeric ID. */
     issue?: string;
+    /** What Undo checks is still true before it acts: "there" (a comment, a message) unless it's "closed" or "resolved". */
+    still?: 'closed' | 'resolved';
   }
   | { ok: false; reason: string };
 
@@ -100,6 +126,28 @@ function planFor(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'destin
     return {
       ok: true, provider: 'slack', kind: 'slack_message', label: 'Delete message', done: 'Message deleted',
       confirm: `Delete the agent’s message${where}? Slack doesn’t keep deleted messages, and people may already have read it.`,
+    };
+  }
+  // A pull request or issue the agent closed: reopen it. People watching it get GitHub's notification.
+  if (item.app === 'github' && /^(?:pr_close|close_pull_request|close_pr|issue_close|close_issue)$/.test(item.type)) {
+    const closed = closedOnGithub(item);
+    const pull = /pr|pull/.test(item.type);
+    if (!closed) return { ok: false, reason: `Reno didn’t capture which ${pull ? 'pull request' : 'issue'} was closed, so it can’t be sure what to reopen. Reopen it on GitHub.` };
+    const what = closed.pull ? 'pull request' : 'issue';
+    return {
+      ok: true, provider: 'github', kind: closed.pull ? 'github_pr_reopen' : 'github_issue_reopen', still: 'closed',
+      label: `Reopen ${what}`, done: closed.pull ? 'Pull request reopened' : 'Issue reopened',
+      confirm: `Reopen #${closed.number} in ${closed.repo}? GitHub notifies the people watching it.`,
+    };
+  }
+  // A Sentry issue the agent resolved: mark it unresolved again.
+  if (item.app === 'sentry' && item.type === 'issue_resolve') {
+    const issue = sentryIssueId(item.refs.issue) ?? sentryIssueLocation(item.refs.url)?.id;
+    if (!issue) return { ok: false, reason: 'Reno didn’t capture which Sentry issue was resolved, so it can’t be sure what to change. Mark it unresolved in Sentry.' };
+    const name = /^\d+$/.test(issue) ? `issue ${issue}` : issue;
+    return {
+      ok: true, provider: 'sentry', kind: 'sentry_unresolve', issue, still: 'resolved', label: 'Mark unresolved', done: 'Marked unresolved in Sentry',
+      confirm: `Mark ${name} unresolved in Sentry? It goes back to your unresolved issues.`,
     };
   }
   if (item.app === 'github' && /^(?:push|force_push|pr_merge|branch_delete)$/.test(item.type)) {

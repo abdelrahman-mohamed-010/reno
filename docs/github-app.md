@@ -22,7 +22,7 @@ The app is registered with the smallest set that covers every call Reno makes:
 |---|---|---|
 | Metadata | read | Required by GitHub |
 | Pull requests | **write** | Read PRs, reviews, files, commits and review comments. Write only for Undo (close a PR, delete a review comment) and Post correction |
-| Issues | **write** | Read issues and issue comments. Write only for Undo (delete a comment) and Post correction |
+| Issues | **write** | Read issues and issue comments. Write only for Undo (delete a comment, reopen an issue the agent closed) and Post correction |
 | Checks | read | CI results |
 | Commit statuses | read | CI results |
 

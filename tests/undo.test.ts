@@ -16,8 +16,8 @@ beforeAll(() => loadModules(modules), 60_000);
 async function setup(routes: (call: Call) => Response) {
   vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
   const calls: Call[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-    const call = { method: init?.method ?? (init?.body ? 'POST' : 'GET'), url: input, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const call = { method: init?.method ?? (init?.body ? 'POST' : 'GET'), url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
     return routes(call);
   }));
@@ -208,6 +208,58 @@ describe('undo', () => {
     expect(calls.filter(({ method }) => method === 'DELETE')).toHaveLength(1);
   });
 
+  it('reopens a pull request the agent closed, once, after looking that it’s still closed from that close', async () => {
+    const issueApi = 'https://api.github.com/repos/acme/web/issues/24';
+    let now: Record<string, unknown> = { state: 'closed', closed_at: new Date(Date.now() - 1000).toISOString(), pull_request: { merged_at: null } };
+    let reopen = 200;
+    const { calls, add, item, undo, check } = await setup(({ method, url }) => {
+      if (url === issueApi && method === 'GET') return Response.json(now);
+      if (url === 'https://api.github.com/repos/acme/web/pulls/24' && method === 'PATCH') return reopen === 200 ? Response.json({ state: 'open' }) : new Response(null, { status: reopen });
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    const patches = () => calls.filter(({ method }) => method === 'PATCH');
+    await add('closed', { app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } });
+    await expect(check('closed')).resolves.toEqual({ state: 'ready' });
+    await expect(undo('closed')).resolves.toEqual({});
+    expect(patches()).toEqual([{ method: 'PATCH', url: 'https://api.github.com/repos/acme/web/pulls/24', body: { state: 'open' } }]);
+    expect(await item('closed')).toMatchObject({ undone: { by: 'you' }, reviewed: true });
+    // Open again already: nothing to change.
+    now = { ...now, state: 'open', closed_at: null };
+    await add('open', { app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } });
+    await expect(undo('open')).resolves.toEqual({ note: 'It’s already open again.' });
+    // Reopened and closed again an hour later: someone's later decision, left alone.
+    now = { state: 'closed', closed_at: new Date(Date.now() + 3_600_000).toISOString(), pull_request: { merged_at: null } };
+    await add('again', { app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } });
+    await expect(undo('again')).rejects.toThrow('It was reopened and closed again at');
+    // Merged since: nothing to reopen.
+    now = { state: 'closed', closed_at: new Date().toISOString(), pull_request: { merged_at: new Date().toISOString() } };
+    await add('merged', { app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } });
+    await expect(undo('merged')).rejects.toThrow('#24 was merged since, so there’s nothing to reopen.');
+    // GitHub refuses: its branch was deleted.
+    now = { state: 'closed', closed_at: new Date().toISOString(), pull_request: { merged_at: null } };
+    reopen = 422;
+    await add('branch', { app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 24 } });
+    await expect(undo('branch')).rejects.toThrow('Its branch may have been deleted: restore the branch on GitHub');
+    expect(await item('branch')).not.toHaveProperty('undone');
+    expect(patches()).toHaveLength(2);
+  });
+
+  it('reopens an issue the agent closed with gh, and won’t reopen a pull request as an issue', async () => {
+    const issueApi = 'https://api.github.com/repos/acme/web/issues/12';
+    const { calls, add, undo } = await setup(({ method, url }) => {
+      if (url === issueApi && method === 'GET') return Response.json({ state: 'closed', closed_at: new Date().toISOString() });
+      if (url === issueApi && method === 'PATCH') return Response.json({ state: 'open' });
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    await add('closed', { app: 'github', type: 'issue_close', refs: { repo: 'acme/web', issue: '12' } });
+    await expect(undo('closed')).resolves.toEqual({});
+    expect(calls.at(-1)).toEqual({ method: 'PATCH', url: issueApi, body: { state: 'open' } });
+    // The agent closed a pull request, but GitHub says #12 is an issue.
+    await add('pull', { app: 'github', type: 'pr_close', refs: { repo: 'acme/web', pr: 12 } });
+    await expect(undo('pull')).rejects.toThrow('#12 in acme/web isn’t a pull request');
+    expect(calls.filter(({ method }) => method === 'PATCH')).toHaveLength(1);
+  });
+
   it('refuses a comment the agent already deleted, and says when', async () => {
     const { calls, add, undo } = await setup(github(() => githubComment(), 200));
     await add('removed', { app: 'github', type: 'comment', refs: { url: commentUrl },
@@ -227,6 +279,52 @@ describe('undo', () => {
     await add('updated', { app: 'linear', type: 'issue_update', refs: { issue: 'ENG-1449' } });
     await expect(undo('updated')).rejects.toThrow('nothing to undo');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('undo in Sentry', () => {
+  const shortId = 'https://us.sentry.io/api/0/organizations/acme/shortids/WEB-2/';
+  const issueApi = 'https://us.sentry.io/api/0/organizations/acme/issues/2/';
+
+  it('marks an issue the agent resolved unresolved, only while it’s still resolved, and names the scope it needs', async () => {
+    let status = 'resolved';
+    let write = 200;
+    const { t, calls, add, item, undo, check } = await setup(({ method, url }) => {
+      if (url === shortId && method === 'GET') return Response.json({ organizationSlug: 'acme', groupId: '2', group: { id: '2', shortId: 'WEB-2', status } });
+      if (url === issueApi && method === 'PUT') return write === 200 ? Response.json({ id: '2', status: 'unresolved' }) : new Response(null, { status: write });
+      throw new Error(`Unexpected ${method} ${url}`);
+    });
+    const { userId, workspaceId } = await t.run(async (ctx) => (await ctx.db.query('integrations').first())!);
+    await t.run(async (ctx) => ctx.db.insert('integrations', {
+      userId, workspaceId, provider: 'sentry', encryptedToken: await encrypt('sentry-token'), sentry: { organization: 'acme', region: 'us' },
+    }));
+    const puts = () => calls.filter(({ method }) => method === 'PUT');
+    const resolved = { app: 'sentry', type: 'issue_resolve', refs: { issue: 'WEB-2', sentryOrganization: 'acme', sentryResolution: true } };
+    // A token that can only read: Sentry refuses, nothing changes, and it says which scope to add.
+    write = 403;
+    await add('read-only', resolved);
+    await expect(undo('read-only')).rejects.toThrow('Reconnect Sentry with a token that has Issues & Events → Write (event:write).');
+    expect(await item('read-only')).not.toHaveProperty('undone');
+    write = 200;
+    await add('resolved', resolved);
+    await expect(check('resolved')).resolves.toEqual({ state: 'ready' });
+    await expect(undo('resolved')).resolves.toEqual({});
+    expect(puts().at(-1)).toEqual({ method: 'PUT', url: issueApi, body: { status: 'unresolved' } });
+    expect(await item('resolved')).toMatchObject({ undone: { by: 'you' } });
+    // Unresolved already (the error came back, or someone reopened it): nothing to change.
+    status = 'unresolved';
+    await add('back', resolved);
+    await expect(undo('back')).resolves.toEqual({ note: 'It’s already unresolved in Sentry.' });
+    // Archived since: someone's later decision.
+    status = 'ignored';
+    await add('archived', resolved);
+    await expect(undo('archived')).rejects.toThrow('It was archived in Sentry since');
+    // Resolved in another organization: a short ID like WEB-2 can name another issue there.
+    await add('elsewhere', { ...resolved, refs: { ...resolved.refs, sentryOrganization: 'other' } });
+    const before = calls.length;
+    await expect(undo('elsewhere')).rejects.toThrow('different Sentry organization');
+    expect(calls).toHaveLength(before);
+    expect(puts()).toHaveLength(2);
   });
 });
 

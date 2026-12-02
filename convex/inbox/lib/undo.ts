@@ -4,13 +4,17 @@
 // says when someone edited a comment since Reno last knew it. Writes are never retried: a timed-out write may have landed.
 import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
-import { reviewerNames, slackMessageTarget, undoPlan, type ReaderTime, type UndoKind, type UndoPlan } from '../../../packages/core/index';
+import {
+  clockTime, closedOnGithub, reviewerNames, sentryIssueLocation, slackMessageTarget, undoPlan,
+  type ReaderTime, type SentryConnection, type UndoKind, type UndoPlan,
+} from '../../../packages/core/index';
 import { githubCommentLocation } from '../../../packages/core/comments';
 import { decrypt } from '../../model/crypto';
 import { githubAccess, type GithubLevel, type Installation } from '../../integrations/providers/githubApp';
 import { readRetry } from '../../integrations/providers/http';
 import { github as githubApi, repoPath } from '../../integrations/providers/github';
 import { linear as linearApi } from '../../integrations/providers/linear';
+import { loadIssue, SentryReadError, unresolveSentryIssue } from '../../integrations/providers/sentry';
 import { deleteSlackMessage, slackAccountProblem } from '../../integrations/providers/slackAccount';
 import {
   commentLook, githubDown, githubMissing, gone, linearDown, linearMissing, linearRead, lookGithubComment, lookLinearComment, result, row, cantSee,
@@ -18,7 +22,11 @@ import {
 } from './live';
 
 export type { UndoLook } from './live';
-export type UndoConnection = { encryptedToken: string; githubApp?: { installations: Installation[] }; slackAccount?: { encryptedToken: string; correctionsAsYou?: boolean } };
+export type UndoConnection = {
+  encryptedToken: string; githubApp?: { installations: Installation[] }; slackAccount?: { encryptedToken: string; correctionsAsYou?: boolean };
+  /** Sentry: the organization the token belongs to, and its region. */
+  sentry?: SentryConnection;
+};
 
 /** The agent sent Slack messages as you, so only your own Slack account can delete them, never Reno's bot. */
 export const noSlackAccount = 'Add your Slack account in Settings → Integrations → Slack so Reno can delete messages the agent sent as you.';
@@ -37,6 +45,8 @@ export const busy = (item: Pick<Doc<'actions'>, 'undoLease' | 'commentEditLease'
 
 const noGithubAccess = 'The GitHub connection isn’t allowed to do this. Reconnect GitHub with a token that can write issues and pull requests.';
 const noLinearAccess = 'The Linear connection isn’t allowed to do this. Reconnect Linear with a key that can edit issues and comments.';
+const noSentryAccess = 'The Sentry token can only read issues. Reconnect Sentry with a token that has Issues & Events → Write (event:write).';
+const sentryDown = 'Sentry didn’t respond, so nothing was changed. Try again.';
 
 async function linearWrite(token: string, query: string, variables: Record<string, string>) {
   const reply = await result(linearApi(token, query, variables));
@@ -53,7 +63,15 @@ async function token(item: Item, plan: Extract<UndoPlan, { ok: true }>, connecti
     try { return await decrypt(connection.slackAccount.encryptedToken); }
     catch { throw new ConvexError('Reno couldn’t read your Slack user token. Paste it again in Integrations.'); }
   }
-  const repo = plan.kind === 'github_pr' || plan.kind === 'github_review_request' ? item.refs.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
+  if (plan.provider === 'sentry') {
+    const organization = connection.sentry?.organization;
+    // Only the organization the agent resolved it in: a short ID such as WEB-2 can name another issue elsewhere.
+    if (!organization || [sentryIssueLocation(item.refs.url)?.organization, item.refs.sentryOrganization].some((slug) => slug && slug !== organization)) {
+      throw new ConvexError('This issue is in a different Sentry organization than the one connected here, so nothing was changed.');
+    }
+  }
+  const repo = plan.kind === 'github_pr' || plan.kind === 'github_review_request' ? item.refs.repo ?? ''
+    : plan.kind === 'github_pr_reopen' || plan.kind === 'github_issue_reopen' ? closedOnGithub(item)?.repo ?? '' : githubCommentLocation(item.refs.url)?.repo ?? '';
   try { return plan.provider === 'github' ? await githubAccess(connection, repo, level) : await decrypt(connection.encryptedToken); }
   catch (error) {
     if (error instanceof ConvexError) throw error;
@@ -119,16 +137,65 @@ async function lookLinearIssue(key: string, token: string): Promise<Looked> {
   return { look: { state: 'ready' }, id: issue.id };
 }
 
-async function lookAt(item: Item, plan: Extract<UndoPlan, { ok: true }>, access: string, time?: ReaderTime): Promise<Looked> {
+/** How much later than the capture GitHub may date the agent's close: the device's clock can be a little off. */
+const closeSlack = 5 * 60_000;
+
+/**
+ * A pull request or issue the agent closed, as it is now. Reopens only what is still closed from the agent's close: one
+ * that was reopened and closed again since was someone's later decision, and one that was merged can't be reopened.
+ */
+async function lookClosed(item: Item, token: string, time?: ReaderTime): Promise<UndoLook> {
+  const { repo, number, pull } = closedOnGithub(item)!;
+  const reply = await result(githubApi(`repos/${repoPath(repo)}/issues/${number}`, { token, retry: readRetry }));
+  if (reply.status === 404 || reply.status === 410) {
+    const parent = await githubMissing(token, repo);
+    return parent.state === 'gone' ? { state: 'unknown', note: `GitHub can’t find #${number} in ${repo}, so nothing was changed.` } : parent;
+  }
+  if (reply.status === 401 || reply.status === 403) return { state: 'no_access', note: cantSee('GitHub', repo, 'changed') };
+  if (reply.status !== 200) return { state: 'unknown', note: githubDown };
+  const body = reply.body ?? {};
+  const pullRequest = body.pull_request as { merged_at?: string | null } | undefined;
+  if (pull && !pullRequest) return { state: 'unknown', note: `#${number} in ${repo} isn’t a pull request, so nothing was changed.` };
+  if (pullRequest?.merged_at) return { state: 'unknown', note: `#${number} was merged since, so there’s nothing to reopen.` };
+  if (body.state === 'open') return gone('It’s already open again.');
+  const closedAt = typeof body.closed_at === 'string' ? Date.parse(body.closed_at) : NaN;
+  if (closedAt > item.at + closeSlack) {
+    return { state: 'unknown', note: `It was reopened and closed again at ${clockTime(closedAt, time)}, after the agent closed it, so Reno left it closed. Reopen it on GitHub if you still want it open.` };
+  }
+  return { state: 'ready' };
+}
+
+/** A Sentry issue the agent resolved, as it is now. Its numeric ID comes back as `id`: Sentry changes issues by it. */
+async function lookSentry(plan: Extract<UndoPlan, { ok: true }>, connection: UndoConnection, token: string): Promise<Looked> {
+  let issue: Awaited<ReturnType<typeof loadIssue>>;
+  try { issue = await loadIssue(connection.sentry!, token, plan.issue!); }
+  catch (error) {
+    if (error instanceof SentryReadError && (error.status === 401 || error.status === 403)) {
+      return { look: { state: 'no_access', note: 'The Sentry connection can’t open this issue anymore, so nothing was changed. Check the token and organization.' } };
+    }
+    if (error instanceof SentryReadError && error.status === 404) return { look: { state: 'unknown', note: `Sentry can’t find ${plan.issue}, so nothing was changed.` } };
+    return { look: { state: 'unknown', note: sentryDown } };
+  }
+  // Unresolved already: by someone, or by Sentry itself when the error came back.
+  if (issue.status === 'unresolved') return { look: gone('It’s already unresolved in Sentry.') };
+  if (issue.status === 'ignored') return { look: { state: 'unknown', note: 'It was archived in Sentry since, so Reno left it alone.' } };
+  if (issue.status !== 'resolved') return { look: { state: 'unknown', note: 'Reno can’t tell the issue’s status in Sentry, so nothing was changed.' } };
+  return { look: { state: 'ready' }, id: issue.id };
+}
+
+async function lookAt(item: Item, plan: Extract<UndoPlan, { ok: true }>, connection: UndoConnection, access: string, time?: ReaderTime): Promise<Looked> {
   switch (plan.kind) {
     case 'github_comment':
     case 'github_review_comment': return lookGithubComment(item, plan.kind, access, time);
     case 'github_pr': return { look: await lookPull(item, access) };
     case 'github_review_request': return lookReviewRequest(item, access);
+    case 'github_pr_reopen':
+    case 'github_issue_reopen': return { look: await lookClosed(item, access, time) };
     case 'linear_comment': return lookLinearComment(item, access, time);
     case 'linear_issue': return lookLinearIssue(plan.issue!, access);
     // Reading a Slack message needs history scopes Reno doesn't ask for; deleting says when it's already gone.
     case 'slack_message': return { look: { state: 'ready' } };
+    case 'sentry_unresolve': return lookSentry(plan, connection, access);
   }
 }
 
@@ -154,7 +221,7 @@ export async function lookBeforeUndo(item: Item, connection: UndoConnection, tim
   try { access = await token(item, plan, connection, 'read'); }
   catch (error) { return { look: { state: 'no_access', note: error instanceof ConvexError && typeof error.data === 'string' ? error.data : 'Reconnect the integration to undo this.' } }; }
   let looked: Looked;
-  try { looked = await lookAt(item, plan, access, time); }
+  try { looked = await lookAt(item, plan, connection, access, time); }
   catch { return { look: { state: 'unknown', note: 'Reno couldn’t reach the service, so nothing was changed. Try again.' } }; }
   return { look: looked.look, ...(readsComment(plan.kind) && { message: commentLook(looked, plan.provider === 'github' ? 'GitHub' : 'Linear').look }) };
 }
@@ -173,7 +240,7 @@ export async function runUndo(item: Item, connection: UndoConnection, options: {
   const access = await token(item, plan, connection, 'write');
   let note: string | undefined;
   try {
-    const { look, id, text, pending } = await lookAt(item, plan, access, options.time);
+    const { look, id, text, pending } = await lookAt(item, plan, connection, access, options.time);
     if (look.state === 'gone') return { kind: plan.kind, note: look.note };
     if (look.state === 'edited' && (options.editedAt === undefined || (look.editedAt ?? 0) > options.editedAt)) throw new EditedSince(look.editedAt ?? 0, look.note!, text);
     if (look.state !== 'ready' && look.state !== 'edited') throw new ConvexError(look.note ?? 'Reno couldn’t check it first, so nothing was changed.');
@@ -228,12 +295,38 @@ export async function runUndo(item: Item, connection: UndoConnection, options: {
         if (deleted.data.issueDelete?.success !== true) throw new ConvexError('Linear didn’t delete the issue. Try again.');
         break;
       }
+      case 'github_pr_reopen':
+      case 'github_issue_reopen': {
+        const { repo, number, pull } = closedOnGithub(item)!;
+        await reopenOnGithub(access, repo, number, pull);
+        break;
+      }
+      case 'sentry_unresolve': {
+        const changed = await unresolveSentryIssue(connection.sentry!, access, id!);
+        if (changed.status === 401 || changed.status === 403) throw new ConvexError(noSentryAccess);
+        if (changed.status === 404) throw new ConvexError(`Sentry can’t find ${plan.issue} anymore. Nothing was changed.`);
+        if (changed.status !== 200) throw new ConvexError('Sentry didn’t mark the issue unresolved. Try again.');
+        break;
+      }
     }
   } catch (error) {
     if (error instanceof ConvexError) throw error;
     throw new ConvexError('Reno couldn’t reach the service. Nothing was changed. Try again.');
   }
   return { kind: plan.kind, note };
+}
+
+/**
+ * Reopens a pull request or issue: Undo for one the agent closed, and the run history for one a workflow closed. The
+ * caller looks first. Writes once: a write that timed out may have landed.
+ */
+async function reopenOnGithub(access: string, repo: string, number: number, pull: boolean) {
+  const path = `repos/${repoPath(repo)}/${pull ? 'pulls' : 'issues'}/${number}`;
+  const opened = await result(githubApi(path, { token: access, method: 'PATCH', json: { state: 'open' } }));
+  if (opened.status === 401 || opened.status === 403) throw new ConvexError(noGithubAccess);
+  // A pull request whose branch was deleted can't be reopened until the branch is back.
+  if (opened.status === 422 && pull) throw new ConvexError(`GitHub can’t reopen #${number}. Its branch may have been deleted: restore the branch on GitHub, then try again.`);
+  if (opened.status !== 200) throw new ConvexError(`GitHub didn’t reopen the ${pull ? 'pull request' : 'issue'}. Try again.`);
 }
 
 /** Reopens a pull request a workflow closed. Refuses one that was merged or reopened since. */
@@ -251,10 +344,7 @@ export async function reopenPullRequest(connection: UndoConnection, repo: string
     if (current.status !== 200) throw new ConvexError('GitHub didn’t respond. Try again.');
     if (current.body?.merged === true) throw new ConvexError(`#${pr} was merged, so it can’t be reopened.`);
     if (current.body?.state === 'open') return { note: 'It was already open.' };
-    const opened = await result(githubApi(path, { token: access, method: 'PATCH', json: { state: 'open' } }));
-    if (opened.status === 401 || opened.status === 403) throw new ConvexError(noGithubAccess);
-    if (opened.status === 422) throw new ConvexError(`GitHub can’t reopen #${pr}. Its branch may have been deleted.`);
-    if (opened.status !== 200) throw new ConvexError('GitHub didn’t reopen the pull request. Try again.');
+    await reopenOnGithub(access, repo, pr, true);
     return {};
   } catch (error) {
     if (error instanceof ConvexError) throw error;
