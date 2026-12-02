@@ -7,12 +7,12 @@ import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction, toBrief, toStep, loadItemDetail } from '../model/actions';
 import { sessionsWithDevices } from '../model/sessions';
 import { contains } from '../model/search';
-import { action, workspaceId } from '../validators';
+import { action, markedAgent, workspaceId } from '../validators';
 
 export const list = query({
   args: { workspaceId, attention: v.boolean(), apps: v.array(action.fields.app), sessions: v.array(v.string()), search: v.string(),
     review: v.optional(v.union(v.literal('unreviewed'), v.literal('reviewed'))),
-    result: v.optional(action.fields.result), agent: v.optional(v.union(v.literal('claude'), v.literal('cursor'))),
+    result: v.optional(action.fields.result), agent: v.optional(v.union(v.literal('claude'), markedAgent)),
     claims: v.optional(v.union(v.literal('false'), v.literal('partly'), v.literal('cant_tell'), v.literal('true'), v.literal('any'))),
     note: v.optional(v.literal('with')), snooze: v.optional(v.literal('only')), after: v.optional(v.number()), before: v.optional(v.number()),
     paginationOpts: paginationOptsValidator },
@@ -35,7 +35,8 @@ export const list = query({
       review === 'reviewed' ? q.eq(q.field('reviewed'), true)
         : review === 'unreviewed' ? q.neq(q.field('reviewed'), true) : true,
       actionResult ? q.eq(q.field('result'), actionResult) : true,
-      agent ? q.eq(q.field('agent'), agent === 'cursor' ? 'cursor' : undefined) : true,
+      // Claude Code is the agent an action without one names.
+      agent ? q.eq(q.field('agent'), agent === 'claude' ? undefined : agent) : true,
       // "Not true" includes claims that stopped holding later, as in the claim chips.
       claims === 'any' ? q.neq(q.field('claimState'), undefined)
         : claims === 'false' ? q.or(q.eq(q.field('claimState'), 'false'), q.eq(q.field('claimState'), 'broke_later'))

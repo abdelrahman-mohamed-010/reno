@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
 import {
-  action, capture, changeMade, claimFields, claimState, feedbackReason, folderStatus, githubInstallation, integrationProvider, legacyClaim, slackAccountConnection, pendingChange, provider, runStatus, sentryConnection,
+  action, capture, changeMade, claimFields, claimState, collectorReport, feedbackReason, folderStatus, githubInstallation, integrationProvider, legacyClaim, slackAccountConnection, pendingChange, provider, runStatus, sentryConnection,
   preferences, settings, workflowDefinition, workflowEvent, workspaceId,
 } from './validators';
 
@@ -22,6 +22,8 @@ export default defineSchema({
     userId: v.string(), label: v.string(), tokenHash: v.string(), createdAt: v.number(),
     lastSeenAt: v.optional(v.number()), revokedAt: v.optional(v.number()),
     folderRouting: v.optional(v.boolean()), folderRevision: v.optional(v.number()), folderRemovedAt: v.optional(v.number()),
+    // What the device's collector last reported: its version and the agents it set up. Older collectors don't report.
+    collector: v.optional(collectorReport),
   })
     .index('by_user', ['userId']).index('by_token', ['tokenHash']),
   folderLinks: defineTable({

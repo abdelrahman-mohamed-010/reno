@@ -6,6 +6,7 @@ import {
   AlarmClock, ArrowUp, Lightbulb, CalendarClock, Command, Keyboard, ListTree, ListChecks, Minus, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
+import codexLogo from '../branding/codex.svg';
 import cursorLogo from '../branding/cursor.svg';
 import githubLogo from '../branding/github.svg';
 import linearLogo from '../branding/linear.svg';
@@ -53,14 +54,14 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 }
 
 const providerLogos: Record<string, string | undefined> = {
-  claude: claudeLogo, cursor: cursorLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
+  claude: claudeLogo, cursor: cursorLogo, codex: codexLogo, github: githubLogo, linear: linearLogo, slack: slackLogo, vercel: vercelLogo, sentry: sentryLogo,
   postgres: postgresLogo, supabase: supabaseLogo, neon: neonLogo, mysql: mysqlLogo, planetscale: planetscaleLogo, mongodb: mongodbLogo,
   redis: redisLogo, prisma: prismaLogo,
   // The Email integration sends through Resend.
   email: resendLogo, resend: resendLogo,
 };
 // Single-color marks that would disappear on a dark background.
-const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'planetscale', 'prisma', 'email', 'resend']);
+const darkMarks = new Set(['github', 'linear', 'vercel', 'cursor', 'codex', 'planetscale', 'prisma', 'email', 'resend']);
 
 export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   const src = providerLogos[name];

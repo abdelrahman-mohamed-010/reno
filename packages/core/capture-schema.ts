@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { markedAgents } from './agents';
 import { databases } from './database';
 
 export const contentLimit = 20_000;
@@ -34,6 +35,6 @@ export const captureSchema = z.object({
   destination: z.string().max(180).optional(), error: z.string().max(500).optional(),
   refs: refsSchema.default({}),
   // Which agent acted. Absent means Claude Code.
-  agent: z.enum(['cursor']).optional(),
+  agent: z.enum(markedAgents).optional(),
 });
 export type Capture = z.infer<typeof captureSchema>;

@@ -1,4 +1,4 @@
-import { providers, providerNames, type Action } from '@reno/core';
+import { agentNames, agents, providers, providerNames, type Action } from '@reno/core';
 import { dateOf } from '@/lib/format';
 
 export const feedPageSize = 24;
@@ -12,7 +12,7 @@ export const appName = (app: Action['app']) => app === 'other' ? 'Other' : app =
 export const advancedFilters = {
   review: { label: 'Review status', options: [{ value: 'unreviewed', label: 'Unreviewed' }, { value: 'reviewed', label: 'Reviewed' }] },
   result: { label: 'Tool result', options: [{ value: 'ok', label: 'Succeeded' }, { value: 'error', label: 'Failed' }] },
-  agent: { label: 'Agent', options: [{ value: 'claude', label: 'Claude Code' }, { value: 'cursor', label: 'Cursor' }] },
+  agent: { label: 'Agent', options: agents.map((value) => ({ value, label: agentNames[value] })) },
   claims: { label: 'Claims', options: [
     { value: 'false', label: 'Didn’t match' }, { value: 'partly', label: 'Partly matches' }, { value: 'cant_tell', label: 'Can’t tell' },
     { value: 'true', label: 'Matches' }, { value: 'any', label: 'Has claims' },

@@ -12,11 +12,12 @@ export type DocArticle = DocContent & { slug: string; navTitle?: string; provide
 
 const basics: DocArticle[] = [
   {
-    slug: 'link-agents', title: 'Link Claude Code or Cursor', navTitle: 'Link agents',
+    slug: 'link-agents', title: 'Link Claude Code, Cursor or Codex CLI', navTitle: 'Link agents',
     summary: 'Set up the collector on a device and capture activity from your project folders.',
     sections: [
-      { heading: 'Set up a device', body: 'Open **Link agents** in Reno and copy the setup command. Run it in a terminal with Node.js 22.18 or later. The same setup adds hooks for Claude Code and Cursor when their profiles are available. Cursor support is in beta: it is tested less than Claude Code, so Reno may miss some of Cursor’s actions.' },
-      { heading: 'Start capturing activity', body: 'Open **Settings → Devices → Link folder**. Choose the device and enter the full project folder path. Then start or resume an agent session in that folder.' },
+      { heading: 'Set up a device', body: 'Open **Link agents** in Reno and copy the setup command. Run it in a terminal with Node.js 22.18 or later. The same setup adds hooks for every agent it finds: Claude Code, Cursor and Codex CLI. Cursor and Codex CLI are tested less than Claude Code, so Reno may miss some of their actions. To update a device, run the setup command on it again; Link agents says when one needs it.' },
+      { heading: 'Approve the hooks in Codex CLI', body: 'Codex CLI runs a new hook only after you approve it. After setup, run `/hooks` in Codex CLI once and approve Reno’s hooks. Updating the collector later doesn’t ask again.' },
+      { heading: 'Start capturing activity', body: 'On **Link agents**, choose **Link a folder**, pick the device and enter the full project folder path. Then start or resume an agent session in that folder. **Check that it works** shows each agent’s last action as soon as it records one.' },
     ],
     action: { label: 'Open Link agents', path: routes.onboarding },
   },

@@ -5,7 +5,7 @@ import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
 import type { Doc } from '../../../_generated/dataModel';
 import {
-  claimStateLabels, databaseLabel, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
+  agentName, claimStateLabels, databaseLabel, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
   type Action, type MessageValues, type Provider, type ReaderTime, type Settings,
 } from '../../../../packages/core/index';
 import { correctionFor } from '../../../claims/lib/correction';
@@ -65,7 +65,7 @@ function messageValues({ run, subject }: RunContext, data: DeliveryData): Messag
     workflow: run.workflowName, workspace: data.name,
     app: item && (item.app === 'database' ? databaseLabel(item.refs) : providerNames[item.app as Provider] ?? 'another app'), title: item && displayTitle(item), where: item?.destination || undefined,
     repository: item?.refs.repo ?? claim?.checks.find((check) => check.args.repo)?.args.repo,
-    agent: item && (item.agent === 'cursor' ? 'Cursor' : 'Claude Code'),
+    agent: item && agentName(item),
     claim: claim?.quote, result: claim && claimStateLabels[claim.state], correction: claim && correctionFor(claim, data.time),
   };
 }

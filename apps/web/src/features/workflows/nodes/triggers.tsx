@@ -54,7 +54,7 @@ const claimStates = (settings: NodeSettings<'trigger.claim_unsure'>) => labelsOf
 export const triggerEntries = {
   'trigger.action': {
     type: 'trigger.action', label: 'Agent action captured', glyph: { icon: 'zap' }, keywords: ['capture', 'new', 'push', 'comment', 'message'],
-    description: 'Runs when Claude Code or Cursor does something Reno records.',
+    description: 'Runs when Claude Code, Cursor or Codex CLI does something Reno records.',
     summary: (settings) => [list(labelsOf(appChoices, settings.apps), 'Any app'), settings.categories.length ? list(labelsOf(categoryChoices, settings.categories), '') : '']
       .filter(Boolean).join(' · '),
     Form: ActionForm,

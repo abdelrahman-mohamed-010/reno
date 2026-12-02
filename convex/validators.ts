@@ -18,6 +18,11 @@ export const sentryOutcome = v.object({
   issueStatus: v.union(v.literal('resolved'), v.literal('unresolved'), v.literal('ignored'), v.literal('other')),
 });
 export const result = v.union(v.literal('ok'), v.literal('error'));
+// The agent an action names: Claude Code is the default and is never stored. See packages/core/agents.ts.
+export const markedAgent = v.union(v.literal('cursor'), v.literal('codex'));
+export const agent = v.union(v.literal('claude'), markedAgent);
+// What a device's collector reports when it checks in: its version and the agents it set up.
+export const collectorReport = v.object({ version: v.string(), agents: v.array(agent), at: v.number() });
 export const captureMode = v.union(v.literal('skip'), v.literal('record'), v.literal('attention'));
 export const activityNotifications = v.union(v.literal('off'), v.literal('attention'), v.literal('all'));
 export const slackChannel = v.object({ id: v.string(), name: v.string(), private: v.boolean() });
@@ -31,7 +36,7 @@ export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: t
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
-  error: text, result: v.optional(result), refs, agent: v.optional(v.literal('cursor')),
+  error: text, result: v.optional(result), refs, agent: v.optional(markedAgent),
 });
 // Retired claims feature. Its rows stay valid until the 7-day retention removes them; nothing writes them now.
 const legacyVerdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
@@ -87,7 +92,7 @@ export const action = v.object({
   deletes: v.optional(v.object({ actionId: v.string() })),
   commentEdit: v.optional(v.object({ at: v.number(), body: v.string() })),
   agentEdit: v.optional(v.object({ revision: text, at: v.number(), tool: v.string(), sessionId: v.string(), original: text })),
-  agent: v.optional(v.literal('cursor')),
+  agent: v.optional(markedAgent),
   // Set when a workflow marked the item as needing attention. Shown on the card as the reason.
   workflowFlag: v.optional(v.object({ workflowId: v.string(), name: v.string(), at: v.number() })),
   // The person's own note on the item. Never sent anywhere, except in a prompt they copy.

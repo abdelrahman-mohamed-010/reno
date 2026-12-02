@@ -7,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser';
-import { redact } from '../core/index';
+import { agents, collectorVersion, redact, type Agent } from '../core/index';
 import { captureSchema } from '../core/capture-schema';
 import { folderRoute } from '../core/folders';
 import { credential } from './credential';
-import { cursorHookNames, enrich, hookNames, isCursorPayload, normalizeAll, normalizeCursorAll } from './hooks';
+import { codexHookNames, cursorHookNames, enrich, hookNames, isCursorPayload, normalizeAll, normalizeCodexAll, normalizeCursorAll } from './hooks';
 import { deliver } from './ingest';
 import { configuredClaudeProfiles } from './editor-profiles';
 import { inspectFolders, resolveFolder } from './folder-routing';
@@ -26,7 +26,11 @@ const configFile = join(directory, 'config.json');
 const installedCollector = join(directory, 'agent-review.mjs');
 const tokenStore = credential(directory);
 const executable = fileURLToPath(import.meta.url);
-const errors = z.object({ url: z.string().url(), hookCommand: z.string().optional(), hookProfiles: z.array(z.string()).default([]) });
+const errors = z.object({
+  url: z.string().url(), hookCommand: z.string().optional(), hookProfiles: z.array(z.string()).default([]),
+  // The agents this device records, sent to Reno when the collector checks in.
+  agents: z.array(z.enum(agents)).default([]),
+});
 const queued = z.object({ record: captureSchema, cwd: z.string().optional(), dir: z.string().optional(), dirUnknown: z.boolean().optional() });
 const folderResponse = z.object({
   folders: z.array(folderRoute).max(100), revision: z.number().int().nonnegative(), removedAt: z.number().int().optional(),
@@ -97,12 +101,77 @@ function updateCursorHooks(add: boolean) {
   }
 }
 
+// OpenAI Codex, the CLI and the desktop app: user-level hooks in $CODEX_HOME/hooks.json (~/.codex/hooks.json).
+// See https://developers.openai.com/codex/hooks. Codex runs a hook only after the person approves it once (/hooks in
+// the CLI, Settings → Hooks in the app). The approval covers the hook's definition, not the collector file, so updating
+// the collector keeps it, as long as the command below never changes.
+const codexHome = () => resolve(process.env.CODEX_HOME || join(homedir(), '.codex'));
+// On Windows, Codex runs hooks with cmd.exe /C: double quotes, no call operator.
+const codexCommand = windows
+  ? `"${process.execPath}" "${installedCollector}" capture --collector-home "${directory}" --codex`
+  : `${command} --codex`;
+// Only shell commands and MCP tools can act outside the machine; file edits and reads never start the collector.
+const codexMatcher = 'Bash|mcp__.*';
+const ownsCodexHook = (entry: Record<string, unknown>) => [entry.command, entry.commandWindows].some((value) =>
+  typeof value === 'string' && /agent-review\.mjs['"]? capture\b/.test(value) && / --codex$/.test(value));
+
+/** Adds or removes Reno's Codex CLI hooks. Codex support is optional: problems here never block the other agents. */
+function updateCodexHooks(add: boolean) {
+  const home = codexHome();
+  const file = join(home, 'hooks.json');
+  if (add && !existsSync(home)) return 'not-installed';
+  const original = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  if (!add && original === null) return 'unchanged';
+  try {
+    const bom = original?.startsWith('﻿') ? '﻿' : '';
+    const initial = original?.slice(bom.length) ?? '{}\n';
+    const issues: ParseError[] = [];
+    const settings = readObject(parse(initial, issues, { allowTrailingComma: true }) ?? {});
+    if (issues.length) throw new Error('invalid JSON');
+    const hooks = settings.hooks ? readObject(settings.hooks) : {};
+    const format = { formattingOptions: { insertSpaces: true, tabSize: 2, eol: initial.includes('\r\n') ? '\r\n' : '\n' } };
+    let document = initial;
+    for (const event of codexHookNames) {
+      const groups = z.array(z.unknown()).parse(hooks[event] ?? []);
+      const rest = groups.flatMap((value) => {
+        const group = readObject(value);
+        const entries = z.array(z.unknown()).parse(group.hooks ?? []);
+        const keep = entries.filter((entry) => !ownsCodexHook(readObject(entry)));
+        return entries.length !== keep.length && keep.length === 0 ? [] : [{ ...group, hooks: keep }];
+      });
+      // In the background, so the agent never waits on Reno. Codex always waits for SessionEnd, so that one is short.
+      const handler = { type: 'command', command: codexCommand, timeout: event === 'SessionEnd' ? 5 : 10, ...(event !== 'SessionEnd' && { async: true }),
+        statusMessage: 'Recording for Reno' };
+      const next = add ? [...rest, { ...(event === 'PostToolUse' && { matcher: codexMatcher }), hooks: [handler] }] : rest;
+      if (JSON.stringify(groups) === JSON.stringify(next)) continue;
+      document = applyEdits(document, modify(document, ['hooks', event], next.length || add ? next : undefined, format));
+    }
+    if (document === initial) return 'unchanged';
+    mkdirSync(home, { recursive: true });
+    atomicWrite(file, bom + document);
+    return add ? 'installed' : 'removed';
+  } catch {
+    console.error(`Reno couldn’t update ${file}. Claude Code and Cursor capture still work; fix that file and run setup again to add Codex CLI.`);
+    return 'failed';
+  }
+}
+
 /** One line per agent, so it is clear what this device captures. */
-function agentReport(claudeFiles: number, cursor: ReturnType<typeof updateCursorHooks>) {
+function agentReport(claudeFiles: number, cursor: ReturnType<typeof updateCursorHooks>, codex: ReturnType<typeof updateCodexHooks>) {
   const cursorLine = cursor === 'installed' || cursor === 'unchanged' ? 'Cursor: hooks installed in ~/.cursor/hooks.json.'
     : cursor === 'not-installed' ? 'Cursor: not found on this device. Run the setup command again after installing it.'
       : 'Cursor: not set up (see the message above). Claude Code capture is unaffected.';
-  return `Claude Code: hooks installed in ${claudeFiles} settings file(s).\n${cursorLine}`;
+  const codexLine = codex === 'installed' ? 'Codex CLI: hooks added to ~/.codex/hooks.json. Approve them once: run /hooks in Codex CLI.'
+    : codex === 'unchanged' ? 'Codex CLI: hooks installed in ~/.codex/hooks.json. If it hasn’t recorded anything yet, approve them with /hooks in Codex CLI.'
+      : codex === 'not-installed' ? 'Codex CLI: not found on this device. Run the setup command again after installing it.'
+        : 'Codex CLI: not set up (see the message above). The other agents are unaffected.';
+  return `Claude Code: hooks installed in ${claudeFiles} settings file(s).\n${cursorLine}\n${codexLine}`;
+}
+
+/** The agents this device records, for the Link agents page. Saved with the link, sent when the collector checks in. */
+function installedAgents(claudeFiles: number, cursor: ReturnType<typeof updateCursorHooks>, codex: ReturnType<typeof updateCodexHooks>): Agent[] {
+  const set = (state: string) => state === 'installed' || state === 'unchanged';
+  return [...(claudeFiles ? ['claude' as const] : []), ...(set(cursor) ? ['cursor' as const] : []), ...(set(codex) ? ['codex' as const] : [])];
 }
 
 function atomicWrite(path: string, contents: string | Buffer) {
@@ -224,9 +293,12 @@ async function init(args: string[]) {
     if (existsSync(configFile)) unlinkSync(configFile);
     throw new Error('Could not install Reno hooks or store the credential in your OS keychain.');
   }
+  const cursor = updateCursorHooks(true);
+  const codex = updateCodexHooks(true);
+  atomicWrite(configFile, JSON.stringify({ ...config(), agents: installedAgents(hookProfiles.length, cursor, codex) }));
   kick();
   console.log(`Reno is linked.
-${agentReport(hookProfiles.length, updateCursorHooks(true))}`);
+${agentReport(hookProfiles.length, cursor, codex)}`);
 }
 
 function installForProfiles(current: z.infer<typeof errors>) {
@@ -234,10 +306,12 @@ function installForProfiles(current: z.infer<typeof errors>) {
   installCollector();
   updateHooks(paths, true, current.hookCommand);
   const hookProfiles = [...new Set([...current.hookProfiles, ...paths])];
-  atomicWrite(configFile, JSON.stringify({ url: current.url, hookCommand: command, hookProfiles }));
+  const cursor = updateCursorHooks(true);
+  const codex = updateCodexHooks(true);
+  atomicWrite(configFile, JSON.stringify({ url: current.url, hookCommand: command, hookProfiles, agents: installedAgents(paths.length, cursor, codex) }));
   kick();
   console.log(`Reno updated this device. The existing machine link is active.
-${agentReport(paths.length, updateCursorHooks(true))}`);
+${agentReport(paths.length, cursor, codex)}`);
 }
 
 async function repair() {
@@ -259,10 +333,15 @@ async function capture() {
   const payload: unknown = JSON.parse(input);
   const fromCursorHook = process.argv.includes('--cursor');
   if (fromCursorHook) process.stdout.write('{}');
+  // Codex: only its own hook, which says so. It prints nothing: Codex adds a SessionStart hook's output to the chat.
+  if (process.argv.includes('--codex')) return queueRecords(normalizeCodexAll(payload));
   // Cursor also runs Claude Code's hooks, with Cursor-shaped input. Only Reno's own Cursor hook records those,
   // so an action is never captured twice.
   if (isCursorPayload(payload) && !fromCursorHook) return;
-  const records = isCursorPayload(payload) ? normalizeCursorAll(payload) : normalizeAll(payload);
+  return queueRecords(isCursorPayload(payload) ? normalizeCursorAll(payload) : normalizeAll(payload));
+}
+
+function queueRecords(records: ReturnType<typeof normalizeAll>) {
   if (!records.length) return;
   mkdirSync(queue, { recursive: true, mode: 0o700 });
   for (const parsed of records) {
@@ -274,7 +353,8 @@ async function capture() {
 }
 
 async function syncFolders(url: string, token: string) {
-  const response = await post(url, '/machine/folders', token, { checks: [] });
+  // Which collector this is and which agents it records, for the Link agents page.
+  const response = await post(url, '/machine/folders', token, { checks: [], collector: { version: collectorVersion, agents: config().agents } });
   if (response.status === 401) return null;
   if (!response.ok) throw new Error('Folder links could not be refreshed.');
   const { folders, revision, removedAt } = folderResponse.parse(await response.json());
@@ -368,6 +448,7 @@ async function main() {
     const paths = [...new Set([...current.hookProfiles, ...configuredClaudeProfiles()])];
     updateHooks(paths, false, current.hookCommand);
     updateCursorHooks(false);
+    updateCodexHooks(false);
     tokenStore.remove();
     unlinkSync(configFile);
     for (const file of readdirSync(queue).filter((name) => queueFile.test(name))) unlinkSync(join(queue, file));

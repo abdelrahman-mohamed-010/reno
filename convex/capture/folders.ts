@@ -3,7 +3,7 @@ import { internalMutation, mutation } from '../_generated/server';
 import { normalizeFolderPath } from '../../packages/core/folders';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { personalSettings } from '../model/settings';
-import { workspaceId } from '../validators';
+import { agent, workspaceId } from '../validators';
 
 export const link = mutation({
   args: { workspaceId, machineId: v.id('machines'), path: v.string() },
@@ -73,11 +73,18 @@ export const sync = internalMutation({
   args: {
     tokenHash: v.string(), revision: v.optional(v.number()),
     checks: v.array(v.object({ id: v.string(), status: checkedStatus })),
+    // The collector's version and the agents it set up (0.9.5 and later). Saved only when it changed, or once an hour.
+    collector: v.optional(v.object({ version: v.string(), agents: v.array(agent) })),
   },
-  handler: async (ctx, { tokenHash, revision, checks }) => {
+  handler: async (ctx, { tokenHash, revision, checks, collector }) => {
     const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
     if (!machine || machine.revokedAt) return null;
     if (!machine.folderRouting) await ctx.db.patch('machines', machine._id, { folderRouting: true });
+    const known = machine.collector;
+    const now = Date.now();
+    if (collector && (!known || known.version !== collector.version || known.agents.join() !== collector.agents.join() || now - known.at > 60 * 60_000)) {
+      await ctx.db.patch('machines', machine._id, { collector: { ...collector, at: now } });
+    }
     const routes = await ctx.db.query('folderLinks').withIndex('by_machine_path', (q) => q.eq('machineId', machine._id)).take(100);
     const currentRevision = machine.folderRevision ?? 0;
     const statuses = new Map((revision === currentRevision ? checks.slice(0, 100) : []).map(({ id, status }) => [id, status]));

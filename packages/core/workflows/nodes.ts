@@ -4,6 +4,7 @@
 // Settings schemas describe a draft's shape: they accept "not chosen yet" (an empty list, no Slack destination), so
 // unfinished work autosaves. What a workflow needs before it can be turned on is checked in check.ts.
 import { z } from 'zod';
+import { agents } from '../agents';
 import { captureGroups, type CaptureRule } from '../capture-rules';
 import { checkNames, type ClaimState } from '../claims';
 import { providers } from '../providers';
@@ -14,7 +15,7 @@ export type WorkflowApp = z.infer<typeof workflowApp>;
 
 const categoryKeys = captureGroups.flatMap(({ rules }) => rules.map(([key]) => key)) as [CaptureRule, ...CaptureRule[]];
 export const workflowCategory = z.enum(categoryKeys);
-export const workflowAgent = z.enum(['claude', 'cursor']);
+export const workflowAgent = z.enum(agents);
 export type WorkflowAgent = z.infer<typeof workflowAgent>;
 export const workflowClaimState = z.enum(['checking', 'true', 'partly', 'false', 'broke_later', 'cant_tell'] satisfies ClaimState[]);
 export const repositoryName = z.string().trim().min(3).max(160).regex(/^[\w.-]+\/[\w.-]+$/, 'Use owner/name, like acme/web.');
@@ -41,7 +42,7 @@ export const conditionRule = z.discriminatedUnion('field', [
   listRule('app', workflowApp, workflowApps.length),
   listRule('category', workflowCategory, categoryKeys.length),
   listRule('result', z.enum(['ok', 'error']), 2),
-  listRule('agent', workflowAgent, 2),
+  listRule('agent', workflowAgent, agents.length),
   listRule('repository', repositoryName, 20),
   listRule('organization', organizationName, 20),
   /** The branch a push went to. */
@@ -90,7 +91,7 @@ export const nodeSettings = {
   'trigger.action': z.object({
     apps: z.array(workflowApp).max(workflowApps.length).default([]),
     categories: z.array(workflowCategory).max(categoryKeys.length).default([]),
-    agents: z.array(workflowAgent).max(2).default([]),
+    agents: z.array(workflowAgent).max(agents.length).default([]),
   }),
   'trigger.write_failed': z.object({ apps: z.array(workflowApp).max(workflowApps.length).default([]) }),
   'trigger.claim_false': z.object({ alsoWhenItBreaks: z.boolean().default(true) }),
