@@ -890,7 +890,7 @@ describe('Convex collector and workspace capture', () => {
     await capture('open', 'end');
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetch).toHaveBeenCalledExactlyOnceWith('https://slack.com/api/chat.postMessage', expect.objectContaining({
-      body: expect.stringContaining('1 action reached shared tools (github: 1).'),
+      body: expect.stringContaining('1 action reached shared tools (GitHub: 1).'),
     }));
   });
 
