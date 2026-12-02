@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ActivitySection, Icon, MessageBody, MessageSurface } from '@reno/ui';
 import type { Action } from '@reno/core';
@@ -23,9 +24,14 @@ function History({ entries, openItem }: { entries: HistoryEntry[]; openItem: Ope
 
 /**
  * The record: what the agent did and said, as it was sent, never rewritten. A comment or Slack message as posted, a
- * database statement, a shell command, or the captured text; then the tool's error, and what happened to it since.
+ * database statement, a shell command, or the captured text, led by what it is now when Reno can read it (a Linear
+ * issue's status, assignee and labels); then the tool's error, and what happened to it since.
  */
-export function Record({ item, review, message, openItem }: { item: Action; review: Review; message: ReturnType<typeof useMessage>; openItem: OpenItem }) {
+export function Record({ item, review, message, openItem, properties }: {
+  item: Action; review: Review; message: ReturnType<typeof useMessage>; openItem: OpenItem;
+  /** What the record is now, just above it, such as a Linear issue’s status and assignee in Linear. */
+  properties?: ReactNode;
+}) {
   const body = item.app === 'database' && item.content ? <ActivitySection title="Statement"><pre className="command">{item.content}</pre></ActivitySection>
     : review.isComment ? <CommentCard item={item} message={message}/>
       : item.app === 'slack' && item.type === 'message' && (item.content || item.agentEdit || item.commentEdit)
@@ -40,6 +46,7 @@ export function Record({ item, review, message, openItem }: { item: Action; revi
             </MessageSurface>
           </ActivitySection>;
   return <div id="item-record">
+    {properties}
     {body}
     {review.error && <ActivitySection title="Error"><pre className="command whitespace-pre-wrap">{review.error}</pre></ActivitySection>}
     <History entries={review.history} openItem={openItem}/>

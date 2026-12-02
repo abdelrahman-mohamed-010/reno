@@ -9,6 +9,8 @@ const workspaceSizes = {
 const appearances = {
   workspace: 'rounded-(--radius-card) bg-brand-soft font-semibold text-brand',
   account: 'size-[22px] rounded-full bg-panel text-ink-2',
+  /** A person beside their name in a row of properties (an issue's assignee): smaller, ringed to show on any background. */
+  person: 'size-[18px] rounded-full bg-panel-2 text-[10px] font-semibold text-ink-2 shadow-[0_0_0_1px_var(--line)]',
   session: 'sessionGlyph',
   message: 'messageAvatar',
   activity: 'appIcon',

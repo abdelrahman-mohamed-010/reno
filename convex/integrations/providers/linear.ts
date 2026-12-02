@@ -5,7 +5,7 @@ import { readJson, send, type RetryPolicy } from './http';
 const personalKey = (token: string) => token.startsWith('lin_api_');
 
 /** One GraphQL request to Linear. */
-export function linear(token: string, query: string, variables: Record<string, string> = {}, retry?: RetryPolicy) {
+export function linear(token: string, query: string, variables: Record<string, unknown> = {}, retry?: RetryPolicy) {
   return send('https://api.linear.app/graphql', { token, rawToken: personalKey(token), json: { query, variables }, retry });
 }
 

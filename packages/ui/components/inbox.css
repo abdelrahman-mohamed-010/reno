@@ -462,19 +462,43 @@ a.sessionTag:hover {
   @apply font-semibold;
   @apply text-[length:var(--text-sm)];
 }
-/* A Linear issue the agent created or updated, under the item's header, as Linear shows it: status, priority, labels,
-   owner, team. Quiet outlined chips; colors only where Linear gives them. */
-.linearFacts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: 24px; margin-top: var(--space-7); }
-.linearFact {
-  display: inline-flex; align-items: center; gap: var(--space-3); height: 24px; padding: 0 var(--space-4);
-  border: 1px solid var(--line); border-radius: var(--radius-card); color: var(--ink); font-size: var(--text-sm); white-space: nowrap;
+/* The Linear issue the agent created or updated, as Linear shows an issue’s properties now, just above what the agent
+   sent, set off from the header like a section: status, priority, assignee, project, labels. Each is a quiet button that
+   opens its picker; one that isn’t set shows only its icon. The row starts where the section titles do, the buttons’
+   padding hanging into the margin. */
+.linearProps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 28px; margin: var(--space-11) 0 0 calc(-1 * var(--space-4)); }
+/* Close to "As sent" under it, so the row reads as the record’s, not the header’s. */
+.linearProps + .reviewSection { margin-top: var(--space-6); }
+.uiButton.linearProp {
+  gap: var(--space-3); min-height: 28px; height: 28px; padding: 0 var(--space-4); border-radius: var(--radius-frame);
+  color: var(--ink); font-size: var(--text-md); font-weight: 400;
 }
-.linearFact[data-quiet] { color: var(--ink-3); }
-/* The assignee's picture, or their initial on a circle that shows on the pane. */
-.linearAvatar { display: inline-grid; }
-.linearAvatar > span { width: 16px; height: 16px; font-size: 9px; background: var(--panel-2); box-shadow: 0 0 0 1px var(--line); }
-.linearFactSkel { display: block; height: 24px; border-radius: var(--radius-card); background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
-@media (prefers-reduced-motion: reduce) { .linearFactSkel { animation: none; } }
+.uiButton.linearProp[data-empty] { width: 28px; padding: 0; color: var(--ink-3); }
+.uiButton.linearProp[data-empty] .uiPriorityGlyph { color: inherit; }
+.uiButton.linearProp[data-state="open"] { background: var(--hover); }
+.uiButton.linearProp:has(.linearLabels) { padding: 0 var(--space-2); }
+/* No one: Linear’s dashed circle. */
+.linearNoOne { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; border: 1px dashed currentColor; border-radius: 999px; }
+.linearLabels { display: inline-flex; align-items: center; gap: var(--space-2); }
+.linearLabel {
+  display: inline-flex; align-items: center; gap: var(--space-3); height: 22px; padding: 0 var(--space-4);
+  border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); font-size: var(--text-sm);
+}
+.linearPropSkel { display: block; height: 20px; margin: 0 var(--space-4); border-radius: var(--radius-card); background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .linearPropSkel { animation: none; } }
+/* Linear isn’t connected: each place by name, quiet, then a way to connect after a thin rule. */
+.uiButton.linearProp[data-named] { color: var(--ink-3); }
+.uiButton.linearProp[data-named] .uiPriorityGlyph { color: inherit; }
+.linearPropsDivider { width: 1px; height: 16px; margin: 0 var(--space-4); background: var(--line); }
+.uiButton.linearConnect { gap: var(--space-3); }
+.linearConnectPopover {
+  z-index: 50; display: grid; gap: var(--space-3); width: min(300px, calc(100vw - 24px)); padding: var(--space-6);
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink);
+  box-shadow: var(--shadow); font-size: var(--text-sm);
+}
+.linearConnectTitle { display: flex; align-items: center; gap: var(--space-3); font-weight: 600; }
+.linearConnectText { color: var(--ink-2); }
+.linearConnectButtons { display: flex; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-2); }
 /* Details: a section title that opens, the tool summed up on the right like the other sections' meta. */
 .reviewSection > .uiButton.detailsToggle {
   flex-wrap: nowrap; width: 100%; min-height: 24px; padding: 0; border: 0; border-radius: 0; background: transparent;

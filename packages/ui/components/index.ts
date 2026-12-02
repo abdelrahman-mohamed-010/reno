@@ -4,6 +4,7 @@ export * from './activity';
 export * from './avatar-upload';
 export * from './command-menu';
 export * from './filter-popover';
+export * from './property-picker';
 export * from './date-range';
 export * from './settings';
 export * from './settings-panel';
