@@ -10,6 +10,10 @@ describe('GitHub MCP tools, named like the same action with gh', () => {
   it('opens, edits, closes, reopens and merges pull requests', () => {
     expect(call('create_pull_request')).toMatchObject({ app: 'github', type: 'create_pull_request', title: 'Opened pull request #24' });
     expect(call('update_pull_request')).toMatchObject({ type: 'update_pull_request', title: 'Edited pull request #24' });
+    expect(call('update_pull_request', undefined, 'changes=body')).toMatchObject({ type: 'update_pull_request', title: 'Updated the description of #24' });
+    expect(call('update_pull_request', undefined, 'changes=title')).toMatchObject({ type: 'update_pull_request', title: 'Renamed #24' });
+    expect(call('update_pull_request', undefined, 'changes=title,body')?.title).toBe('Edited pull request #24');
+    expect(call('update_pull_request', undefined, 'changes=body', 'error')?.title).toBe('Tried to update a pull request’s description');
     expect(call('update_pull_request', undefined, 'state=closed')).toMatchObject({ type: 'pr_close', title: 'Closed pull request #24' });
     expect(call('update_pull_request', undefined, 'state=open')).toMatchObject({ type: 'pr_reopen', title: 'Reopened pull request #24' });
     expect(call('merge_pull_request')).toMatchObject({ type: 'pr_merge', title: 'Merged pull request #24' });

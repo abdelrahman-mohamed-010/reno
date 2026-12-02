@@ -74,6 +74,8 @@ export function claimEvidence(claims: ClaimForPreview[], limit = 2) {
 
 const slackId = /^[CDGUW][A-Z0-9]{7,}$/;
 const shellTool = /^(?:bash|powershell)$/i;
+/** A pull request opened or edited: its text is what the agent wrote, like a comment's, even from `gh` in the shell. */
+const pullRequestText = /^(?:pr_open|pr_edit|create_pull_request|update_pull_request)$/;
 
 /** Links said the way people say them: acme/web#24, ENG-12. Other links stay as they are. */
 const readableLinks = (text: string) => text
@@ -104,7 +106,7 @@ export function previewOf(item: Previewed) {
 
 function written(item: Previewed) {
   const operation = commentOperation(item);
-  const command = shellTool.test(item.tool) && operation !== 'post' && operation !== 'edit';
+  const command = shellTool.test(item.tool) && operation !== 'post' && operation !== 'edit' && !(item.app === 'github' && pullRequestText.test(item.type));
   const text = !command && item.content && plainPreview(item.app === 'slack' ? slackToMarkdown(item.content, item.slackNames?.people) : item.content);
   return text ? readableLinks(text) : undefined;
 }

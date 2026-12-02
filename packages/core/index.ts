@@ -251,7 +251,10 @@ function shellTitle(type: string, title: string, event: Capture) {
     case 'push': return branch ? `Pushed ${branch}${repo ? ` to ${repo}` : ''}` : title;
     case 'force_push': return branch ? `Force-pushed ${branch}${repo ? ` in ${repo}` : ''}` : title;
     case 'pr_open': return pr ? `Opened pull request ${pr}` : title;
-    case 'pr_edit': return pr ? `Edited pull request ${pr}` : title;
+    // `gh pr edit` that changed only the description or only the title says which (shell.ts).
+    case 'pr_edit':
+      if (!pr) return title;
+      return / --body$/.test(event.command ?? '') ? `Updated the description of ${pr}` : / --title$/.test(event.command ?? '') ? `Renamed ${pr}` : `Edited pull request ${pr}`;
     case 'pr_merge': return pr ? `Merged pull request ${pr}` : title;
     case 'pr_close': return pr ? `Closed pull request ${pr}` : title;
     case 'pr_ready': return pr ? `Marked ${pr} ready for review` : title;
