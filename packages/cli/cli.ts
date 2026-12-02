@@ -31,7 +31,8 @@ const errors = z.object({
   // The agents this device records, sent to Reno when the collector checks in.
   agents: z.array(z.enum(agents)).default([]),
 });
-const queued = z.object({ record: captureSchema, cwd: z.string().optional(), dir: z.string().optional(), dirUnknown: z.boolean().optional() });
+const queued = z.object({ record: captureSchema, cwd: z.string().optional(), dir: z.string().optional(), dirUnknown: z.boolean().optional(),
+  remote: z.string().max(200).optional() });
 const folderResponse = z.object({
   folders: z.array(folderRoute).max(100), revision: z.number().int().nonnegative(), removedAt: z.number().int().optional(),
 });
@@ -403,12 +404,12 @@ async function flush() {
         const path = join(queue, file);
         const parsed = queued.safeParse(JSON.parse(readFileSync(path, 'utf8')));
         if (!parsed.success) { unlinkSync(path); continue; }
-        const { record, cwd, dir, dirUnknown } = parsed.data;
+        const { record, cwd, dir, dirUnknown, remote } = parsed.data;
         if (record.kind === 'stop') { unlinkSync(path); continue; }
         const folderLinkId = record.at >= (routes.removedAt ?? 0) && resolveFolder(routes.folders, cwd, record.at);
         if (!folderLinkId) { unlinkSync(path); continue; }
         try {
-          const capture = enrich(record, cwd, { dir, dirUnknown });
+          const capture = enrich(record, cwd, { dir, dirUnknown, remote });
           const sent = await deliver((attempt) => post(url, '/ingest', token, { folderLinkId, folderRevision: routes.revision, capture: attempt }), capture);
           if (sent === 'done') { unlinkSync(path); continue; }
           if (sent === 'revoked') return;
