@@ -10,6 +10,7 @@ import { useAppCommands } from '../hooks/use-app-commands';
 import { AccountPanel } from './account-panel';
 import { useCommandMenu } from '../hooks/use-command-menu';
 import { useAttentionAlerts } from '../hooks/use-attention-alerts';
+import { useTabBadge } from '../hooks/use-tab-badge';
 import { useWorkspaceShell } from '../hooks/use-workspace-shell';
 import { Sidebar } from './sidebar';
 
@@ -26,6 +27,7 @@ export function WorkspaceShell({ scope, workspaces, theme, toggleTheme }: {
     toggleSidebar, pickWorkspace });
   const { menu, sheet } = useCommandMenu(scope.workspaceId);
   useAttentionAlerts(scope.workspaceId);
+  useTabBadge({ unread: scope.snapshot.unread, workspaceName: scope.workspace.name, multiWorkspace: workspaces.length > 1 });
   return <QueryClientProvider client={queryClient}><WorkspaceContext value={scope}>
     <ShellContext value={shell}>
       <div className={`workspace ${detailOnMobile ? 'showDetail' : ''} ${sidebarHidden ? 'sidebarHidden' : ''}`}>
