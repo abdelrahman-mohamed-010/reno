@@ -8,6 +8,7 @@ import { agents } from '../agents';
 import { captureGroups, type CaptureRule } from '../capture-rules';
 import { checkNames, type ClaimState } from '../claims';
 import { providers } from '../providers';
+import { githubReviewerPattern, githubTeamPattern } from './webhook';
 
 export const workflowApps = [...providers, 'database', 'operations', 'other'] as const;
 export const workflowApp = z.enum(workflowApps);
@@ -89,6 +90,9 @@ const delivery = {
   format: z.enum(['detailed', 'short']).default('detailed'),
 };
 
+const githubReviewer = z.string().trim().min(1).max(39).regex(githubReviewerPattern, 'Use a GitHub username, like octocat.');
+const githubTeamSlug = z.string().trim().min(1).max(100).regex(githubTeamPattern, 'Use a GitHub team slug, like security-team.');
+
 export const nodeSettings = {
   'trigger.action': z.object({
     apps: z.array(workflowApp).max(workflowApps.length).default([]),
@@ -141,6 +145,36 @@ export const nodeSettings = {
   }),
   'act.slack': z.object({ to: slackTarget.nullable().default(null), inThread: z.boolean().default(true), ...delivery }),
   'act.email': z.object(delivery),
+  'act.webhook': z.object({
+    /** Public HTTPS URL to POST a signed JSON payload to. */
+    url: z.string().trim().max(500).default(''),
+    /** Optional HMAC-SHA256 signing secret (sent as X-Reno-Signature-256: t=...,v1=...). */
+    signingSecret: z.string().max(200).default(''),
+    /** Optional custom message with template fields, sent as `message` in the JSON payload. */
+    note: z.string().max(1000).default(''),
+    /** Detailed includes full session/digest actions and evidence; short sends compact metadata. */
+    format: z.enum(['detailed', 'short']).default('detailed'),
+  }),
+  'act.comment': z.object({
+    /** Where to post: auto picks the event's GitHub PR/issue or Linear issue (or both on a session). */
+    target: z.enum(['auto', 'github', 'linear', 'both']).default('auto'),
+    /** Custom comment or header above Reno's structured summary, with template fields. */
+    note: z.string().max(2000).default(''),
+    /** Append Reno's structured markdown summary (timeline, claim evidence, or action summary). */
+    includeSummary: z.boolean().default(true),
+  }),
+  'act.github_request_review': z.object({
+    /** GitHub usernames to request review from (without leading @). */
+    reviewers: z.array(githubReviewer).max(15).default([]),
+    /** GitHub team slugs in the repo's org (without org/ prefix). */
+    teamReviewers: z.array(githubTeamSlug).max(15).default([]),
+    /** Also match changed PR files against the repository's CODEOWNERS file. */
+    useCodeowners: z.boolean().default(false),
+  }),
+  'act.github_draft_pr': z.object({
+    /** Optional PR comment explaining why Reno converted the pull request to a draft. */
+    note: z.string().max(1000).default(''),
+  }),
   'act.mark': z.object({ as: z.enum(['attention', 'reviewed']).default('attention') }),
   'act.undo': z.object({
     comments: z.boolean().default(true),
@@ -175,7 +209,7 @@ export type EventType = 'action' | 'claim' | 'sentry' | 'session' | 'schedule';
 export type NodeRisk = 'safe' | 'outward' | 'destructive';
 export type Port = { id: string; label: string; tone?: 'ok' | 'bad' | 'mute' };
 /** A connection the node needs. `email` is a server feature (Resend), not an integration. */
-export type NodeRequirement = 'slack' | 'github' | 'sentry' | 'email' | 'undo';
+export type NodeRequirement = 'slack' | 'github' | 'sentry' | 'email' | 'undo' | 'comment';
 
 export type NodeSpec = {
   category: NodeCategory;
@@ -237,6 +271,10 @@ export const nodeSpecs: Record<NodeType, NodeSpec> = {
   },
   'act.slack': { category: 'action', outputs: next, requires: 'slack', risk: 'safe', runs: 'action' },
   'act.email': { category: 'action', outputs: next, requires: 'email', risk: 'safe', runs: 'action' },
+  'act.webhook': { category: 'action', outputs: next, risk: 'safe', runs: 'action' },
+  'act.comment': { category: 'action', outputs: next, needs: 'session', requires: 'comment', risk: 'outward', runs: 'action' },
+  'act.github_request_review': { category: 'action', outputs: next, needs: 'session', requires: 'github', risk: 'outward', runs: 'action' },
+  'act.github_draft_pr': { category: 'action', outputs: next, needs: 'session', requires: 'github', risk: 'outward', runs: 'action' },
   'act.mark': { category: 'action', outputs: next, needs: 'item', risk: 'safe', runs: 'mutation' },
   'act.undo': { category: 'action', outputs: next, needs: 'claim', requires: 'undo', risk: 'destructive', runs: 'action' },
   'act.correction': { category: 'action', outputs: next, needs: 'claim', risk: 'outward', runs: 'action' },
@@ -247,7 +285,7 @@ export const nodeSpecs: Record<NodeType, NodeSpec> = {
 };
 
 export const isTrigger = (type: NodeType) => nodeSpecs[type].category === 'trigger';
-/** Steps that post or delete on their own: confirmed claims only, opt-in, a cancel window, rate-limited. */
-export const isSensitive = (type: NodeType) => nodeSpecs[type].risk !== 'safe';
+/** Claim auto-fix steps (Undo, Correction): confirmed false claims only, opt-in, cancel window, rate-limited. */
+export const isSensitive = (type: NodeType) => nodeSpecs[type].risk !== 'safe' && nodeSpecs[type].needs === 'claim';
 /** Default settings for a new node of this type. */
 export const defaultNodeSettings = <T extends NodeType>(type: T): NodeSettings<T> => nodeSettings[type].parse({}) as NodeSettings<T>;

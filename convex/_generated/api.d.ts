@@ -49,6 +49,7 @@ import type * as inbox_undo from "../inbox/undo.js";
 import type * as inbox_views from "../inbox/views.js";
 import type * as integrations_connections from "../integrations/connections.js";
 import type * as integrations_githubApp from "../integrations/githubApp.js";
+import type * as integrations_githubDirectory from "../integrations/githubDirectory.js";
 import type * as integrations_providers_github from "../integrations/providers/github.js";
 import type * as integrations_providers_githubApp from "../integrations/providers/githubApp.js";
 import type * as integrations_providers_http from "../integrations/providers/http.js";
@@ -99,6 +100,7 @@ import type * as workflows_lib_steps_database from "../workflows/lib/steps/datab
 import type * as workflows_lib_steps_delivery from "../workflows/lib/steps/delivery.js";
 import type * as workflows_lib_steps_evidence from "../workflows/lib/steps/evidence.js";
 import type * as workflows_lib_steps_flow from "../workflows/lib/steps/flow.js";
+import type * as workflows_lib_steps_outward from "../workflows/lib/steps/outward.js";
 import type * as workflows_lib_steps_recheck from "../workflows/lib/steps/recheck.js";
 import type * as workflows_lib_subject from "../workflows/lib/subject.js";
 import type * as workflows_lib_workflow from "../workflows/lib/workflow.js";
@@ -158,6 +160,7 @@ declare const fullApi: ApiFromModules<{
   "inbox/views": typeof inbox_views;
   "integrations/connections": typeof integrations_connections;
   "integrations/githubApp": typeof integrations_githubApp;
+  "integrations/githubDirectory": typeof integrations_githubDirectory;
   "integrations/providers/github": typeof integrations_providers_github;
   "integrations/providers/githubApp": typeof integrations_providers_githubApp;
   "integrations/providers/http": typeof integrations_providers_http;
@@ -208,6 +211,7 @@ declare const fullApi: ApiFromModules<{
   "workflows/lib/steps/delivery": typeof workflows_lib_steps_delivery;
   "workflows/lib/steps/evidence": typeof workflows_lib_steps_evidence;
   "workflows/lib/steps/flow": typeof workflows_lib_steps_flow;
+  "workflows/lib/steps/outward": typeof workflows_lib_steps_outward;
   "workflows/lib/steps/recheck": typeof workflows_lib_steps_recheck;
   "workflows/lib/subject": typeof workflows_lib_subject;
   "workflows/lib/workflow": typeof workflows_lib_workflow;

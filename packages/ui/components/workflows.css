@@ -422,7 +422,7 @@
   display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); width: 100%; height: auto; min-height: 32px;
   padding: var(--space-2) var(--space-3); font-weight: 400; text-align: left;
 }
-.uiButton.wfSlackOption[aria-pressed="true"] { background: var(--hover); }
+.uiButton.wfSlackOption[aria-pressed="true"], .uiButton.wfSlackOption[aria-selected="true"] { background: var(--hover); }
 .uiButton.wfSlackOption > svg:last-child:not(:first-child) { margin-left: auto; flex: none; color: var(--ink-2); }
 .wfSlackName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .wfSlackDetail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--text-xs); }
@@ -477,3 +477,13 @@
 /* Off: the name reads quieter, the switch says why. */
 .wfCard[data-off] .wfCardTitle { color: var(--ink-2); }
 .wfCardFoot { display: flex; align-items: center; min-height: 22px; color: var(--ink-3); font-size: var(--text-sm); }
+
+/* GitHub @-autocomplete reviewer and team picker. */
+.wfGithubSearch { position: relative; display: grid; gap: var(--space-2); }
+.wfGithubInputRow { display: flex; align-items: center; }
+.wfGithubMenu {
+  display: grid; grid-auto-rows: max-content; gap: 1px; max-height: 220px; overflow-y: auto; padding: var(--space-1);
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel); box-shadow: var(--shadow);
+}
+.wfGithubAvatar { flex: none; width: 18px; height: 18px; border-radius: 999px; object-fit: cover; }
+

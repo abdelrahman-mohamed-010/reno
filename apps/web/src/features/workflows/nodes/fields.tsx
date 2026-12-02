@@ -7,6 +7,7 @@ import {
   type CheckName, type ClaimState, type Condition, type ConditionField, type ConditionRule, type SlackEntry, type SlackTarget,
 } from '@reno/core';
 import { useDraftList } from '../hooks/use-draft-list';
+import { GithubPickerInput } from '../components/github-picker-input';
 import { SlackTargetPicker } from '../components/slack-target-picker';
 import { useSlackTargetField } from '../hooks/use-slack-target';
 import type { FormContext } from './types';
@@ -72,16 +73,18 @@ export function NumberField({ label, description, value, min, max, onChange, err
 const providesOf = (context: FormContext) => context.triggerType ? nodeSpecs[context.triggerType].provides ?? [] : [];
 
 /** Your headline or custom format above Reno's message, with fields from the event. Clicking a field adds it at the end. */
-export function HeadlineField({ value, onChange, context }: { value: string; onChange: (value: string, coalesce: string) => void; context: FormContext }) {
+export function HeadlineField({ value, onChange, context, label = 'Headline / custom intro', description = 'Shown first, in your words or format (multiple lines allowed). Add fields below and Reno fills them in when it sends.', placeholder, maxLength = 1000, optional = true }: {
+  value: string; onChange: (value: string, coalesce: string) => void; context: FormContext;
+  label?: string; description?: string; placeholder?: string; maxLength?: number; optional?: boolean;
+}) {
   const provides = providesOf(context);
   const fields = fieldsFor(provides);
-  const placeholder = provides.includes('session') && !provides.includes('item')
+  const resolvedPlaceholder = placeholder ?? (provides.includes('session') && !provides.includes('item')
     ? '{agent} finished on {repository} ({branch}) — {action_count} actions ({duration})'
-    : '{repository}: {title}';
-  return <Field label="Headline / custom intro" optional error={context.issues.note}
-    description="Shown first, in your words or format (multiple lines allowed). Add fields below and Reno fills them in when it sends.">
+    : '{repository}: {title}');
+  return <Field label={label} optional={optional} error={context.issues.note} description={description}>
     <div className="grid gap-(--space-2)">
-      <Textarea rows={3} maxLength={1000} value={value} placeholder={placeholder} onChange={(event) => onChange(event.currentTarget.value, 'note')}/>
+      <Textarea rows={3} maxLength={maxLength} value={value} placeholder={resolvedPlaceholder} onChange={(event) => onChange(event.currentTarget.value, 'note')}/>
       <div className="wfFieldChips" role="group" aria-label="Add a field">
         {fields.map((field) => <Hint key={field} label={messageFields[field].label}>
           <Button size="sm" variant="ghost" aria-label={`Add {${field}}: ${messageFields[field].label}`}
@@ -234,6 +237,15 @@ function SlackValues({ field, values, onChange, context }: {
 function RuleValues({ rule, onChange, context }: { rule: Extract<ConditionRule, { values: unknown }>; onChange: (rule: ConditionRule) => void; context: FormContext }) {
   if (rule.field === 'slack_channel' || rule.field === 'slack_mention') {
     return <SlackValues field={rule.field} values={rule.values} context={context} onChange={(values) => onChange({ ...rule, values })}/>;
+  }
+  if (rule.field === 'repository' || rule.field === 'organization') {
+    const isRepo = rule.field === 'repository';
+    return <GithubPickerInput kind={isRepo ? 'repo' : 'org'} label={isRepo ? 'Repositories' : 'Organizations'}
+      optional={false} max={20}
+      placeholder={isRepo ? 'Search or type owner/repo…' : 'Search or type GitHub org…'}
+      description={isRepo ? 'Pick from your GitHub or recent repos, or type owner/name and press Enter.' : 'Pick from your GitHub organizations, or type an org name and press Enter.'}
+      values={rule.values as string[]} context={context}
+      onChange={(values) => onChange(conditionRule.parse({ ...rule, values }))}/>;
   }
   if (isTyped(rule.field)) {
     return <TypedValues key={rule.field} field={rule.field} values={rule.values as string[]} onChange={(values) => onChange(conditionRule.parse({ ...rule, values }))}/>;

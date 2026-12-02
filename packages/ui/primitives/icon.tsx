@@ -5,6 +5,7 @@ import {
   Quote, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Sun, Terminal, TriangleAlert, Volume2, X,
   Server,
   AlarmClock, ArrowUp, Lightbulb, CalendarClock, Command, Keyboard, ListTree, ListChecks, Minus, CircleStop, Cog, SquarePen, Flag, History, LayoutTemplate, Send, WandSparkles, Funnel, Hourglass, Mail, Play, Redo2, RotateCw, Scan, Split, SquareTerminal, Trash2, Undo2, UserRoundCheck, Workflow, Zap, ZoomIn, ZoomOut,
+  Webhook, GitPullRequestDraft, UserPlus, MessageSquarePlus,
 } from 'lucide-react';
 import claudeLogo from '../branding/claude.svg';
 import codexLogo from '../branding/codex.svg';
@@ -47,6 +48,7 @@ export const icons = {
   split: Split, session: SquareTerminal, trash: Trash2, undo: Undo2, workflow: Workflow, zap: Zap, zoomIn: ZoomIn, zoomOut: ZoomOut,
   stop: CircleStop, note: StickyNote, approval: UserRoundCheck, tidy: WandSparkles, send: Send, templates: LayoutTemplate, history: History, cog: Cog,
   server: Server,
+  webhook: Webhook, prDraft: GitPullRequestDraft, userPlus: UserPlus, comment: MessageSquarePlus,
   arrowUp: ArrowUp, command: Command, keyboard: Keyboard, group: ListTree, snooze: AlarmClock, tip: Lightbulb, compose: SquarePen, select: ListChecks, minus: Minus, reno: RenoGlyph,
 };
 export type IconName = keyof typeof icons;

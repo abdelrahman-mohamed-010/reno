@@ -11,6 +11,14 @@ export function github(path: string, { headers, ...options }: SendOptions) {
   return send(`https://api.github.com/${path}`, { ...options, headers: { 'X-GitHub-Api-Version': githubApiVersion, ...headers } });
 }
 
+/** A GraphQL request to api.github.com/graphql (e.g. convertPullRequestToDraft). */
+export function githubGraphql(query: string, variables: Record<string, unknown>, { headers, ...options }: Omit<SendOptions, 'json' | 'form' | 'method'>) {
+  return send('https://api.github.com/graphql', {
+    ...options, method: 'POST', json: { query, variables },
+    headers: { 'X-GitHub-Api-Version': githubApiVersion, ...headers },
+  });
+}
+
 /** Trades an OAuth code for a user token on github.com (not the API host), as GitHub's web flow requires. */
 export function githubTokenExchange(fields: Record<string, string>) {
   return fetch('https://github.com/login/oauth/access_token', {

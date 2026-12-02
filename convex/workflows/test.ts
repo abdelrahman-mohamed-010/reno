@@ -20,10 +20,11 @@ import { done, executeRun, failed, skipped, type Answer, type StepReply } from '
 import { actionTitle, eventSubject, type Scope, type Subject } from './lib/subject';
 import { readyToChange } from './lib/steps/changes';
 import type { ContextOf, RunContext } from './lib/steps/context';
-import { loadDeliveryData, loadEvidenceData } from './lib/steps/data';
+import { loadDeliveryData, loadEvidenceData, loadOutwardData } from './lib/steps/data';
 import { emailMissing, previewDelivery } from './lib/steps/delivery';
 import { checkEvidence } from './lib/steps/evidence';
 import { approvalQuestion, onceKey } from './lib/steps/flow';
+import { previewComment, previewGithubDraftPr, previewGithubRequestReview, previewWebhook } from './lib/steps/outward';
 
 /** An event a test can run on: a recent action, claim or session. `matches`: whether the trigger would start for it. */
 export type TestCandidate = { title: string; detail: string; at: number; event: WorkflowEvent; matches: boolean };
@@ -109,7 +110,9 @@ export const context = internalQuery({
     }
     return {
       subject, settings: await loadSettings(ctx, scope), changes, marks,
-      delivery: await loadDeliveryData(ctx, { userId, workspaceId, event }), evidence: await loadEvidenceData(ctx, { userId, workspaceId, event }),
+      delivery: await loadDeliveryData(ctx, { userId, workspaceId, event }),
+      evidence: await loadEvidenceData(ctx, { userId, workspaceId, event }),
+      outward: await loadOutwardData(ctx, { userId, workspaceId, event }),
     };
   },
 });
@@ -195,6 +198,33 @@ export const run = action({
           const quiet = settings.quietHours === 'wait' && quietHours(data.settings, now).quiet;
           const where = node.type === 'act.slack' ? `to ${node.settings.to!.name}` : 'to you by email';
           record(node.id, 'done', `Would send ${where}${quiet ? ' when quiet hours end' : ''}:`, preview.text);
+          return done('');
+        }
+        if (node.type === 'act.webhook') {
+          const preview = await previewWebhook(ctx, context as ContextOf<'act.webhook'>, { ...data.delivery, findings });
+          if ('failed' in preview) { record(node.id, 'failed', preview.failed); return failed(''); }
+          record(node.id, 'done', preview.summary, preview.preview);
+          return done('');
+        }
+        if (node.type === 'act.comment') {
+          const preview = await previewComment(ctx, context as ContextOf<'act.comment'>, { ...data.outward, findings });
+          if ('failed' in preview) { record(node.id, 'failed', preview.failed); return failed(''); }
+          if ('skipped' in preview) { record(node.id, 'skipped', `Would skip: ${preview.skipped}`); return skipped(''); }
+          record(node.id, 'done', preview.summary, preview.preview);
+          return done('');
+        }
+        if (node.type === 'act.github_request_review') {
+          const preview = previewGithubRequestReview(context as ContextOf<'act.github_request_review'>, { ...data.outward, findings });
+          if ('failed' in preview) { record(node.id, 'failed', preview.failed); return failed(''); }
+          if ('skipped' in preview) { record(node.id, 'skipped', `Would skip: ${preview.skipped}`); return skipped(''); }
+          record(node.id, 'done', preview.summary);
+          return done('');
+        }
+        if (node.type === 'act.github_draft_pr') {
+          const preview = previewGithubDraftPr(context as ContextOf<'act.github_draft_pr'>, { ...data.outward, findings });
+          if ('failed' in preview) { record(node.id, 'failed', preview.failed); return failed(''); }
+          if ('skipped' in preview) { record(node.id, 'skipped', `Would skip: ${preview.skipped}`); return skipped(''); }
+          record(node.id, 'done', preview.summary, preview.preview);
           return done('');
         }
         if (node.type === 'ev.ci' || node.type === 'ev.pull_request' || node.type === 'ev.branch' || node.type === 'ev.sentry') {

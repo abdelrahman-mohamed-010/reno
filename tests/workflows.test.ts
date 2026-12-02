@@ -27,15 +27,22 @@ const commentUrl = `https://github.com/${repo}/pull/42#issuecomment-1001`;
 const channel = { kind: 'channel' as const, id: 'C0FIXTURE1', name: '#agent-alerts', team: 'T0FIXTURE' };
 
 type Request = { method: string; path: string; body?: Record<string, unknown> };
+type WebhookCall = { url: string; headers: Record<string, string>; body: Record<string, unknown>; raw: string };
 
-/** Fake GitHub, Slack and Resend that record what Reno sent. */
+/** Fake GitHub, Linear, Slack, Resend, and custom webhook endpoints that record what Reno sent. */
 function providers() {
   const slack: Record<string, unknown>[] = [];
   const slackDeletes: { token: string; body: Record<string, unknown> }[] = [];
   const emails: Record<string, unknown>[] = [];
   const github: Request[] = [];
+  const linearComments: { issueId: string; body: string }[] = [];
+  const webhooks: WebhookCall[] = [];
   const state = {
-    slackLimited: 0, ts: 0, ci: 'success' as 'success' | 'failure' | 'in_progress', pull: { state: 'open', merged: false } as Record<string, unknown>, sentryEvents: 3,
+    slackLimited: 0, ts: 0, ci: 'success' as 'success' | 'failure' | 'in_progress',
+    pull: { state: 'open', merged: false, draft: false, node_id: 'PR_kwDO_42', user: { login: 'agent-bot' }, base: { ref: 'main' }, requested_reviewers: [], requested_teams: [] } as Record<string, unknown>,
+    pullFiles: ['src/auth/login.ts', 'db/migrations/001.sql'] as string[],
+    codeowners: '* @fallback-owner\nsrc/auth/ @alice @acme/security\ndb/migrations/ @dba-lead\n' as string | null,
+    sentryEvents: 3,
     commentEditedAt: undefined as string | undefined, commentGone: false, repoHidden: false, slackThreadGone: false,
   };
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
@@ -44,6 +51,24 @@ function providers() {
     const raw = init?.body === undefined ? undefined : String(init.body);
     const body = raw === undefined ? undefined
       : (raw.startsWith('{') ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw))) as Record<string, unknown>;
+    if (url.hostname === 'hooks.example.com') {
+      const headers: Record<string, string> = {};
+      new Headers(init?.headers).forEach((value, key) => { headers[key.toLowerCase()] = value; });
+      webhooks.push({ url: input, headers, body: body!, raw: raw ?? '' });
+      return Response.json({ received: true }, { status: 202 });
+    }
+    if (url.hostname === 'api.linear.app' && url.pathname === '/graphql') {
+      const query = String(body?.query ?? '');
+      const vars = (body?.variables ?? {}) as Record<string, string>;
+      if (query.includes('issue(id:')) {
+        if (vars.id === 'MISSING-999') return Response.json({ data: { issue: null } });
+        return Response.json({ data: { issue: { id: `lin-uuid-${vars.id}`, identifier: vars.id.toUpperCase() } } });
+      }
+      if (query.includes('commentCreate')) {
+        linearComments.push({ issueId: vars.issueId, body: vars.body });
+        return Response.json({ data: { commentCreate: { success: true, comment: { url: `https://linear.app/acme/issue/${vars.issueId}#comment-1` } } } });
+      }
+    }
     if (url.hostname === 'slack.com') {
       if (url.pathname === '/api/conversations.open') return Response.json({ ok: true, channel: { id: 'D0FIXTURE1' } });
       if (url.pathname === '/api/chat.delete') {
@@ -72,10 +97,78 @@ function providers() {
     if (url.hostname === 'api.github.com') {
       const method = init?.method ?? (body ? 'POST' : 'GET');
       github.push({ method, path: url.pathname, body });
+      if (url.pathname === '/graphql') {
+        if (String(body?.query ?? '').includes('convertPullRequestToDraft')) {
+          return Response.json({
+            data: { convertPullRequestToDraft: { pullRequest: { id: (body?.variables as { pullRequestId?: string })?.pullRequestId, number: 42, isDraft: true, url: `https://github.com/${repo}/pull/42` } } },
+          });
+        }
+      }
       if (url.pathname === `/repos/${repo}/pulls/42`) {
         if (method === 'PATCH') return Response.json({ ...state.pull, ...body });
         return Response.json({ ...state.pull, html_url: `https://github.com/${repo}/pull/42`, head: { sha, ref: 'fix' } });
       }
+      if (url.pathname === `/repos/${repo}/pulls/42/files`) {
+        return Response.json(state.pullFiles.map((filename) => ({ filename })));
+      }
+      if (url.pathname === `/repos/${repo}/pulls/42/requested_reviewers` && method === 'POST') {
+        return Response.json({ number: 42, requested_reviewers: body?.reviewers ?? [], requested_teams: body?.team_reviewers ?? [] }, { status: 201 });
+      }
+      if (url.pathname === `/repos/${repo}/contents/.github/CODEOWNERS`) {
+        if (state.codeowners === null) return new Response(null, { status: 404 });
+        return Response.json({ encoding: 'base64', content: btoa(state.codeowners) });
+      }
+      if (url.pathname === `/repos/${repo}/collaborators`) {
+        return Response.json([
+          { login: 'alice', name: 'Alice Chen', avatar_url: 'https://avatars.githubusercontent.com/u/1', type: 'User' },
+          { login: 'dependabot[bot]', type: 'Bot' },
+        ]);
+      }
+      if (url.pathname === '/user') {
+        return Response.json({ login: 'owner-me', name: 'Workspace Owner', avatar_url: 'https://avatars.githubusercontent.com/u/2', type: 'User' });
+      }
+      if (url.pathname === '/search/users') {
+        return Response.json({
+          items: [
+            { login: 'alice', avatar_url: 'https://avatars.githubusercontent.com/u/1', type: 'User' },
+            { login: 'alison-dev', avatar_url: 'https://avatars.githubusercontent.com/u/3', type: 'User' },
+          ],
+        });
+      }
+      if (url.pathname === '/user/teams') {
+        return Response.json([
+          { slug: 'security', name: 'Security Team', organization: { login: 'acme' } },
+          { slug: 'payments', name: 'Payments', organization: { login: 'acme' } },
+        ]);
+      }
+      if (url.pathname === '/orgs/acme/teams') {
+        return Response.json([
+          { slug: 'security', name: 'Security Team', organization: { login: 'acme' } },
+          { slug: 'platform', name: 'Platform', organization: { login: 'acme' } },
+        ]);
+      }
+      if (url.pathname === '/user/repos') {
+        return Response.json([
+          { full_name: repo, private: true },
+          { full_name: 'acme/api', private: true },
+          { full_name: 'acme/docs', private: false },
+        ]);
+      }
+      if (url.pathname === '/search/repositories') {
+        return Response.json({
+          items: [
+            { full_name: 'acme/api', private: true },
+            { full_name: 'acme/billing-api', private: true },
+          ],
+        });
+      }
+      if (url.pathname === '/user/orgs') {
+        return Response.json([
+          { login: 'acme', avatar_url: 'https://avatars.githubusercontent.com/u/10' },
+          { login: 'acme-labs', avatar_url: 'https://avatars.githubusercontent.com/u/11' },
+        ]);
+      }
+      if (url.pathname.startsWith(`/repos/${repo}/contents/`)) return new Response(null, { status: 404 });
       if (url.pathname === `/repos/${repo}/issues/comments/1001`) {
         if (state.commentGone) return new Response(null, { status: 404 });
         if (method === 'DELETE') return new Response(null, { status: 204 });
@@ -105,7 +198,7 @@ function providers() {
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`);
   });
   vi.stubGlobal('fetch', fetch);
-  return { slack, slackDeletes, emails, github, state, fetch };
+  return { slack, slackDeletes, emails, github, linearComments, webhooks, state, fetch };
 }
 
 const node = (id: string, type: NodeType, settings: object = {}, x = 0, y = 0) =>
@@ -1667,3 +1760,226 @@ describe('sticky notes', () => {
     expect((await runs(id)).map(({ status }) => status)).toEqual(['succeeded']);
   });
 });
+
+describe('outbound governance actions: webhook, comment, PR reviewers, draft PR', () => {
+  it('sends a signed HMAC-SHA256 webhook payload with chronological session actions and redacted secrets', async () => {
+    const { workflow, action, dispatch, runAll, runs, t, user, workspaceId, fake } = await setup();
+    const secret = 'whsec_test_signing_secret_123';
+    const startedAt = Date.parse('2026-11-18T11:30:00Z');
+    const endedAt = Date.parse('2026-11-18T11:48:00Z');
+    await t.run(async (ctx) => {
+      const existing = await ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', 'session-1')).unique();
+      if (existing) await ctx.db.patch('sessions', existing._id, { repo, branch: 'feat/ENG-214-checkout', startedAt, endedAt });
+      else await ctx.db.insert('sessions', { userId: user, workspaceId, id: 'session-1', repo, branch: 'feat/ENG-214-checkout', startedAt, endedAt });
+    });
+    await action('pr-open', {
+      at: startedAt + 60_000, app: 'github', type: 'pr_open', title: 'Opened PR #42 with key sk_live_51AbCdEfGhIjKlMnOpQrStUvWxYz123456',
+      destination: `${repo}#42`, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` },
+    });
+
+    const id = await workflow(line([
+      node('t', 'trigger.session_ended'),
+      node('w', 'act.webhook', {
+        url: 'https://hooks.example.com/reno',
+        signingSecret: secret,
+        format: 'detailed',
+        note: '{agent} finished on {repository} ({branch}) — {action_count} actions ({duration})',
+      }),
+    ]));
+    await dispatch({ type: 'session', sessionId: 'session-1' });
+    await runAll();
+
+    expect((await runs(id)).map(({ status }) => status)).toEqual(['succeeded']);
+    expect(fake.webhooks).toHaveLength(1);
+    const [call] = fake.webhooks;
+    expect(call.headers['x-reno-event']).toBe('session');
+    expect(call.headers['x-reno-timestamp']).toMatch(/^\d+$/);
+    // Verify HMAC-SHA256 signature matches `${timestamp}.${rawBody}`.
+    const sigHeader = call.headers['x-reno-signature-256'];
+    expect(sigHeader).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const expectedSig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${call.headers['x-reno-timestamp']}.${call.raw}`));
+    const expectedHex = [...new Uint8Array(expectedSig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    expect(sigHeader).toBe(`t=${call.headers['x-reno-timestamp']},v1=${expectedHex}`);
+    // Verify payload fields and redaction.
+    expect(call.body).toMatchObject({
+      version: '2026-01',
+      event: 'session',
+      message: `Claude Code finished on ${repo} (feat/ENG-214-checkout) — 1 actions (18m)`,
+      session: expect.objectContaining({ id: 'session-1', repo, branch: 'feat/ENG-214-checkout', duration: '18m', actionCount: 1 }),
+    });
+    expect(call.raw).not.toContain('sk_live_51AbCdEfGhIjKlMnOpQrStUvWxYz123456');
+    expect(call.raw).toContain('[redacted]');
+  });
+
+  it('comments on both linked GitHub PR and linked Linear issue (extracted from branch) on session end', async () => {
+    const { workflow, connect, action, dispatch, runAll, runs, t, user, workspaceId, fake } = await setup();
+    await connect('github');
+    await connect('linear');
+    const startedAt = Date.parse('2026-11-18T11:30:00Z');
+    const endedAt = Date.parse('2026-11-18T11:48:00Z');
+    await t.run(async (ctx) => {
+      const existing = await ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', 'session-1')).unique();
+      if (existing) await ctx.db.patch('sessions', existing._id, { repo, branch: 'feat/ENG-214-checkout', startedAt, endedAt });
+      else await ctx.db.insert('sessions', { userId: user, workspaceId, id: 'session-1', repo, branch: 'feat/ENG-214-checkout', startedAt, endedAt });
+    });
+    await action('pr-open', {
+      at: startedAt + 60_000, app: 'github', type: 'pr_open', title: 'Opened pull request #42',
+      destination: `${repo}#42`, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` },
+    });
+
+    const id = await workflow(line([
+      node('t', 'trigger.session_ended'),
+      node('c', 'act.comment', {
+        target: 'both',
+        includeSummary: true,
+        note: '### Session wrap-up\n{agent} finished on `{branch}` ({duration})',
+      }),
+    ]));
+    await dispatch({ type: 'session', sessionId: 'session-1' });
+    await runAll();
+
+    expect((await runs(id)).map(({ status }) => status)).toEqual(['succeeded']);
+    const ghComments = fake.github.filter((req) => req.method === 'POST' && req.path === `/repos/${repo}/issues/42/comments`);
+    expect(ghComments).toHaveLength(1);
+    expect(String(ghComments[0].body?.body)).toContain('### Session wrap-up');
+    expect(String(ghComments[0].body?.body)).toContain('Claude Code finished on `feat/ENG-214-checkout` (18m)');
+    expect(String(ghComments[0].body?.body)).toContain(`[Opened pull request #42 · ${repo}#42](https://github.com/${repo}/pull/42)`);
+
+    expect(fake.linearComments).toHaveLength(1);
+    expect(fake.linearComments[0].issueId).toBe('lin-uuid-ENG-214');
+    expect(fake.linearComments[0].body).toContain('### Session wrap-up');
+  });
+
+  it('requests explicit reviewers and CODEOWNERS matches on a PR while skipping the PR author', async () => {
+    const { workflow, connect, action, dispatch, runAll, runs, fake } = await setup();
+    await connect('github');
+    const id = await workflow(line([
+      node('t', 'trigger.action', { apps: ['github'], categories: ['github_pr_open'] }),
+      node('r', 'act.github_request_review', {
+        reviewers: ['bob', 'agent-bot'],
+        teamReviewers: ['platform'],
+        useCodeowners: true,
+      }),
+    ]));
+    await action('pr-open', {
+      app: 'github', type: 'pr_open', title: 'Opened pull request #42',
+      destination: `${repo}#42`, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` },
+    });
+    await dispatch({ type: 'action', actionId: 'pr-open' });
+    await runAll();
+
+    expect((await runs(id)).map(({ status }) => status)).toEqual(['succeeded']);
+    const req = fake.github.find((call) => call.method === 'POST' && call.path === `/repos/${repo}/pulls/42/requested_reviewers`);
+    expect(req?.body).toEqual({
+      reviewers: ['bob', 'alice', 'dba-lead'],
+      team_reviewers: ['platform', 'security'],
+    });
+  });
+
+  it('converts an open PR to draft via GitHub GraphQL and posts an optional reason comment', async () => {
+    const { workflow, connect, action, dispatch, runAll, runs, fake } = await setup();
+    await connect('github');
+    const id = await workflow(line([
+      node('t', 'trigger.action', { apps: ['github'], categories: ['github_pr_open'] }),
+      node('d', 'act.github_draft_pr', { note: 'Moved to draft by Reno for review on {repository}.' }),
+    ]));
+    await action('pr-open', {
+      app: 'github', type: 'pr_open', title: 'Opened pull request #42',
+      destination: `${repo}#42`, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` },
+    });
+    await dispatch({ type: 'action', actionId: 'pr-open' });
+    await runAll();
+
+    expect((await runs(id)).map(({ status }) => status)).toEqual(['succeeded']);
+    const gql = fake.github.find((call) => call.method === 'POST' && call.path === '/graphql');
+    expect(gql?.body?.variables).toEqual({ pullRequestId: 'PR_kwDO_42' });
+    const comment = fake.github.find((call) => call.method === 'POST' && call.path === `/repos/${repo}/issues/42/comments`);
+    expect(comment?.body?.body).toBe(`Moved to draft by Reno for review on ${repo}.`);
+  });
+
+  it('previews webhook, comment, request reviewers, and draft PR in a dry run without making write calls', async () => {
+    const { account, connect, action, workspaceId, fake } = await setup();
+    await connect('github');
+    await connect('linear');
+    await action('pr-open', {
+      app: 'github', type: 'pr_open', title: 'Fix ENG-214 checkout flow',
+      destination: `${repo}#42`, refs: { repo, pr: 42, branch: 'feat/ENG-214-checkout', url: `https://github.com/${repo}/pull/42` },
+    });
+    const definition = line([
+      node('t', 'trigger.action'),
+      node('w', 'act.webhook', { url: 'https://hooks.example.com/reno', signingSecret: 'whsec_123' }),
+      node('c', 'act.comment', { target: 'both', note: 'Audit note' }),
+      node('r', 'act.github_request_review', { reviewers: ['alice'], useCodeowners: true }),
+      node('d', 'act.github_draft_pr', { note: 'Hold until reviewed' }),
+    ]);
+    const result = await account.action(api.workflows.test.run, {
+      workspaceId, workflowName: 'PR governance dry run', definition,
+      event: { type: 'action', actionId: 'pr-open' }, answer: 'approved',
+    });
+    expect(result.outcome).toBe('succeeded');
+    expect(result.steps.map(({ nodeId, status, summary }) => [nodeId, status, summary])).toEqual([
+      ['w', 'done', 'Would POST signed JSON payload to hooks.example.com:'],
+      ['c', 'done', `Would comment on GitHub ${repo}#42 and Linear ENG-214:`],
+      ['r', 'done', `Would request review on ${repo}#42 from @alice, CODEOWNERS matches.`],
+      ['d', 'done', `Would convert ${repo}#42 to draft and post comment:`],
+    ]);
+    expect(fake.webhooks).toHaveLength(0);
+    expect(fake.linearComments).toHaveLength(0);
+    expect(fake.github).toHaveLength(0);
+  });
+
+  it('searches GitHub collaborators, live users, org teams, repositories, and organizations', async () => {
+    const { account, connect, action, workspaceId } = await setup();
+    await action('pr-open', {
+      app: 'github', type: 'pr_open', title: 'Opened PR #42',
+      destination: `${repo}#42`, refs: { repo, pr: 42, url: `https://github.com/${repo}/pull/42` },
+    });
+
+    // Even before connecting GitHub, repo and org pickers suggest recently captured workspace repos/owners.
+    expect(await account.action(api.integrations.githubDirectory.search, {
+      workspaceId, kind: 'repo', query: '',
+    })).toEqual([{ value: repo, label: repo, detail: 'Recent' }]);
+    expect(await account.action(api.integrations.githubDirectory.search, {
+      workspaceId, kind: 'org', query: '',
+    })).toEqual([{ value: 'acme', label: 'acme', detail: 'Recent' }]);
+
+    await connect('github');
+
+    // Leading "@" shows workspace collaborators first (excluding bots) and live GitHub search matches.
+    const users = await account.action(api.integrations.githubDirectory.search, {
+      workspaceId, kind: 'user', query: '@ali',
+    });
+    expect(users).toEqual([
+      { value: 'alice', label: '@alice', detail: 'Alice Chen', avatarUrl: 'https://avatars.githubusercontent.com/u/1' },
+      { value: 'alison-dev', label: '@alison-dev', detail: 'GitHub', avatarUrl: 'https://avatars.githubusercontent.com/u/3' },
+    ]);
+
+    // Team search combines user teams and org teams, deduplicated by org/slug.
+    const teams = await account.action(api.integrations.githubDirectory.search, {
+      workspaceId, kind: 'team', query: '@acme/sec',
+    });
+    expect(teams).toEqual([
+      { value: 'security', label: 'acme/security', detail: 'Security Team' },
+    ]);
+
+    // Repo search merges recent repos, user repos, and live GitHub repository search.
+    const repos = await account.action(api.integrations.githubDirectory.search, {
+      workspaceId, kind: 'repo', query: 'api',
+    });
+    expect(repos).toEqual([
+      { value: 'acme/api', label: 'acme/api', detail: 'Private' },
+      { value: 'acme/billing-api', label: 'acme/billing-api', detail: 'Private' },
+    ]);
+
+    // Org search merges recent repo owners, GitHub orgs, and personal account.
+    const orgs = await account.action(api.integrations.githubDirectory.search, {
+      workspaceId, kind: 'org', query: 'acme',
+    });
+    expect(orgs).toEqual([
+      { value: 'acme', label: 'acme', detail: 'Recent', avatarUrl: 'https://avatars.githubusercontent.com/u/10' },
+      { value: 'acme-labs', label: 'acme-labs', detail: 'Organization', avatarUrl: 'https://avatars.githubusercontent.com/u/11' },
+    ]);
+  });
+});
+
