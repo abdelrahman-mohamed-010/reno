@@ -316,8 +316,9 @@
 .detailScroll {
   @apply p-0;
 }
+/* The item fills its pane, like an issue in Linear: no centered column. */
 .reviewCard {
-  @apply mx-auto max-w-[920px];
+  @apply w-full;
 }
 /* The quiet line under the title: the agent, the session, when, the item's chips. Spacing alone separates them: no
    dots, no boxes, no line under it. */
@@ -601,14 +602,14 @@ a.sessionTag:hover {
 .properties.rows dd {
   @apply m-0;
 }
-/* The actions stay at the bottom of the pane, lined up with the card above. */
+/* The actions stay at the bottom of the pane, lined up with the item above. */
 .reviewBar {
   @apply flex;
   @apply flex-none;
   @apply flex-wrap;
   @apply items-center;
   @apply [gap:var(--space-4)_var(--space-3)];
-  @apply [padding:var(--space-5)_max(var(--space-8),calc((100%_-_920px)/2_+_var(--space-8)))];
+  @apply [padding:var(--space-5)_var(--space-8)];
   @apply [border-top:1px_solid_var(--line)];
   @apply bg-panel;
 }
