@@ -446,4 +446,6 @@ body {
   border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); color: var(--ink-3);
 }
 .glyphBadge[data-tone="warn"] { color: var(--warn); }
+/* Devices: a device that sent something in the last 15 minutes. */
+.deviceActiveDot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--ok); }
 }
