@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { markedAgents } from './agents';
 import { databases } from './database';
+import { operationKinds, operationServices } from './operations';
 
 export const contentLimit = 20_000;
 /**
@@ -23,6 +24,8 @@ export const refsSchema = z.object({
   // A database write: which database, where, and what changed.
   database: z.enum(databases).optional(), target: z.string().max(200).optional(), environment: z.enum(['production', 'staging']).optional(),
   destructive: z.boolean().optional(), change: z.string().max(200).optional(),
+  // A money or production change (operations.ts): the service and what it risks. `change`, `target` and `destructive` as above.
+  service: z.enum(operationServices).optional(), operation: z.enum(operationKinds).optional(),
 });
 export type Refs = z.infer<typeof refsSchema>;
 export const captureSchema = z.object({

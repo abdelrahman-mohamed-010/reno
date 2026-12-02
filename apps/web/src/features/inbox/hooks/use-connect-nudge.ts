@@ -24,7 +24,7 @@ function hidden(): string[] {
 export function useConnectNudge(item: Action) {
   const { snapshot, workspaceId } = useWorkspace();
   const [dismissed, setDismissed] = useState(hidden);
-  const provider = item.app === 'other' || item.app === 'database' ? undefined : item.app;
+  const provider = item.app === 'other' || item.app === 'database' || item.app === 'operations' ? undefined : item.app;
   const gain = provider && gains[provider];
   const connected = snapshot.integrations.some((row) => row.provider === provider && row.connected);
   if (!provider || !gain || connected || dismissed.includes(provider)) return undefined;

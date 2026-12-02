@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { databases } from '../packages/core/database';
+import { operationKinds, operationServices } from '../packages/core/operations';
 
 export const workspaceId = v.optional(v.id('workspaces'));
 export const folderStatus = v.union(v.literal('pending'), v.literal('linked'), v.literal('missing'), v.literal('conflict'));
@@ -32,6 +33,8 @@ export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: t
   branch: text, parentId: text, reviewers: v.optional(v.array(v.string())),
   database: v.optional(v.union(...databases.map((name) => v.literal(name)))), target: text,
   environment: v.optional(v.union(v.literal('production'), v.literal('staging'))), destructive: v.optional(v.boolean()), change: text,
+  // A money or production change: which service, and what it risks.
+  service: v.optional(v.union(...operationServices.map((name) => v.literal(name)))), operation: v.optional(v.union(...operationKinds.map((name) => v.literal(name)))),
 });
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
@@ -76,7 +79,7 @@ export const messageLook = v.union(
   v.object({ state: v.literal('unknown'), note: v.string() }),
 );
 export const action = v.object({
-  id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('database'), v.literal('other')),
+  id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('database'), v.literal('operations'), v.literal('other')),
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,

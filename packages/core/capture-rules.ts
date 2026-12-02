@@ -21,7 +21,8 @@ export const captureGroups = [
     ['linear_other', 'Other Linear writes'],
   ] },
   { name: 'Vercel', rules: [
-    ['vercel_deploy', 'Vercel deployment changed'],
+    ['vercel_production', 'Deployed to production'],
+    ['vercel_deploy', 'Preview deployment'],
     ['vercel_other', 'Other Vercel writes'],
   ] },
   { name: 'Sentry', rules: [['sentry_issue_resolve', 'Sentry issue resolved']] },
@@ -29,6 +30,14 @@ export const captureGroups = [
     ['database_change', 'Database changed'],
     ['database_production', 'Production database changed'],
     ['database_destructive', 'Data deleted or dropped'],
+  ] },
+  // Rare, and each one can cost money or take production down (operations.ts).
+  { name: 'Money and production', rules: [
+    ['payment_change', 'Payment or subscription changed'],
+    ['dns_change', 'DNS record changed'],
+    ['infra_destructive', 'Infrastructure deleted'],
+    ['infra_change', 'Infrastructure changed'],
+    ['package_publish', 'Package published'],
   ] },
   { name: 'Other tools', rules: [
     ['other_action', 'Other captured writes'],
@@ -48,7 +57,11 @@ export function captureEnabled(settings: Settings, rule: CaptureRule) {
 }
 
 // Changes that can't be undone, or that reach production, are put in front of the person unless they choose otherwise.
-const defaultModes: Partial<Record<CaptureRule, CaptureMode>> = { database_destructive: 'attention', database_production: 'attention' };
+// Terraform applies and Kubernetes changes are recorded quietly: agents run them as part of the work.
+const defaultModes: Partial<Record<CaptureRule, CaptureMode>> = {
+  database_destructive: 'attention', database_production: 'attention', vercel_production: 'attention',
+  payment_change: 'attention', dns_change: 'attention', infra_destructive: 'attention', package_publish: 'attention',
+};
 
 export function captureMode(settings: Settings, rule: CaptureRule): CaptureMode {
   const value = settings.captureRules?.[rule] ?? defaultModes[rule];
@@ -71,9 +84,12 @@ export function actionCaptureRule({ app, type }: ActionData): CaptureRule {
       return 'github_other';
     case 'slack': return slackMessageTypes.has(type) ? 'slack_message' : 'slack_other';
     case 'linear': return type === 'issue_create' ? 'linear_issue_create' : type === 'issue_update' ? 'linear_issue_update' : 'linear_other';
-    case 'vercel': return type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
+    case 'vercel': return type === 'production_deploy' ? 'vercel_production' : type === 'deploy' ? 'vercel_deploy' : 'vercel_other';
     case 'sentry': return 'sentry_issue_resolve';
     case 'database': return type === 'destructive_change' ? 'database_destructive' : type === 'production_change' ? 'database_production' : 'database_change';
+    case 'operations':
+      return type === 'payment' ? 'payment_change' : type === 'dns_change' ? 'dns_change' : type === 'release' ? 'package_publish'
+        : type === 'infra_destructive' ? 'infra_destructive' : 'infra_change';
     case 'other': return 'other_action';
   }
 }

@@ -6,6 +6,18 @@ import type { Tone } from '@reno/ui';
 
 export type StatusChip = { label: string; tone: Tone; claim?: boolean };
 
+/** What a money or production change risks, in a word. Red only for one that deleted infrastructure. A Terraform apply says nothing. */
+export function operationChip(item: Pick<Action, 'app' | 'type'>): StatusChip | undefined {
+  if (item.app === 'vercel' && item.type === 'production_deploy') return { label: 'Production', tone: 'warn' };
+  if (item.app !== 'operations') return undefined;
+  switch (item.type) {
+    case 'payment': return { label: 'Money', tone: 'warn' };
+    case 'dns_change': return { label: 'DNS', tone: 'warn' };
+    case 'release': return { label: 'Published', tone: 'warn' };
+    case 'infra_destructive': return { label: 'Deletes', tone: 'bad' };
+  }
+}
+
 /**
  * What a row says about its item: its problems now, most serious first, so they stand out. An everyday action says
  * nothing (no "Captured" or "No claims"); an undone one says so, and one still being checked says that. A claim that
@@ -23,6 +35,7 @@ export function rowStatus(item: Action): StatusChip[] {
     Boolean(item.sentryOutcome?.events) && { label: 'New events', tone: 'warn' },
     Boolean(item.workflowFlag && !item.reviewed) && { label: 'Flagged', tone: 'warn' },
     database && !item.refs.destructive && item.refs.environment === 'production' && { label: 'Production', tone: 'warn' },
+    item.result === 'ok' && operationChip(item),
     itemResolved(item) && { label: 'Resolved', tone: 'mute' },
   ];
   const found = problems.filter((chip): chip is StatusChip => Boolean(chip));

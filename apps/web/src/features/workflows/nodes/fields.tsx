@@ -3,7 +3,7 @@ import {
   Button, Field, Hint, Icon, IconButton, Input, MultiSelect, Popover, PopoverContent, PopoverPortal, PopoverTrigger, Select, Switch, Textarea, type Choice,
 } from '@reno/ui';
 import {
-  agentNames, agents, captureGroups, checkNames, claimStateLabels, conditionRule, fieldsFor, messageFields, nodeSpecs, providerNames, providers, sampleMessage,
+  agentNames, agents, captureGroups, checkNames, claimStateLabels, conditionRule, fieldsFor, messageFields, nodeSpecs, operationsName, providerNames, providers, sampleMessage,
   type CheckName, type ClaimState, type Condition, type ConditionField, type ConditionRule, type SlackEntry, type SlackTarget,
 } from '@reno/core';
 import { useDraftList } from '../hooks/use-draft-list';
@@ -14,6 +14,7 @@ import type { FormContext } from './types';
 export const appChoices: Choice[] = [
   ...providers.map((provider) => ({ value: provider, label: providerNames[provider], logo: provider })),
   { value: 'database', label: 'Databases', icon: 'database' },
+  { value: 'operations', label: operationsName, icon: 'server' },
   { value: 'other', label: 'Other tools', icon: 'terminal' },
 ];
 export const categoryChoices: Choice[] = captureGroups.flatMap(({ name, rules }) => rules.map(([value, label]) => ({ value, label, detail: name })));

@@ -457,6 +457,35 @@ describe('database writes', () => {
   });
 });
 
+describe('money and production changes', () => {
+  const mcp = (tool_name: string, tool_input: object, tool_response: unknown = { content: [] }) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'ops-call', tool_input, tool_response,
+  })!.record;
+
+  it('records the command that deleted infrastructure, without its keys', () => {
+    const record = captureShell('Bash', 'cd infra && AWS_SECRET_ACCESS_KEY=fixture-secret-key-123 terraform destroy -auto-approve');
+    expect(record).toMatchObject({ command: 'terraform destroy',
+      refs: { service: 'terraform', operation: 'infrastructure', destructive: true, change: 'Destroyed Terraform resources' } });
+    expect(record.content).toContain('terraform destroy -auto-approve');
+    expect(JSON.stringify(record)).not.toContain('fixture-secret-key-123');
+    expect(classify(record)).toMatchObject({ app: 'operations', type: 'infra_destructive', title: 'Destroyed Terraform resources' });
+  });
+
+  it('records a live Stripe refund through MCP, and nothing in test mode', () => {
+    const live = mcp('mcp__stripe__create_refund', { payment_intent: 'pi_123' }, { id: 're_1', object: 'refund', livemode: true });
+    expect(live.refs).toMatchObject({ service: 'stripe', operation: 'payment', change: 'Refunded a payment', target: 'pi_123' });
+    expect(classify(live)).toMatchObject({ app: 'operations', type: 'payment', destination: 'pi_123' });
+    const test = mcp('mcp__stripe__create_refund', { payment_intent: 'pi_123' }, { id: 're_2', object: 'refund', livemode: false });
+    expect(test.refs.service).toBeUndefined();
+  });
+
+  it('knows a Vercel deployment went to production', () => {
+    expect(classify(captureShell('Bash', 'vercel deploy --prod --yes'))).toMatchObject({ app: 'vercel', type: 'production_deploy' });
+    expect(classify(mcp('mcp__vercel__deploy_to_vercel', { target: 'production' }))).toMatchObject({ type: 'production_deploy' });
+    expect(classify(captureShell('Bash', 'vercel'))).toMatchObject({ type: 'deploy' });
+  });
+});
+
 describe('pull request identity', () => {
   it('keeps repo overrides and direct PR targets even when gh prints no URL', () => {
     expect(captureShell('Bash', 'gh pr edit 57 --repo example/target --title "Updated title"').refs)
@@ -678,7 +707,7 @@ describe('collector: a failed write never reads as done', () => {
     ['gh pr review 24 --approve', 'Tried to approve a pull request'],
     ['gh pr comment 24 --body "Done."', 'Tried to post a comment'],
     ['gh run rerun 4432 --failed', 'Tried to re-run CI'],
-    ['npx vercel deploy --prod', 'Tried to start a deployment'],
+    ['npx vercel deploy --prod', 'Tried to deploy to production'],
   ])('titles a failed %s', (command, title) => {
     const [failure] = normalizeAll({ hook_event_name: 'PostToolUseFailure', session_id: 'test-session', tool_name: 'Bash', tool_use_id: 'failed-call',
       tool_input: { command }, error: 'Exit code 1\nHTTP 403: Resource not accessible by integration' });

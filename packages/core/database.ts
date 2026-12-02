@@ -1,5 +1,6 @@
 // Database writes an agent makes through MCP tools and shell commands. Reads and databases on the person's own
 // machine are never recorded: only changes that reach a shared database.
+import { commandOption as option, commandWords as words } from './command-line';
 
 export const databases = ['postgres', 'supabase', 'neon', 'mysql', 'planetscale', 'mongodb', 'redis', 'prisma'] as const;
 export type Database = typeof databases[number];
@@ -166,23 +167,6 @@ export function connectionTarget(url: string): { host: string; name?: string } |
 // Shell commands
 
 export type DatabaseWrite = Change & { database?: Database; target?: string; environment?: Environment; statement?: string; command: string };
-
-function words(source: string): string[] {
-  return (source.match(/'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^\s"']+/g) ?? []).map((arg) =>
-    /^'.*'$/s.test(arg) ? arg.slice(1, -1).replaceAll("''", "'") : /^".*"$/s.test(arg) ? arg.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : arg);
-}
-
-function option(args: string[], names: string[]) {
-  const values: string[] = [];
-  args.forEach((arg, index) => {
-    for (const name of names) {
-      if (arg === name && args[index + 1] !== undefined) values.push(args[index + 1]);
-      else if (name.startsWith('--') && arg.startsWith(`${name}=`)) values.push(arg.slice(name.length + 1));
-      else if (!name.startsWith('--') && arg.startsWith(name) && arg.length > name.length) values.push(arg.slice(name.length));
-    }
-  });
-  return values;
-}
 
 function place(host: string, name?: string, engine?: Database) {
   const database = hostedDatabase(host) ?? engine;
@@ -364,4 +348,5 @@ export function databaseType(write: Pick<DatabaseWrite, 'severity' | 'environmen
 export const databaseLabel = (refs: { database?: Database }) => refs.database ? databaseNames[refs.database] : 'Database';
 
 /** The logo an action shows: the database it changed, or its app. */
-export const serviceOf = (item: { app: string; refs: { database?: Database } }) => item.app === 'database' ? item.refs.database ?? 'database' : item.app;
+export const serviceOf = (item: { app: string; refs: { database?: Database; service?: string } }) =>
+  item.app === 'database' ? item.refs.database ?? 'database' : item.app === 'operations' ? item.refs.service ?? 'operations' : item.app;

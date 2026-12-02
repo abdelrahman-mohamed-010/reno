@@ -12,6 +12,7 @@ import { useMessage } from '../hooks/use-message';
 import { useRecentItem } from '../hooks/use-recent-item';
 import { useItemNote } from '../hooks/use-item-note';
 import { useMarkOnView } from '../hooks/use-review-actions';
+import { operationChip } from '../lib/row-status';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { snoozeText, useSnooze } from '../hooks/use-snooze';
 import { useUndo } from '../hooks/use-undo';
@@ -38,9 +39,9 @@ function changeChip(item: Action, status: Review['status']) {
   const label = status.icon === 'undo' ? 'Undone'
     : status.icon === 'trash' ? item.live?.by === 'agent' ? 'Deleted by the agent' : 'Deleted'
       : status.icon === 'edit' ? 'Edited after posting'
-        : item.app === 'database' ? item.refs.destructive ? 'Deletes data' : 'Production' : undefined;
-  // Red only for a change that deleted data; other changes are amber or quiet.
-  const tone = label === 'Deletes data' ? 'bad' as const : status.tone === 'warn' ? 'warn' as const : 'mute' as const;
+        : item.app === 'database' ? item.refs.destructive ? 'Deletes data' : 'Production' : operationChip(item)?.label;
+  // Red only for a change that deleted data or infrastructure; other changes are amber or quiet.
+  const tone = label === 'Deletes data' || label === 'Deletes' ? 'bad' as const : status.tone === 'warn' ? 'warn' as const : 'mute' as const;
   return label && { label, tone, detail: status.text };
 }
 

@@ -22,9 +22,11 @@ import { providers, type IntegrationProvider, type Provider } from './providers'
 export { integrationNames, integrationProviders, providers, providerNames, type IntegrationProvider, type Provider } from './providers';
 export * from './workflows/index';
 export * from './database';
+export * from './operations';
 export * from './slack';
 export * from './ai';
 import { databaseNames, databaseType, mcpDatabase } from './database';
+import { operationServiceNames, operationType } from './operations';
 
 /**
  * A captured message as it is now: still there, edited or deleted, by whom (`agent`, `reno` or `someone`) and when.
@@ -38,7 +40,7 @@ export type LiveState = {
 };
 
 export type ActionData = {
-  app: Provider | 'database' | 'other';
+  app: Provider | 'database' | 'operations' | 'other';
   title: string;
   type: string;
   destination: string;
@@ -237,6 +239,10 @@ const pastTense: Record<string, string> = {
   Applied: 'apply', Changed: 'change', Cleared: 'clear', Created: 'create', Deleted: 'delete', Deployed: 'deploy', Dropped: 'drop',
   Emptied: 'empty', Inserted: 'insert', Loaded: 'load', Merged: 'merge', Paused: 'pause', Pushed: 'push', Ran: 'run', Removed: 'remove',
   Reset: 'reset', Restored: 'restore', Seeded: 'seed', Updated: 'update',
+  Accepted: 'accept', Added: 'add', Canceled: 'cancel', Rolled: 'roll', Captured: 'capture', Charged: 'charge', Confirmed: 'confirm', Deregistered: 'deregister',
+  Destroyed: 'destroy', Drained: 'drain', Finalized: 'finalize', Installed: 'install', Paid: 'pay', Published: 'publish', Purged: 'purge', Refunded: 'refund',
+  Restarted: 'restart', Resumed: 'resume', Reversed: 'reverse', Scaled: 'scale', Sent: 'send', Started: 'start', Synced: 'sync', Terminated: 'terminate',
+  Uninstalled: 'uninstall', Unpublished: 'unpublish', Upgraded: 'upgrade', Voided: 'void',
 };
 /** "Deleted rows from orders" as an attempt that failed: "Tried to delete rows from orders". */
 function tried(change: string) {
@@ -252,6 +258,12 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   const destination = event.destination ?? event.refs.channel ?? event.refs.issue ??
     (event.refs.pr ? `PR #${event.refs.pr}` : event.refs.project ?? event.repo ?? '');
   const make = (app: ActionData['app'], type: string, title: string) => ({ app, title, type, destination });
+  // A change that can cost money or take production down, named by the collector (operations.ts).
+  if (event.refs.service && event.refs.operation && event.refs.change) {
+    const type = operationType({ kind: event.refs.operation, destructive: event.refs.destructive });
+    return { app: 'operations', type, title: event.result === 'error' ? tried(event.refs.change) : event.refs.change,
+      destination: event.refs.target ?? operationServiceNames[event.refs.service] };
+  }
   // The collector names a database write it can place on a shared database; other database tool calls aren't recorded.
   if (event.refs.change) {
     const where = event.refs.target ?? (event.refs.database ? databaseNames[event.refs.database] : 'Database');
@@ -323,7 +335,12 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
         return make(app, 'issue_update', failed ? `Tried to update ${issue ?? 'a Linear issue'}` : `Updated ${issue ?? 'a Linear issue'}`);
       }
       if (app === 'github' && /merge.*(?:pull|pr)/.test(normalized)) return make(app, 'pr_merge', 'Merged a pull request');
-      if (app === 'vercel' && /^(?:create_deployment|deploy|promote|rollback)/.test(normalized)) return make(app, 'deploy', 'Started a deployment');
+      // A deploy goes to production when the tool says so (the collector reads its target), or promotes or rolls one back.
+      if (app === 'vercel' && /^(?:create_deployment|deploy|promote|rollback)/.test(normalized)) {
+        return event.refs.environment === 'production' || /^(?:promote|rollback)/.test(normalized)
+          ? make(app, 'production_deploy', event.result === 'error' ? 'Tried to deploy to production' : 'Deployed to production')
+          : make(app, 'deploy', 'Started a deployment');
+      }
       if (linearReviewSubmission({ app, type: normalized })) return comment(app, normalized) ?? null;
       if (app === 'linear' && normalized === 'save_comment' && event.refs.commentEdited) return comment(app, 'update_comment') ?? null;
       if (/(?:^|_)(?:post|send|reply|create|add|save|update|edit|set|comment|merge|close|delete|remove|push|deploy|publish|move|write|archive)(?:_|$)/.test(normalized)) {
