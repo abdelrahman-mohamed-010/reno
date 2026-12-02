@@ -3,6 +3,7 @@ import { captureMode, captureGroups } from '@reno/core';
 import type { WorkspacePageProps } from '@/lib/workspace';
 import { useCaptureRules } from '../hooks/use-capture-rules';
 import { ClaimRules } from './claim-rules';
+import { RedactionRules } from './redaction-rules';
 
 const overrideModes = [{ value: 'show', label: 'Include' }, { value: 'hide', label: 'Exclude' }];
 const captureModes = [
@@ -32,6 +33,7 @@ export function RulesPage(scope: WorkspacePageProps) {
           <Button type="submit">Add rule</Button>
         </Form>
       </SettingsGroup>
+      <RedactionRules {...scope}/>
     </div>
   </>;
 }

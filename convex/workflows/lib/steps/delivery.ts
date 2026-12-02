@@ -96,15 +96,17 @@ const compose = composeMessage;
 export async function previewDelivery(ctx: ActionCtx, context: ContextOf<'act.slack' | 'act.email'>, data: DeliveryData): Promise<{ text: string } | { skipped: string }> {
   const composed = compose(context, data);
   if (typeof composed === 'string') return { skipped: composed };
+  const rules = data.settings.redactions;
   const message = context.node.settings.format === 'short' ? { ...composed, parts: composed.short } : composed;
   const headline = fillMessage(context.node.settings.note.trim(), messageValues(context, data));
-  const rendered = withLines(withHeadline(await renderMessage(ctx, context.scope, message), headline), runLines(context.run, data));
+  const rendered = withLines(withHeadline(await renderMessage(ctx, context.scope, message, undefined, rules), headline, rules), runLines(context.run, data), rules);
   return { text: rendered.parts.map(({ text }) => text).join('').slice(0, 4000) };
 }
 
 export async function runDeliveryStep(ctx: ActionCtx, context: ContextOf<'act.slack' | 'act.email'>): Promise<StepReply> {
   const { run, node, scope } = context;
   const data: DeliveryData = await ctx.runQuery(internal.workflows.steps.deliveryData, { runId: run._id });
+  const rules = data.settings.redactions;
   if (node.settings.quietHours === 'wait') {
     const quiet = quietHours(data.settings, Date.now());
     if (quiet.quiet) return later(quiet.endsAt - Date.now(), 'Waiting until quiet hours end.');
@@ -114,7 +116,7 @@ export async function runDeliveryStep(ctx: ActionCtx, context: ContextOf<'act.sl
   // Short: one line and the link. Your headline and what earlier steps found still come with it.
   const message = node.settings.format === 'short' ? { ...composed, parts: composed.short } : composed;
   const headline = fillMessage(node.settings.note.trim(), messageValues(context, data));
-  const finish = (rendered: RenderedMessage) => withLines(withHeadline(rendered, headline), runLines(run, data));
+  const finish = (rendered: RenderedMessage) => withLines(withHeadline(rendered, headline, rules), runLines(run, data), rules);
   const key = `wf:${run.workflowId}:${node.id}:${eventTopic(run.event)}`;
 
   if (node.type === 'act.email') {
@@ -129,7 +131,7 @@ export async function runDeliveryStep(ctx: ActionCtx, context: ContextOf<'act.sl
     const reservation = await ctx.runMutation(internal.notifications.delivery.reserveNotification, { userId: scope.userId, key });
     if (!reservation) return done('Already sent for this event.');
     try {
-      await emailChannel.send(data.email, finish(await renderMessage(ctx, scope, message)), sender);
+      await emailChannel.send(data.email, finish(await renderMessage(ctx, scope, message, undefined, rules)), sender);
     } catch (error) {
       const wait = emailChannel.retryAfter(error);
       if (wait === undefined) {
@@ -158,7 +160,7 @@ export async function runDeliveryStep(ctx: ActionCtx, context: ContextOf<'act.sl
   const thread = node.settings.inThread && actionId
     ? await ctx.runQuery(internal.notifications.delivery.threadFor, { userId: scope.userId, actionId, target: to.id }) : null;
   try {
-    const sent = await slackChannel.send(token, { kind: to.kind, id: to.id }, finish(await renderMessage(ctx, scope, message, token)), thread ?? undefined);
+    const sent = await slackChannel.send(token, { kind: to.kind, id: to.id }, finish(await renderMessage(ctx, scope, message, token, rules)), thread ?? undefined);
     await ctx.runMutation(internal.notifications.delivery.saveDelivery, { userId: scope.userId, reservation, target: to.id, channel: sent.channel, ts: sent.ts, actionId });
   } catch (error) {
     const wait = slackChannel.retryAfter(error);

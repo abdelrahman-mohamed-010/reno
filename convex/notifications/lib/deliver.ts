@@ -2,7 +2,7 @@
 // where it happened, or to Reno. Workflow steps send through here (workflows/lib/delivery.ts).
 import { env, type ActionCtx } from '../../_generated/server';
 import type { Id } from '../../_generated/dataModel';
-import { displayTitle, redact, slackId, type Action, type MessageSegment } from '../../../packages/core/index';
+import { displayTitle, redact, slackId, type Action, type MessageSegment, type RedactionRule } from '../../../packages/core/index';
 import { noRetry } from '../../integrations/providers/http';
 import { readSlackDestination } from '../../integrations/providers/slack';
 import { notificationSource } from './links';
@@ -31,28 +31,28 @@ async function actionSubject(item: Action, slackToken?: string) {
 }
 
 /** Renders a message. Secrets are redacted from every part; links come from the provider or Reno. */
-export async function renderMessage(ctx: ActionCtx, scope: Scope, message: Message, slackToken?: string): Promise<RenderedMessage> {
+export async function renderMessage(ctx: ActionCtx, scope: Scope, message: Message, slackToken?: string, customRedactions?: RedactionRule[]): Promise<RenderedMessage> {
   const url = renoLink(message.path, scope.workspaceId);
   const parts = await Promise.all(message.parts.map(async (part) => {
-    if (typeof part === 'string') return { text: redact(part) };
+    if (typeof part === 'string') return { text: redact(part, customRedactions) };
     const [subject, source] = await Promise.all([actionSubject(part, slackToken), notificationSource(ctx, scope, part, slackToken)]);
-    return { text: redact(subject), url: source ?? renoLink(`/actions/${encodeURIComponent(part.id)}`, scope.workspaceId) };
+    return { text: redact(subject, customRedactions), url: source ?? renoLink(`/actions/${encodeURIComponent(part.id)}`, scope.workspaceId) };
   }));
-  return { subject: redact(message.subject), parts, url };
+  return { subject: redact(message.subject, customRedactions), parts, url };
 }
 
 /**
  * The person's headline above the message (workflows/message.ts fills its fields). Its text is redacted like the rest;
  * {link} becomes the link to Reno, and is left out when this server has no public address.
  */
-export function withHeadline(message: RenderedMessage, segments: MessageSegment[]): RenderedMessage {
-  const parts = segments.flatMap((segment) => segment.link ? (message.url ? [{ text: segment.text, url: message.url }] : []) : [{ text: redact(segment.text) }]);
+export function withHeadline(message: RenderedMessage, segments: MessageSegment[], customRedactions?: RedactionRule[]): RenderedMessage {
+  const parts = segments.flatMap((segment) => segment.link ? (message.url ? [{ text: segment.text, url: message.url }] : []) : [{ text: redact(segment.text, customRedactions) }]);
   return parts.some(({ text }) => text.trim()) ? { ...message, parts: [...parts, { text: '\n' }, ...message.parts] } : message;
 }
 
 /** Lines appended after the message, such as what a workflow changed. */
-export const withLines = (message: RenderedMessage, lines: string[]): RenderedMessage =>
-  lines.length ? { ...message, parts: [...message.parts, { text: `\n${lines.map(redact).join('\n')}` }] } : message;
+export const withLines = (message: RenderedMessage, lines: string[], customRedactions?: RedactionRule[]): RenderedMessage =>
+  lines.length ? { ...message, parts: [...message.parts, { text: `\n${lines.map((line) => redact(line, customRedactions)).join('\n')}` }] } : message;
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
