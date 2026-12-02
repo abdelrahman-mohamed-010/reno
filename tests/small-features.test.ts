@@ -6,6 +6,7 @@ import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
 import { defaultNodeSettings, type WorkflowDefinition } from '../packages/core/index';
+import { buildSnoozeOptions } from '../apps/web/src/features/inbox/hooks/use-snooze';
 import { registerWorkflow } from './support/workflow-test';
 import { loadModules } from './support/convex-modules';
 
@@ -29,6 +30,18 @@ async function setupConvex() {
   const workspaceId = await account.mutation(api.workspaces.manage.create, { name: 'Acme' });
   return { t, userId, account, workspaceId };
 }
+
+describe('quick snooze presets (#10)', () => {
+  it('provides 1h, 3h, tomorrow, next week, and optional until-checks-finish presets', () => {
+    const basic = buildSnoozeOptions({ earliestAt: Date.now() });
+    expect(basic.map((o) => o.id)).toEqual(['1h', '3h', 'tomorrow', 'week']);
+    expect(basic.every((o) => !o.disabled)).toBe(true);
+
+    const checking = buildSnoozeOptions({ earliestAt: Date.now(), checking: true });
+    expect(checking.map((o) => o.id)).toEqual(['1h', '3h', 'tomorrow', 'week', 'checks']);
+    expect(checking.at(-1)?.untilChecks).toBe(true);
+  });
+});
 
 describe('test webhook ping action (#2)', () => {
   it('sends a signed HMAC-SHA256 test ping and rejects private URLs', async () => {

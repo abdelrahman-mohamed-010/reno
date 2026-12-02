@@ -33,6 +33,10 @@
   @apply min-h-0;
   @apply min-w-0;
 }
+/* The selection's dock floats over the list (.bulkDock). */
+.inbox {
+  @apply relative;
+}
 .inboxBar, .detailBar, .mobileTop {
   @apply flex;
   @apply items-center;
@@ -174,19 +178,19 @@
   /* Its shade (below) sits behind its content, not behind the list. */
   @apply isolate;
 }
-/* No lines between rows: hover, the open row and a picked row show as a rounded shade inset from the list's edges, like
+/* No lines between rows: hover and the open row show as a rounded shade inset from the list's edges, like
    the sidebar's items. The row itself stays the list's color (a phone's swipe layer sits under it). */
 .uiButton.feedRow::after {
   @apply pointer-events-none absolute inset-x-[5px] inset-y-[3px] -z-1 rounded-(--radius-frame) [content:""];
 }
-.uiButton.feedRow:hover:not(:disabled), .uiButton.feedRow[aria-pressed="true"], .uiButton.feedRow[data-selected] {
+.uiButton.feedRow:hover:not(:disabled), .uiButton.feedRow[aria-pressed="true"] {
   @apply bg-panel;
 }
 .uiButton.feedRow:hover:not(:disabled)::after {
   @apply bg-hover;
 }
 /* While moving with the keys, the row under a resting mouse pointer isn't shaded: only the open row is (use-inbox). */
-.feedList[data-keys] .uiButton.feedRow:hover:not(:disabled):not([aria-pressed="true"]):not([data-selected])::after {
+.feedList[data-keys] .uiButton.feedRow:hover:not(:disabled):not([aria-pressed="true"])::after {
   @apply bg-transparent;
 }
 /* The open row: the sidebar's cool grey, a step stronger than hover so the two never look alike. Pointing at it keeps its color. */
@@ -201,7 +205,7 @@
 .uiButton.feedRow:focus-visible {
   @apply outline-none;
 }
-.uiButton.feedRow:focus-visible:not([aria-pressed="true"]):not([data-selected])::after {
+.uiButton.feedRow:focus-visible:not([aria-pressed="true"])::after {
   @apply bg-hover;
 }
 .appIcon {
@@ -773,19 +777,47 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .stepPeekFoot { display: flex; align-items: center; gap: var(--space-3); min-height: 28px; }
 .stepPeekFoot .uiButton { gap: var(--space-2); margin-left: auto; margin-right: calc(var(--space-3) * -1); }
 @media (prefers-reduced-motion: reduce) { .stepPeek[data-state="open"] { animation: none; } }
-/* A row picked for a bulk action shows a check where its app icon was. */
+/* A row picked for a bulk action: a tinted row, and a check on its app's logo. */
 .uiButton.feedRow[data-selected]::after, .uiButton.feedRow[data-selected]:hover:not(:disabled)::after { background: color-mix(in srgb, var(--brand-soft) 70%, transparent); }
 .uiButton.feedRow[data-selected][aria-pressed="true"]::after, .uiButton.feedRow[data-selected][aria-pressed="true"]:hover:not(:disabled)::after { background: var(--selected); }
-.rowCheck {
-  grid-row: 1 / span 2; align-self: center; display: grid; place-items: center; width: 28px; height: 28px;
-  border-radius: var(--radius-frame); background: var(--brand); color: var(--brand-ink);
+.rowAvatar {
+  position: relative; grid-row: 1 / span 2; align-self: center; display: grid; place-items: center; width: 28px; height: 28px;
 }
-/* The bar under the list while rows are selected. */
-.selectionBar {
-  flex: none; display: flex; align-items: center; gap: var(--space-4); min-height: 44px; padding: var(--space-3) var(--space-6);
-  border-top: 1px solid var(--line); background: var(--brand-soft); color: var(--ink); font-size: var(--text-md);
+.rowAvatar > .appIcon { grid-row: auto; }
+.rowSelectMark {
+  position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 14px; height: 14px;
+  border-radius: 999px; background: var(--brand); color: var(--brand-ink); box-shadow: 0 0 0 2px var(--panel);
 }
-.selectionBar strong { margin-right: auto; font-weight: 600; }
+.uiButton.feedRow:hover:not(:disabled) .rowSelectMark { box-shadow: 0 0 0 2px var(--hover); }
+.uiButton.feedRow[aria-pressed="true"] .rowSelectMark,
+.uiButton.feedRow[aria-pressed="true"]:hover:not(:disabled) .rowSelectMark { box-shadow: 0 0 0 2px var(--row-open); }
+/* While rows are selected: a dock at the bottom of the list, over its last rows. */
+.bulkDock {
+  position: absolute; left: 50%; bottom: var(--space-8); z-index: 30; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: var(--space-2); max-width: calc(100% - var(--space-6));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--line); border-radius: var(--radius-frame);
+  background: color-mix(in srgb, var(--panel-2) 94%, transparent);
+  backdrop-filter: blur(12px); box-shadow: var(--shadow); color: var(--ink);
+  font-size: var(--text-sm); white-space: nowrap; overflow-x: auto; scrollbar-width: none;
+  animation: bulk-dock-in 140ms ease-out;
+}
+@keyframes bulk-dock-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .bulkDock { animation: none; } }
+.bulkDockStatus { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-2); font-weight: 500; padding-right: var(--space-1); }
+.bulkDockCount {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-2);
+  border-radius: var(--radius-card); background: var(--brand-soft); color: var(--brand);
+  font: 600 var(--text-xs)/1 var(--mono); font-variant-numeric: tabular-nums;
+}
+.uiButton.bulkDockQuiet { padding: 0 var(--space-3); color: var(--ink-3); }
+/* A list narrower than usual: Select all goes (it's in the command menu too), so Mark reviewed and Clear stay in view. */
+.inboxListPane { container-type: inline-size; }
+@container (max-width: 399px) { .uiButton.bulkDockQuiet { display: none; } }
+.bulkDockSep { flex: none; width: 1px; height: 18px; margin: 0 var(--space-1); background: var(--line); }
+.bulkDock .uiIconButton { width: 28px; min-height: 28px; color: var(--ink-2); }
+.keyFooter { transition: opacity 120ms ease; }
+.keyFooter[data-hidden] { opacity: 0; pointer-events: none; }
 .keyFooter .uiButton { margin-left: auto; }
 /* A run of work (a session or a repository): the same header as a day (.groupHead), and it folds. When room runs out,
    what needs a look shortens first, so the run's name stays readable. */
@@ -853,7 +885,8 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
   grid-template-columns: 20px minmax(0, 1fr) auto auto; grid-template-rows: auto; align-items: center;
   min-height: 40px; padding-block: var(--space-3);
 }
-.inbox[data-density="compact"] .feedRow .appIcon, .inbox[data-density="compact"] .feedRow .rowCheck { grid-row: 1; width: 20px; height: 20px; }
+.inbox[data-density="compact"] .feedRow .rowAvatar, .inbox[data-density="compact"] .feedRow .appIcon { grid-row: 1; width: 20px; height: 20px; }
+.inbox[data-density="compact"] .feedRow .rowSelectMark { width: 12px; height: 12px; }
 .inbox[data-density="compact"] .feedRow .appIcon img, .inbox[data-density="compact"] .feedRow .appIcon svg { width: 16px; height: 16px; }
 .inbox[data-density="compact"] .rowPreview { display: none; }
 .inbox[data-density="compact"] .rowStatus { grid-row: 1; grid-column: 3; }

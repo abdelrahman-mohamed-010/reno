@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, CSSProperties, MouseEvent, ReactNode } from 'react';
+import { forwardRef, type ComponentPropsWithoutRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Popover, Slot } from 'radix-ui';
 import { Avatar } from '../primitives/avatar';
 import { Button, Hint, IconButton } from '../primitives/button';
@@ -222,7 +222,7 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
   </ol>;
 }
 
-export function ActivityRow({ title, service, preview, initial, time, unread, status, active, selected, note, snoozed, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
+export type ActivityRowProps = Omit<ComponentPropsWithoutRef<'button'>, 'title' | 'className'> & {
   title: string; service: string; preview?: string; time: ActivityTime;
   /** A short mark before the preview, such as a session's letter. Rows leave it out when it means nothing to the reader. */
   initial?: string;
@@ -233,10 +233,17 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
   note?: string;
   /** When a snoozed item comes back, shown on its clock mark. */
   snoozed?: string;
-}) {
-  return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined} data-read={!unread || undefined}>
-    {selected ? <span className="rowCheck"><Icon name="check" size={15}/><span className="sr-only">Selected: </span></span>
-      : <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={20}/>}/>}
+};
+
+export const ActivityRow = forwardRef<HTMLButtonElement, ActivityRowProps>(function ActivityRow(
+  { title, service, preview, initial, time, unread, status, active, selected, note, snoozed, ...props }, ref,
+) {
+  return <Button ref={ref} {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined} data-read={!unread || undefined}>
+    <span className="rowAvatar">
+      <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={20}/>}/>
+      {selected && <span className="rowSelectMark" aria-hidden="true"><Icon name="check" size={9}/></span>}
+      {selected && <span className="sr-only">Selected: </span>}
+    </span>
     <span className="rowTitle">
       {/* The title line starts with it, where the description starts too. A drawn circle stays round at any zoom. */}
       {unread && <svg className="unreadDot" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="4"/></svg>}
@@ -250,7 +257,7 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
       {status}
     </span>
   </Button>;
-}
+});
 
 /** A day in the list. Its count shows on hover only: next to a date, a number reads like part of it ("25 Nov 20"). */
 export function ActivityGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
