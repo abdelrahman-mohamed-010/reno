@@ -16,13 +16,16 @@ export function quietHoursActive({ quietStart, quietEnd, quietHoursEnabled }: Pi
   return quietHoursEnabled !== false && Boolean(quietStart && quietEnd && quietStart !== quietEnd);
 }
 
-type Attention = Pick<Action, 'reviewed' | 'result' | 'resultUnsure' | 'redoneBy' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'app' | 'type' | 'title' | 'destination'
+type Attention = Pick<Action, 'reviewed' | 'result' | 'resultUnsure' | 'redoneBy' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'manualFlag' | 'app' | 'type' | 'title' | 'destination'
   | 'secretTypes' | 'repeats'>
   // Every claim alarm on the item resolved: its claim state is history, not a reason now.
   & { claimResolved?: Pick<ClaimResolution, 'at' | 'reason'> };
 
-/** Why an item is in Needs attention, most serious first: Reno's built-in rules, then your rules, then workflows. */
-export type FlagReason = { by: 'reno' | 'capture rule' | 'claim rule' | 'workflow'; label: string; message: string };
+/**
+ * Why an item is in Needs attention, most serious first: Reno's built-in rules, then your rules, then workflows, then
+ * the person's own flag.
+ */
+export type FlagReason = { by: 'reno' | 'capture rule' | 'claim rule' | 'workflow' | 'you'; label: string; message: string };
 
 export function flagReasons(item: Attention): FlagReason[] {
   if (item.reviewed) return [];
@@ -45,12 +48,14 @@ export function flagReasons(item: Attention): FlagReason[] {
   if (item.workflowFlag) {
     reasons.push({ by: 'workflow', label: item.workflowFlag.name, message: `The workflow “${item.workflowFlag.name}” flagged it.` });
   }
+  if (item.manualFlag) reasons.push({ by: 'you', label: 'added by you', message: 'You added it to Needs attention.' });
   return reasons;
 }
 
-/** "Flagged by: false claim", "Capture rule: Branch force-pushed", "Workflow: Deploy check". */
+/** "Flagged by: false claim", "Capture rule: Branch force-pushed", "Workflow: Deploy check", "Added by you". */
 export function flagLabel({ by, label }: FlagReason) {
   if (by === 'reno') return `Flagged by: ${label}`;
+  if (by === 'you') return 'Added by you';
   return `${by === 'workflow' ? 'Workflow' : by === 'capture rule' ? 'Capture rule' : 'Claim rule'}: ${label}`;
 }
 

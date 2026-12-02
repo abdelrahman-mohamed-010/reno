@@ -377,7 +377,8 @@ export const firstLiveLook = (item: Parameters<typeof editableComment>[0] & Para
 
 /** In Needs attention, as the inbox lists it (inbox/items.ts). */
 const inNeedsAttention = (item: Doc<'actions'>) => !item.reviewed && !item.snoozed && (failureStands(item) || postedSecret(item) || repeatStands(item) ||
-  (item.sentryOutcome?.events ?? 0) > 0 || item.reviewRequested === true || item.claimAttention === true || item.workflowFlag !== undefined);
+  (item.sentryOutcome?.events ?? 0) > 0 || item.reviewRequested === true || item.claimAttention === true || item.workflowFlag !== undefined
+  || item.manualFlag !== undefined);
 
 /**
  * What a scheduled look does with an item that came due: look now, or move on to `next` (none: stop watching). It looks

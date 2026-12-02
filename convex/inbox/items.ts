@@ -1,5 +1,5 @@
 // The inbox: captured actions, filtered and paginated, one item in detail, and marking items reviewed.
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { query, mutation, internalQuery } from '../_generated/server';
 import type { Action, Session } from '../../packages/core/index';
@@ -7,6 +7,7 @@ import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction, toBrief, toStep, loadItemDetail } from '../model/actions';
 import { sessionsWithDevices } from '../model/sessions';
 import { contains } from '../model/search';
+import { cancelSnooze } from '../model/snooze';
 import { workspaceId } from '../validators';
 import { listFilters, listQuery, matchesSearch } from './lib/listing';
 
@@ -117,6 +118,27 @@ export const sessionTimeline = query({
 export const itemForUser = internalQuery({
   args: { userId: v.string(), id: v.string(), workspaceId },
   handler: (ctx, { userId, id, workspaceId }): Promise<{ item: Action; session?: Session } | null> => loadItemDetail(ctx, userId, workspaceId, id),
+});
+
+/**
+ * The person's own flag. On: the item goes to Needs attention now (not reviewed, and awake if it was snoozed) until they
+ * review it or take the flag off. Off: only the flag goes; `reviewed` puts back how it was, for Undo. A snooze that the
+ * flag woke stays woken.
+ */
+export const flag = mutation({
+  args: { workspaceId, id: v.string(), flagged: v.boolean(), reviewed: v.optional(v.boolean()) },
+  handler: async (ctx, { workspaceId, id, flagged, reviewed }) => {
+    const userId = await requireUser(ctx);
+    await assertWorkspace(ctx, userId, workspaceId);
+    const row = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', id)).unique();
+    if (!row || row.workspaceId !== workspaceId) throw new ConvexError('Reno can’t find this item anymore.');
+    if (!flagged) {
+      await ctx.db.patch('actions', row._id, { manualFlag: undefined, ...reviewed === undefined ? {} : { reviewed } });
+      return;
+    }
+    if (row.snoozed) await cancelSnooze(ctx, row);
+    await ctx.db.patch('actions', row._id, { manualFlag: { at: Date.now() }, reviewed: false, snoozed: undefined });
+  },
 });
 
 export const review = mutation({

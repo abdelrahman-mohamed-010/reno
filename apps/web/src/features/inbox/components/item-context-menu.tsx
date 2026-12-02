@@ -4,6 +4,7 @@ import {
   ContextMenuSubTrigger, ContextMenuTrigger, Icon, Keys, Logo,
 } from '@reno/ui';
 import { claimNotes, providerNames, serviceOf, type Action } from '@reno/core';
+import type { AttentionAction } from '../hooks/use-attention-flag';
 import { buildSnoozeOptions, type SnoozeOption } from '../hooks/use-snooze';
 
 export type ItemContextMenuHandlers = {
@@ -15,6 +16,8 @@ export type ItemContextMenuHandlers = {
   onSnooze: (option: SnoozeOption) => void;
   onWake: () => void;
   onCopyLink: () => void;
+  /** Add to (or take out of) Needs attention by hand, where that means something (use-attention-flag.ts). */
+  attention?: AttentionAction;
 };
 
 function safeExternalUrl(item: Action): string | undefined {
@@ -30,7 +33,7 @@ function externalLabel(item: Action): string {
 }
 
 /**
- * A row's right-click menu: review, select, snooze, copy its link, and open it where it happened. On a row that is part
+ * A row's right-click menu: review, select, snooze, add to Needs attention, copy its link, and open it where it happened. On a row that is part
  * of a selection of several, it acts on the whole selection. It looks like every other menu (the primitives share the
  * menu look), and the row takes focus when it opens, so focus comes back to it when the menu closes.
  */
@@ -72,6 +75,9 @@ export function ItemContextMenu({ item, handlers, children }: {
       </ContextMenuSub>
 
       {!bulkMode && item.snoozed && <ContextMenuItem onSelect={handlers.onWake}><Icon name="bell" size={14}/>Wake now</ContextMenuItem>}
+      {!bulkMode && handlers.attention && <ContextMenuItem onSelect={handlers.attention.run}>
+        <Icon name={handlers.attention.icon} size={14}/>{handlers.attention.label}
+      </ContextMenuItem>}
 
       {!bulkMode && <>
         <ContextMenuSeparator/>

@@ -30,7 +30,7 @@ export type WorkflowFacts = {
 };
 
 type FactItem = Pick<Action, 'app' | 'type' | 'title' | 'destination' | 'result' | 'resultUnsure' | 'redoneBy' | 'agent' | 'refs' | 'content' | 'slackNames' | 'reviewed' |
-  'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'secretTypes' | 'repeats'> & { at?: number };
+  'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'manualFlag' | 'secretTypes' | 'repeats'> & { at?: number };
 
 export function workflowFacts({ item, claim, quiet }: {
   item?: FactItem;

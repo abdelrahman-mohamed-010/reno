@@ -107,6 +107,8 @@ export const action = v.object({
   agent: v.optional(markedAgent),
   // Set when a workflow marked the item as needing attention. Shown on the card as the reason.
   workflowFlag: v.optional(v.object({ workflowId: v.string(), name: v.string(), at: v.number() })),
+  // Set when the person put the item in Needs attention themselves (inbox/items.ts flag).
+  manualFlag: v.optional(v.object({ at: v.number() })),
   // The person's own note on the item. Never sent anywhere, except in a prompt they copy.
   note: v.optional(v.object({ text: v.string(), at: v.number() })),
   // Out of Needs attention until `until`, or sooner once its claim checks finish (`untilChecks`). `job` wakes it.

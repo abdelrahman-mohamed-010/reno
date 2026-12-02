@@ -40,7 +40,7 @@ export function rowStatus(item: Action): StatusChip[] {
     item.claimState === 'partly' && { label: claimStateLabels.partly, tone: 'warn', claim: true },
     Boolean(item.sentryOutcome?.events) && { label: 'New events', tone: 'warn' },
     repeatStands(item) && { label: `Posted ${timesText(item.repeats!.count)}`, tone: 'warn' },
-    Boolean(item.workflowFlag && !item.reviewed) && { label: 'Flagged', tone: 'warn' },
+    Boolean((item.workflowFlag || item.manualFlag) && !item.reviewed) && { label: 'Flagged', tone: 'warn' },
     database && !item.refs.destructive && item.refs.environment === 'production' && { label: 'Production', tone: 'warn' },
     item.result === 'ok' && operationChip(item),
     itemResolved(item) && { label: 'Resolved', tone: 'mute' },

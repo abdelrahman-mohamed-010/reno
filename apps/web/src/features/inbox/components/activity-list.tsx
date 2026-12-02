@@ -4,6 +4,7 @@ import type { useInbox } from '../hooks/use-inbox';
 import { PaginationTail } from '@/components/pagination-tail';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { useActivityList } from '../hooks/use-activity-list';
+import { useAttentionFlag } from '../hooks/use-attention-flag';
 import { feedPageSize } from '../lib/filters';
 import { FeedRow } from './feed-row';
 import { ItemContextMenu } from './item-context-menu';
@@ -22,6 +23,7 @@ export function ActivityList({
   }) {
   const { empty } = useActivityList({ feed, filtered, attention });
   const compact = useCompactLayout();
+  const flagFor = useAttentionFlag();
   const rows = (group: Inbox['groups'][number]) => group.rows.map(({ item }) => {
     const isSelected = selection.includes(item.id);
     const plain = <FeedRow key={item.id} item={item} active={item.id === selected?.item.id} selected={isSelected}
@@ -37,6 +39,7 @@ export function ActivityList({
       onSnooze: (option) => snoozeRow(item, option),
       onWake: () => wakeRow(item),
       onCopyLink: () => copyRowLink(item),
+      attention: flagFor(item),
     }}>{plain}</ItemContextMenu>;
   });
 
