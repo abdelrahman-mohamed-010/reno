@@ -12,7 +12,7 @@ export function SlackMessage({ message, title, badge, author, service, time, hre
   return <ActivitySection title={title}>
     <MessageSurface badge={edit.current ? 'Edited in Reno' : badge}
       menu={<CommentMenu label="Message options" copy={text ? () => void edit.copy(text) : undefined} href={href} sourceLabel="Open in Slack" service="slack"
-        edit={{ label: 'Edit', icon: 'edit', can: message.editCan, run: edit.open, fixHref: message.fixHref }} disabled={editing || edit.loading}/>}>
+        edit={{ label: 'Edit', icon: 'edit', can: message.editCan, run: () => edit.open(), fixHref: message.fixHref }} disabled={editing || edit.loading}/>}>
       {editing ? <Form className="gap-0" onSubmit={(event) => { event.preventDefault(); edit.submit(); }}>
         <SlackTextEditor value={edit.draft ?? ''} onChange={edit.setDraft} disabled={edit.saving}/>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">

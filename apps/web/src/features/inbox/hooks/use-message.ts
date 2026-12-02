@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { preloadMarkdownEditor } from '@reno/ui';
 import { slackToMarkdown, type Action, type CapabilityFix } from '@reno/core';
 import type { Id } from '@/lib/convex';
 import { canRun, useCapabilities } from './use-capabilities';
@@ -16,14 +18,20 @@ export function useMessage(item: Action, content: string | undefined, workspaceI
   const source = useCommentSource(item, canRun(loadCan), workspaceId);
   const edit = useCommentEdit(item, canRun(editCan), workspaceId);
   const editing = edit.draft !== undefined;
+  const canEdit = canRun(editCan);
+  // The editor's code is fetched while the comment is on screen, so Edit opens without a loading step.
+  useEffect(() => { if (canEdit && item.app !== 'slack') preloadMarkdownEditor(); }, [canEdit, item.app]);
   return {
     edit, source, editing, editCan, loadCan,
     /** A Slack message's text now: your edit made in Reno, or what the agent sent. */
     slackText: edit.current ? slackToMarkdown(edit.current.body, item.slackNames?.people) : content,
     fixHref: (fix: CapabilityFix) => capabilities.fixHref(fix),
-    /** Edit from the menu: open the editor where the message is, and bring it into view. */
+    /**
+     * Edit: open the editor where the message is, and bring it into view. A comment opens at once with the text on
+     * screen while the latest loads behind it; a Slack message's editable text differs from what's shown, so it loads first.
+     */
     startEdit() {
-      edit.open();
+      edit.open(item.app === 'slack' ? undefined : edit.current?.body ?? source.body);
       document.getElementById('item-record')?.scrollIntoView({ block: 'nearest' });
     },
   };

@@ -4,7 +4,13 @@ import { clockTime, type ReaderTime } from './claims';
 import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKey, linearIssueKeyFromUrl, linearReviewComment } from './comments';
 import { slackMessageTarget } from './slack';
 
-export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'linear_comment' | 'linear_issue' | 'slack_message';
+export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'github_review_request' | 'linear_comment' | 'linear_issue' | 'slack_message';
+
+/** "@sam", "@sam and @acme/web-team", "@sam, @lee and @kim". */
+export function reviewerNames(reviewers: string[]) {
+  const names = reviewers.map((name) => `@${name}`);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+}
 export type UndoPlan =
   | {
     ok: true; kind: UndoKind; provider: 'github' | 'linear' | 'slack'; label: string; confirm: string; done: string;
@@ -53,6 +59,17 @@ function planFor(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'destin
     return {
       ok: true, provider: 'github', kind: 'github_pr', label: 'Close pull request', done: 'Pull request closed',
       confirm: `Close #${item.refs.pr} in ${item.refs.repo}? The branch and commits stay, and you can reopen it on GitHub.`,
+    };
+  }
+  // A review request: removing it takes the pull request off their list. GitHub already notified them; that stays.
+  if (item.app === 'github' && item.type === 'review_request') {
+    const reviewers = item.refs.reviewers ?? [];
+    if (!item.refs.repo || !item.refs.pr || !reviewers.length) {
+      return { ok: false, reason: 'Reno didn’t capture who was asked to review, so it can’t be sure which request to remove. Remove it on GitHub.' };
+    }
+    return {
+      ok: true, provider: 'github', kind: 'github_review_request', label: 'Remove review request', done: 'Review request removed',
+      confirm: `Remove the review request for ${reviewerNames(reviewers)} on #${item.refs.pr} in ${item.refs.repo}? GitHub already notified them, and that can’t be taken back.`,
     };
   }
   if (linearReviewComment(item) && operation === 'post') {

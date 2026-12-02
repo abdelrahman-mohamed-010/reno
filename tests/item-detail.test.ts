@@ -70,7 +70,7 @@ describe('what needs you', () => {
     expect(needsYou(action({ claimState: 'false', claimAttention: true }), claims)?.lines.map(({ text }) => text))
       .toEqual(['“#24 is merged” didn’t match GitHub when it was sent.']);
     expect(needsYou(action({ app: 'slack', type: 'message', reviewRequested: true }))?.lines[0])
-      .toEqual({ key: 'capture', text: 'Your capture rule “Slack message sent” asks you to review it.', fix: { label: 'Capture rules', href: 'rules' } });
+      .toEqual({ key: 'capture', text: 'Your capture rule “Slack message sent” asks you to review it.', fix: { label: 'Capture and claims', href: 'rules' } });
     expect(needsYou(action({ workflowFlag: { workflowId: 'w', name: 'Deploy check', at: 1 } }))?.lines[0].text).toBe('The workflow “Deploy check” flagged it.');
   });
 

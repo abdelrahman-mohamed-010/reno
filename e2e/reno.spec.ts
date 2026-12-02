@@ -46,7 +46,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
   await expect(page.getByText(/21:00–08:00/)).toBeVisible();
   await quietHours.click();
   await expect(quietHours).toHaveAttribute('aria-checked', 'false');
-  await openSettingsSection(page, 'Capture rules');
+  await openSettingsSection(page, 'Capture and claims');
   await expect(page.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Record');
   await selectOption(page, 'GitHub comment', 'Skip');
   await expect(page.getByRole('combobox', { name: 'Branch pushed', exact: true })).toHaveText('Record');
@@ -91,7 +91,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
     await savedQuietHours.click();
     await expect(returning.getByLabel('Start', { exact: true })).toHaveValue('21:00');
     await expect(returning.getByLabel('End', { exact: true })).toHaveValue('08:00');
-    await openSettingsSection(returning, 'Capture rules');
+    await openSettingsSection(returning, 'Capture and claims');
     await expect(returning.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Skip');
     await expect(returning.getByRole('combobox', { name: 'Branch force-pushed' })).toHaveText('Record + needs attention');
     await returning.getByRole('link', { name: 'Workflows', exact: true }).click();
@@ -99,7 +99,7 @@ test('protects web routes and persists an account across browsers', async ({ pag
     await returning.getByRole('menuitem', { name: 'Sign out' }).click();
     await register(returning);
     await expect(returning.getByText(account.email, { exact: true })).toHaveCount(0);
-    await openSettingsSection(returning, 'Capture rules');
+    await openSettingsSection(returning, 'Capture and claims');
     await expect(returning.getByRole('combobox', { name: 'GitHub comment' })).toHaveText('Record');
   } finally {
     await context.close();
@@ -389,7 +389,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('button', { name: 'Add another device or update a collector' }).click();
     const relink = await setupCommand();
     expect(relink).not.toBe(setup);
-    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', relink])).resolves.toContain('existing machine link is active');
+    await expect(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', relink])).resolves.toContain('existing device link is active');
     const repaired = JSON.parse(readFileSync(settingsFile, 'utf8')).hooks;
     expect(repaired.Stop).toEqual([{ hooks: [{ type: 'command', command: 'unrelated stop hook' }] }]);
     const hook = repaired.SessionStart[0].hooks[0];
@@ -543,7 +543,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByRole('button', { name: 'Session filter, 2 selected' })).toBeVisible();
     await expect(actionList.getByRole('button', { name: /Sent a message in #second-session/ })).toBeVisible();
     await page.getByRole('button', { name: 'Clear filters' }).click();
-    await openSettingsSection(page, 'Capture rules');
+    await openSettingsSection(page, 'Capture and claims');
     await selectOption(page, 'GitHub comment', 'Skip');
     await cli(['capture'], { ...comment, tool_use_id: 'second-comment', tool_input: { command: 'gh pr comment 13' }, tool_response: undefined });
     await cli(['capture'], { ...comment, tool_use_id: 'branch-push', tool_input: { command: 'git push' }, tool_response: undefined });

@@ -14,7 +14,7 @@ When Cursor is installed, the same setup command also adds Reno to `~/.cursor/ho
 
 When an agent changes a database that isn't on your machine, Reno records the statement, with the database's logo. It sees MCP tools for Supabase, Neon, PlanetScale, MongoDB, Redis, Prisma, PostgreSQL and MySQL, and the commands `psql`, `mysql`, `mongosh`, `redis-cli`, `prisma migrate deploy`, `supabase db push`, `neonctl`, `pscale` and Rails migrations with `RAILS_ENV=production`. No database credentials are needed: Reno reads what the agent sent, not the database.
 
-Reads and databases on your own machine (`localhost`, Docker services, SQLite, `prisma migrate dev`) are never recorded. A shell client counts as remote only when the command names a remote host or connection string; `psql "$DATABASE_URL"` doesn't show where it points, so it is skipped. A PostgreSQL, MySQL, MongoDB or Redis MCP server doesn't say where it points either, so Reno keeps only its schema and destructive changes, without an alert. Destructive changes (deleting every row, dropping a table or column, emptying a table, resetting a database, deleting a branch) and changes Reno can tell are on production go to **Needs attention**; change that under **Settings → Capture rules → Databases**. Database changes can't be undone from Reno.
+Reads and databases on your own machine (`localhost`, Docker services, SQLite, `prisma migrate dev`) are never recorded. A shell client counts as remote only when the command names a remote host or connection string; `psql "$DATABASE_URL"` doesn't show where it points, so it is skipped. A PostgreSQL, MySQL, MongoDB or Redis MCP server doesn't say where it points either, so Reno keeps only its schema and destructive changes, without an alert. Destructive changes (deleting every row, dropping a table or column, emptying a table, resetting a database, deleting a branch) and changes Reno can tell are on production go to **Needs attention**; change that under **Settings → Capture and claims → Databases**. Database changes can't be undone from Reno.
 
 ## Workspaces and folders
 
@@ -24,7 +24,7 @@ Each workspace has its own sessions, actions, integrations, and capture settings
 
 ## Capture rules
 
-Use **Settings → Capture rules** to skip a category, record it, or record it and put it in **Needs attention**. The last option gives successful actions such as force-pushes a place in the existing review queue. Changes apply to new actions.
+Use **Settings → Capture and claims** to skip a category, record it, or record it and put it in **Needs attention**. The last option gives successful actions such as force-pushes a place in the existing review queue. Changes apply to new actions.
 
 ## Comments
 

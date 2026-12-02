@@ -150,8 +150,8 @@ export function needsYou(item: Item & Pick<Action, 'error' | 'sentryOutcome' | '
       const events = item.sentryOutcome?.events ?? 0;
       return { key: 'sentry', text: `Sentry saw ${item.sentryOutcome?.capped ? 'at least ' : ''}${events.toLocaleString()} new ${events === 1 ? 'event' : 'events'} after the agent resolved it.` };
     }
-    if (reason.by === 'capture rule') return { key: 'capture', text: `Your capture rule “${reason.label}” asks you to review it.`, fix: { label: 'Capture rules', href: 'rules' } };
-    if (reason.by === 'claim rule') return { key: 'claims', text: 'Your claim rule asks you to review every message with claims.', fix: { label: 'Capture rules', href: 'rules' } };
+    if (reason.by === 'capture rule') return { key: 'capture', text: `Your capture rule “${reason.label}” asks you to review it.`, fix: { label: 'Capture and claims', href: 'rules' } };
+    if (reason.by === 'claim rule') return { key: 'claims', text: 'Your claim rule asks you to review every message with claims.', fix: { label: 'Capture and claims', href: 'rules' } };
     return { key: `workflow:${reason.label}`, text: reason.message };
   });
   // Amber, like every "needs you": red is kept for actions that destroy something.

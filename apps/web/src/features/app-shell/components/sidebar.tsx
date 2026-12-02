@@ -18,7 +18,7 @@ const settingsSections = [
   { value: settingsRoutes.profile, label: 'Workspace profile', icon: 'workspace' },
   { value: settingsRoutes.devices, label: 'Devices', icon: 'laptop' },
   { value: settingsRoutes.integrations, label: 'Integrations', icon: 'plug' },
-  { value: settingsRoutes.rules, label: 'Capture rules', icon: 'captureRules' },
+  { value: settingsRoutes.rules, label: 'Capture and claims', icon: 'captureRules' },
   { value: workflowRoutes.settings, label: 'Automation', icon: 'zap' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 

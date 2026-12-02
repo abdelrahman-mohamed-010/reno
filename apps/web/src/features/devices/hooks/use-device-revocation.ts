@@ -5,5 +5,5 @@ import { readableError, type Toast } from '@/lib/feedback';
 export function useDeviceRevocation(toast: Toast) {
   const revoke = useMutation(api.capture.devices.revoke);
   return (id: string) => void revoke({ id: id as Id<'machines'> })
-    .then(() => toast('Machine revoked'), (error) => toast(readableError(error)));
+    .then(() => toast('Device revoked'), (error) => toast(readableError(error)));
 }

@@ -313,25 +313,50 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const message = object(response.message);
   // Claude's Slack connector replies with the sent message's link and a message_context holding its channel and timestamp.
   const sent = object(response.message_context);
-  const prNumber = input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
+  const prNumber = remote?.refs?.pr ?? input.pullNumber ?? input.pull_number ?? input.pullRequestNumber ?? response.pull_number ??
     (shellTarget?.direct?.parent === 'pull' ? shellTarget.direct.number : undefined) ??
     remote?.source.match(/^gh\s+pr\s+(?:merge|close|comment|edit|review|ready)\s+#?(\d+)/i)?.[1] ??
     (/^gh pr /i.test(remote?.command ?? '') || /pull_request|pullrequest/i.test(tool ?? '') ? input.number ?? response.number : undefined);
   const number = Number(prNumber);
   const stringifiedResponse = typeof data.tool_response === 'string' ? data.tool_response.slice(0, 1000) : '';
-  const reviewers = remote?.type === 'review_request' || remote?.type === 'pr_open'
+  // A repository named whole ("acme/web"), as some GitHub tools take it, instead of owner and repo apart.
+  const fullRepo = [input.repo, input.repository, input.repository_full_name, input.repo_full_name, input.full_name]
+    .find((value): value is string => typeof value === 'string' && /^[\w.-]+\/[\w.-]+$/.test(value));
+  const owner = string(input.owner) ?? fullRepo?.split('/')[0];
+  const logins = (value: unknown) => (Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [])
+    .flatMap((login) => typeof login === 'string' ? [login.trim().replace(/^@/, '')] : []);
+  const reviewers = remote?.refs?.reviewers.length ? remote.refs.reviewers
+    : remote?.type === 'review_request' || remote?.type === 'pr_open'
     ? [...new Set(shellArgs(remote.source).flatMap((arg, index, args) => ['--add-reviewer', '--reviewer', '-r'].includes(args[index - 1] ?? '')
       ? arg.split(',').map((login) => login.trim().replace(/^@/, '')).filter((login) => /^[\w.-]{1,100}$/.test(login)) : []))].slice(0, 10)
-    : [];
+    // An MCP review request names people and teams apart; a team is kept as "org/team", like the shell's.
+    : tool?.startsWith('mcp__') && /review/i.test(tool)
+      ? [...new Set([...logins(input.reviewers ?? input.reviewer), ...logins(input.team_reviewers).map((team) => owner && !team.includes('/') ? `${owner}/${team}` : team)])]
+        .filter((login) => /^[\w.-]{1,100}(?:\/[\w.-]{1,100})?$/.test(login)).slice(0, 10)
+      : [];
   const pushed = shell?.push;
   const change = remote?.change ?? (tool?.startsWith('mcp__') ? databaseToolWrite(tool, input) : undefined);
   const url = safeUrl(shellTarget?.direct?.parentUrl ?? string(response.html_url ?? response.permalink ?? response.url ?? response.message_link) ??
     // With several writes, a printed link may belong to another one.
     (shell && shell.count > 1 ? undefined : stringifiedResponse.match(/https:\/\/[^\s)]+/)?.[0]));
+  // GitHub's MCP tools (github/github-mcp-server and connectors like it) say in their input what they did: issue_write's
+  // `method`, a review's `event`, a `state`, or a reaction instead of a comment. Passed on in `command`, which only names
+  // the action (packages/core/github-tools.ts) and is never stored.
+  const githubTool = Boolean(tool?.startsWith('mcp__') && /github/i.test(tool));
+  const githubOperation = githubTool ? [
+    typeof input.method === 'string' && /^[a-z_]{1,40}$/.test(input.method) ? `method=${input.method}` : '',
+    typeof input.event === 'string' && /^[A-Z_]{1,40}$/i.test(input.event) ? `event=${input.event}` : '',
+    typeof input.state === 'string' && /^(?:open|closed)$/.test(input.state) ? `state=${input.state}` : '',
+    input.reaction !== undefined && input.body === undefined ? 'reaction' : '',
+  ].filter(Boolean).join(' ') || undefined : undefined;
+  // An issue named by number (#12), as GitHub's tools take it, or the number GitHub gave a new issue.
+  const githubIssue = githubTool && Number.isSafeInteger(input.issue_number) ? `#${input.issue_number}`
+    : githubTool && /issue/i.test(tool ?? '') && Number.isSafeInteger(response.number) ? `#${response.number}` : undefined;
   const refs = refsSchema.parse({
     pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
-    repo: typeof input.owner === 'string' && typeof input.repo === 'string' ? text(`${input.owner}/${input.repo}`, 160) : text(patch?.repo ?? shellTarget?.repo ?? pushed?.repo, 160),
-    issue: text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
+    repo: typeof input.owner === 'string' && typeof input.repo === 'string' && !input.repo.includes('/') ? text(`${input.owner}/${input.repo}`, 160)
+      : text(fullRepo ?? patch?.repo ?? remote?.refs?.repo ?? shellTarget?.repo ?? pushed?.repo, 160),
+    issue: githubIssue ?? text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
       remote?.source.match(/^gh\s+issue\s+(?:comment|close)\s+#?(\d+)/i)?.[1], 80) ??
       // Linear's reply to a new issue often has its key only in the issue's link.
       (/linear/i.test(tool ?? '') ? linearIssueKeyFromUrl(url) : undefined),
@@ -342,7 +367,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     // Linear's save_issue creates an issue when it is called without one.
     created: /linear/i.test(tool ?? '') && /(?:^|_)save_issue$/i.test(tool ?? '') && !(input.id ?? input.issueId ?? input.issue_id) ? true : undefined,
     parentId: /linear/i.test(tool ?? '') ? text(input.parentId ?? input.parent_id, 80) : undefined,
-    branch: text(pushed?.branch, 160),
+    branch: text(pushed?.branch ?? (githubTool ? input.branch : undefined), 160),
     commit: pushed?.commit && /^[a-f0-9]{7,40}$/i.test(pushed.commit) ? pushed.commit : undefined,
     reviewers: reviewers.length ? reviewers : undefined,
     ...(change && { database: change.database, target: text(change.target, 200), environment: change.environment,
@@ -359,7 +384,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   // Reno can't tell which command in it failed.
   const failed = pushed?.rejected ? true : pushed?.updated ? false : callFailed;
   const sentryRefs = tool && sentryToolOperation(tool) ? sentryResolutionRefs(tool, input, response, failed) : undefined;
-  const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command,
+  const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command ?? githubOperation,
     destination: sentryRefs ? sentryRefs.issue : destination,
     result: kind === 'tool' ? failed ? 'error' : 'ok' : undefined,
   } satisfies Capture;
@@ -386,8 +411,11 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const printedPr = printedUrl ? Number(printedUrl[2]) : undefined;
   const canonicalPr = real?.app === 'github' && refs.repo && refs.pr && /^[\w.-]+\/[\w.-]+$/.test(refs.repo)
     ? `https://github.com/${refs.repo}/pull/${refs.pr}` : undefined;
+  // A review the agent published says something to people, like a comment: its text is kept.
+  const reviewText = real?.app === 'github' && real.type === 'pr_review' && githubTool ? text(input.body, contentLimit) : undefined;
   const record = clean({ ...base,
     content: pullRequest ? text(pullRequestText(input, remote?.source), contentLimit)
+      : reviewText ? reviewText
       : change ? text(change.statement, contentLimit)
       : outbound ? text(slackEditBody ?? input.text ?? input.body ?? input.content ?? input.message ?? input.comment ?? input.markdown_text ??
         input.initial_comment ?? (real?.app === 'linear' ? linearIssueText(input) : undefined), contentLimit) : undefined,

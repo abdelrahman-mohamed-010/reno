@@ -95,7 +95,7 @@ npx convex env set RENO_AI_KEY        # enter the key when asked
   `RENO_CLAIMS_MODEL` and `RENO_GEMINI_MODEL`. With both keys, Claude reads claims and Gemini runs Ask Reno.
 - **What gets sent:** the message text and its context (the repository, pull requests and issues it names) for claims,
   and the person's description and the workflow's steps for Ask Reno. It goes only to the provider you set, with your
-  key. Settings → Claim rules shows which AI reads the messages.
+  key. Settings → Capture and claims shows which AI reads the messages.
 
 **Integrations** (GitHub, Linear, Slack, Sentry, Vercel and Email) aren't server settings. Each person connects their own in **Settings → Integrations** with their own token, and Reno shows exactly which permissions each token needs. Tokens are encrypted with `RENO_ENCRYPTION_KEY`. A workspace that connects Email sends its workflow emails from its own Resend account and sender; without it, they come from the server's sender above.
 

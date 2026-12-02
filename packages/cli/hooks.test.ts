@@ -12,6 +12,18 @@ function captureShell(tool_name: string, command: string, tool_response?: unknow
 }
 
 describe('collector shell capture', () => {
+  it('records a review requested through gh api, with who was asked, as the agent ran it in PowerShell', () => {
+    const record = captureShell('PowerShell', 'gh api -X POST repos/acme/web/pulls/331/requested_reviewers -f "reviewers[]=sam" -f "reviewers[]=lee" | Out-Null; '
+      + 'gh pr view 331 -R acme/web --json reviewRequests');
+    expect(record.refs).toMatchObject({ repo: 'acme/web', pr: 331, reviewers: ['sam', 'lee'] });
+    expect(classify(record)).toMatchObject({ app: 'github', type: 'review_request', title: 'Requested a review from sam, lee on #331' });
+    // A team, and the --method= form; a GET or a DELETE isn't a request.
+    const team = captureShell('Bash', "gh api --method=POST /repos/acme/web/pulls/12/requested_reviewers -f 'team_reviewers[]=web-team' --jq '.url'");
+    expect(team.refs).toMatchObject({ pr: 12, reviewers: ['acme/web-team'] });
+    expect(classify(captureShell('Bash', 'gh api repos/acme/web/pulls/12/requested_reviewers'))).toBeNull();
+    expect(classify(captureShell('Bash', 'gh api -X DELETE repos/acme/web/pulls/12/requested_reviewers -f "reviewers[]=sam"'))).toBeNull();
+  });
+
   it('captures a remote push after local commands in a PowerShell tool call', () => {
     const record = captureShell('PowerShell', 'git add file.ts; git commit -m "Fix; review"; git push -q origin feature; git log --oneline -1');
     expect(record.command).toBe('git push');
@@ -359,11 +371,58 @@ describe('Codex', async () => {
       tool_input: { channel_id: 'C1', message: 'Hi' }, tool_response: { Err: 'not_in_channel' } })).toMatchObject({ result: 'error', error: 'not_in_channel' });
   });
 
+  it('keeps who a GitHub connector asked to review, people and teams, so Undo can take it back', () => {
+    const asked = one({ hook_event_name: 'PostToolUse', tool_name: 'mcp__codex_apps__github_request_pull_request_reviewers', tool_use_id: 'c7',
+      tool_input: { repository_full_name: 'acme/web', pull_number: 24, reviewers: ['@sam'], team_reviewers: ['web-team'] }, tool_response: { content: [] } });
+    expect(asked?.refs).toMatchObject({ repo: 'acme/web', pr: 24, reviewers: ['sam', 'acme/web-team'] });
+    expect(classify(asked!)).toMatchObject({ type: 'review_request', title: 'Requested a review from sam, acme/web-team on #24' });
+  });
+
   it('never records file edits or reads, and starts and ends sessions', () => {
     expect(one({ hook_event_name: 'PostToolUse', tool_name: 'apply_patch', tool_use_id: 'c6', tool_input: { command: '*** Begin Patch' }, tool_response: 'ok' })).toBeUndefined();
     expect(one({ hook_event_name: 'SessionStart', source: 'startup' })).toMatchObject({ kind: 'start', sessionId: 'codex-1', agent: 'codex' });
     expect(one({ hook_event_name: 'SessionEnd', reason: 'other' })).toMatchObject({ kind: 'end' });
     expect(one({ hook_event_name: 'Stop', stop_hook_active: false })).toBeUndefined();
+  });
+});
+
+describe('GitHub MCP tools', () => {
+  // As github/github-mcp-server takes and answers them: owner, repo, pullNumber or issue_number; JSON in a text block.
+  const mcp = (name: string, tool_input: object, reply: object = {}) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 's', tool_name: `mcp__github__${name}`, tool_use_id: name,
+    tool_input, tool_response: { content: [{ type: 'text', text: JSON.stringify(reply) }] },
+  })!.record;
+
+  it('keeps a published review’s verdict and text, so its claims can be checked', () => {
+    const review = mcp('pull_request_review_write', { method: 'create', owner: 'acme', repo: 'web', pullNumber: 24, event: 'APPROVE', body: 'Looks good. #24 is merged and CI is green.' });
+    expect(review).toMatchObject({ refs: { repo: 'acme/web', pr: 24 }, content: 'Looks good. #24 is merged and CI is green.' });
+    expect(classify(review)).toMatchObject({ type: 'pr_review', title: 'Approved pull request #24' });
+  });
+
+  it('names a new issue by the number GitHub gave it, and a closed one as closed', () => {
+    const opened = mcp('issue_write', { method: 'create', owner: 'acme', repo: 'web', title: 'Login fails on Safari', body: 'Steps…' },
+      { number: 12, html_url: 'https://github.com/acme/web/issues/12' });
+    expect(classify(opened)).toMatchObject({ type: 'issue_create', title: 'Opened issue #12' });
+    const closed = mcp('issue_write', { method: 'update', owner: 'acme', repo: 'web', issue_number: 12, state: 'closed', state_reason: 'completed' });
+    expect(classify(closed)).toMatchObject({ type: 'issue_close', title: 'Closed issue #12' });
+  });
+
+  it('tells a reaction from a comment, and keeps the branch files were pushed to', () => {
+    expect(classify(mcp('add_issue_comment', { owner: 'acme', repo: 'web', issue_number: 24, reaction: '+1' }))).toMatchObject({ type: 'reaction' });
+    const comment = mcp('add_issue_comment', { owner: 'acme', repo: 'web', issue_number: 24, body: 'Fixed in the latest push.' },
+      { id: 41, html_url: 'https://github.com/acme/web/pull/24#issuecomment-41' });
+    expect(classify(comment)).toMatchObject({ type: 'add_issue_comment', title: 'Commented on a pull request' });
+    expect(comment.refs).toMatchObject({ url: 'https://github.com/acme/web/pull/24#issuecomment-41' });
+    const pushed = mcp('push_files', { owner: 'acme', repo: 'web', branch: 'fix/login', message: 'Fix login', files: [{ path: 'a.ts', content: 'x' }] });
+    expect(classify(pushed)).toMatchObject({ type: 'push_files', title: 'Pushed files to fix/login' });
+  });
+
+  it('closes a pull request through update_pull_request as a close, and opens one with its number', () => {
+    expect(classify(mcp('update_pull_request', { owner: 'acme', repo: 'web', pullNumber: 24, state: 'closed' }))).toMatchObject({ type: 'pr_close', title: 'Closed pull request #24' });
+    const opened = mcp('create_pull_request', { owner: 'acme', repo: 'web', title: 'Fix login', body: 'Retries once after a timeout.', head: 'fix/login', base: 'main' },
+      { number: 31, html_url: 'https://github.com/acme/web/pull/31' });
+    expect(opened).toMatchObject({ refs: { pr: 31 }, content: 'Fix login\n\nRetries once after a timeout.' });
+    expect(classify(opened)).toMatchObject({ type: 'create_pull_request', title: 'Opened pull request #31' });
   });
 });
 

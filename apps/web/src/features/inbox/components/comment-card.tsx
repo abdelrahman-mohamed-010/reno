@@ -25,7 +25,7 @@ export function CommentCard({ item, message }: { item: Action; message: ReturnTy
   return <ActivitySection title={heading}>
     <MessageSurface badge={badge}
       menu={<CommentMenu copy={visibleBody ? () => void edit.copy(visibleBody) : undefined} href={sourceUrl} sourceLabel={sourceLabel} service={item.app}
-        edit={{ label: 'Edit', icon: 'edit', can: message.editCan, run: edit.open, fixHref: message.fixHref }} disabled={editing || edit.loading}/>}
+        edit={{ label: 'Edit', icon: 'edit', can: message.editCan, run: message.startEdit, fixHref: message.fixHref }} disabled={editing || edit.loading}/>}
       actions={(connect || error) && <>
         {connect && <Button asChild size="sm"><Link to={message.fixHref(connect)}>{connect.label}</Link></Button>}
         {error && !connect && <Button size="sm" disabled={loading} onClick={retry}>Try again</Button>}
@@ -33,10 +33,16 @@ export function CommentCard({ item, message }: { item: Action; message: ReturnTy
       </>}>
       {editing ? <Form className="gap-0" onSubmit={(event) => { event.preventDefault(); edit.submit(); }}>
         <Suspense fallback={<MessageSkeleton label="Loading the editor"/>}>
-          <MarkdownEditor value={edit.draft ?? ''} onChange={edit.setDraft} onEditable={edit.setEditable} disabled={edit.saving}/>
+          <MarkdownEditor key={edit.revision} value={edit.draft ?? ''} onChange={edit.setDraft} onEditable={edit.setEditable} disabled={edit.saving}/>
         </Suspense>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
-          <FormError className="w-full">{edit.saveError}</FormError>
+          <FormError className="w-full">{edit.saveError ?? edit.loadError}</FormError>
+          {edit.stale && <p className="flex w-full flex-wrap items-center gap-2 text-[length:var(--text-sm)] text-warn" role="status">
+            This comment changed on {app} after you opened it, so saving would overwrite that change.
+            <Button size="sm" type="button" onClick={edit.useLatest}>Use the latest</Button>
+          </p>}
+          {/* The latest version loads behind the editor: said quietly, in the row's free space, so nothing moves. */}
+          <span className="mr-auto text-[length:var(--text-sm)] text-ink-3" role="status">{edit.syncing ? `Checking ${app} for a newer version…` : ''}</span>
           <Button size="sm" type="button" disabled={edit.saving} onClick={edit.cancel}>Cancel</Button>
           {edit.editable && <Button size="sm" type="submit" variant="primary" disabled={!edit.canSave}>{edit.saving ? 'Saving…' : 'Save changes'}</Button>}
         </div>

@@ -34,7 +34,7 @@ const basics: DocArticle[] = [
     sections: [
       { heading: 'Open Needs attention', body: 'Start with **Needs attention** to review failed actions, contradicted claims, and actions flagged by capture rules. Open **All actions** for the workspace’s complete recorded history.' },
       { heading: 'Follow the evidence', body: 'Claim checks show what Reno could verify against your connected tools. From an action’s menu, choose **Copy prompt** to bring the captured action, checks, and source links back to your agent.' },
-      { heading: 'Choose what appears', body: 'In **Settings → Capture rules**, choose which types of action to skip, record, or put in **Needs attention**. Changes apply to new actions.' },
+      { heading: 'Choose what appears', body: 'In **Settings → Capture and claims**, choose which types of action to skip, record, or put in **Needs attention**. Changes apply to new actions.' },
     ],
     action: { label: 'Open Needs attention', path: routes.inbox },
   },
@@ -54,9 +54,9 @@ const basics: DocArticle[] = [
     sections: [
       { heading: 'What Reno records', body: 'When an agent changes a database that isn’t on your machine, Reno records the statement. It sees MCP tools for Supabase, Neon, PlanetScale, MongoDB, Redis, Prisma, PostgreSQL and MySQL, and the commands `psql`, `mysql`, `mongosh`, `redis-cli`, `prisma migrate deploy`, `supabase db push`, `neonctl`, `pscale` and Rails migrations in production. Reno never needs your database credentials.' },
       { heading: 'What Reno skips', body: 'Reads, and databases on your machine: `localhost`, Docker services, SQLite and development commands such as `prisma migrate dev`. A PostgreSQL, MySQL, MongoDB or Redis MCP server doesn’t say where it points, so Reno keeps only its schema and destructive changes, without an alert.' },
-      { heading: 'What needs attention', body: 'Deleting every row, dropping a table or column, emptying a table, resetting a database or deleting a branch puts the action in **Needs attention**. So does any change Reno can tell is on production. Change this in **Settings → Capture rules → Databases**. Database changes can’t be undone from Reno.' },
+      { heading: 'What needs attention', body: 'Deleting every row, dropping a table or column, emptying a table, resetting a database or deleting a branch puts the action in **Needs attention**. So does any change Reno can tell is on production. Change this in **Settings → Capture and claims → Databases**. Database changes can’t be undone from Reno.' },
     ],
-    action: { label: 'Open Capture rules', path: settingsRoutes.rules },
+    action: { label: 'Open Capture and claims', path: settingsRoutes.rules },
   },
 ];
 

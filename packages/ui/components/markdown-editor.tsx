@@ -73,7 +73,11 @@ export default function MarkdownEditor({ value, onChange, onEditable, disabled =
   });
   useEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
   useEffect(() => { if (state && state !== 'loses') editor?.commands.focus('end'); }, [editor, state]);
-  if (!editor || state === undefined) return <p className="px-3 py-2 text-ink-3" role="status">Loading editor…</p>;
+  // The moment before the editor is ready looks like the editor: the same text, formatted, under an empty toolbar row.
+  if (!editor || state === undefined) return <div className="commentEditor" aria-busy="true">
+    <div className="commentEditorBar" aria-hidden="true"><span className="h-[26px]"/></div>
+    <div className="commentEditorText"><RichText>{value}</RichText></div>
+  </div>;
   if (state === 'loses') return <div className="commentEditor">
     <div className="commentEditorText">
       <p className="text-[length:var(--text-sm)] text-ink-3" role="status">

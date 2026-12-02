@@ -1,6 +1,6 @@
 {
   "name": "agent-review",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "Reno collector for Claude Code, Cursor and Codex",
   "type": "module",
   "bin": { "agent-review": "./dist/cli.mjs" },

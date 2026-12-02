@@ -12,4 +12,7 @@ export * from './surfaces';
 export * from './table';
 export * from './markdown';
 export * from './workflows';
-export const MarkdownEditor = lazy(() => import('./markdown-editor'));
+const loadMarkdownEditor = () => import('./markdown-editor');
+export const MarkdownEditor = lazy(loadMarkdownEditor);
+/** Fetches the editor's code ahead of time (when a comment that can be edited is on screen), so Edit opens at once. */
+export const preloadMarkdownEditor = () => { void loadMarkdownEditor(); };

@@ -40,7 +40,7 @@ const windows = process.platform === 'win32';
 const quote = (path: string) => `'${path.replaceAll("'", windows ? "''" : "'\\''")}'`;
 const command = `${windows ? '& ' : ''}${quote(process.execPath)} ${quote(installedCollector)} capture --collector-home ${quote(directory)}`;
 /** How to move a linked machine to another Reno: unlink, then run the new setup command again. */
-const switchSteps = (linked: string) => `This machine is already linked to ${linked}. To link it here instead:
+const switchSteps = (linked: string) => `This device is already linked to ${linked}. To link it here instead:
   1. Unlink it: node ${windows ? `"${installedCollector}"` : quote(installedCollector)} logout
   2. Run this setup command again.
 Unlinking drops actions not sent yet, so do it while no agent is running.`;
@@ -263,7 +263,7 @@ async function post(url: string, endpoint: string, token?: string, body?: unknow
 
 async function init(args: string[]) {
   const { values } = parseArgs({ args, options: { url: { type: 'string' }, code: { type: 'string' } } });
-  if (!values.url || !values.code) throw new Error('Open Reno → Link Claude Code to generate a link command.');
+  if (!values.url || !values.code) throw new Error('Open Reno → Link agents to get a setup command.');
   const url = new URL(values.url);
   if (url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
     throw new Error('Use HTTPS or a loopback Reno URL.');
@@ -279,7 +279,7 @@ async function init(args: string[]) {
   }
   const hookProfiles = configuredClaudeProfiles();
   const reply = await post(url.origin, '/pair', undefined, { code: values.code, label: redact(hostname()).slice(0, 80) });
-  if (!reply.ok) throw new Error('Reno couldn’t link this machine. Generate a fresh code.');
+  if (!reply.ok) throw new Error('Reno couldn’t link this device. Copy a fresh setup command from Link agents.');
   const { token } = z.object({ token: z.string() }).parse(await reply.json());
   mkdirSync(queue, { recursive: true, mode: 0o700 });
   try {
@@ -310,15 +310,15 @@ function installForProfiles(current: z.infer<typeof errors>) {
   const codex = updateCodexHooks(true);
   atomicWrite(configFile, JSON.stringify({ url: current.url, hookCommand: command, hookProfiles, agents: installedAgents(paths.length, cursor, codex) }));
   kick();
-  console.log(`Reno updated this device. The existing machine link is active.
+  console.log(`Reno updated this device. The existing device link is active.
 ${agentReport(paths.length, cursor, codex)}`);
 }
 
 async function repair() {
-  if (!existsSync(configFile)) throw new Error('This machine is not linked. Start with the link command in Reno.');
+  if (!existsSync(configFile)) throw new Error('This device isn’t linked. Copy the setup command from Link agents in Reno.');
   const current = config();
   const response = await post(current.url, '/machine/status', tokenStore.get());
-  if (!response.ok) throw new Error('Reno couldn’t verify this machine link.');
+  if (!response.ok) throw new Error('Reno couldn’t verify this device’s link.');
   installForProfiles(current);
 }
 
@@ -433,7 +433,7 @@ async function main() {
   if (task === 'status') {
     if (!existsSync(configFile)) { console.log('Reno is not linked.'); return; }
     const result = await post(config().url, '/machine/status', tokenStore.get());
-    console.log(result.ok ? 'Reno is linked. Queued events will retry.' : 'This machine link was revoked.');
+    console.log(result.ok ? 'Reno is linked. Queued events will retry.' : 'This device’s link was revoked.');
     if (result.ok) {
       const { hookProfiles } = config();
       for (const path of hookProfiles) console.log(`Claude settings: ${path}`);

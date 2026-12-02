@@ -47,7 +47,11 @@ export type UndoLook = { state: 'ready' | 'gone' | 'no_access' | 'edited' | 'unk
  * A look with what else it read: the provider's own id for the comment, its text now, and `stop` when the provider
  * refused the token or asked Reno to slow down (401, 403, 429), so a batch of looks stops there.
  */
-export type Looked = { look: UndoLook; id?: string; text?: string; stop?: 'refused' | 'limited' };
+export type Looked = {
+  look: UndoLook; id?: string; text?: string; stop?: 'refused' | 'limited';
+  /** For a review request: who is still asked to review, of those the agent asked. Only these are removed. */
+  pending?: { users: string[]; teams: string[] };
+};
 /** What Reno knew about the message: when it was sent, and the agent's and Reno's own edits. */
 type Known = Pick<Doc<'actions'>, 'refs' | 'at' | 'agentEdit' | 'commentEdit'>;
 
