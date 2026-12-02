@@ -51,14 +51,55 @@
   @apply ml-(--space-1);
   @apply font-normal;
 }
-.inboxBar > .uiButton:last-child {
+/* The list's tools at the end of its header: mark reviewed, filter, group by. */
+.inboxTools {
   @apply ml-auto;
+  @apply flex;
+  @apply items-center;
+  @apply gap-(--space-1);
 }
+.inboxBar .listMenu { @apply -ml-(--space-1); @apply text-ink-3; }
+/* Only while filters are on: what the list is filtered by, each with a way to remove it. */
 .filters {
   @apply flex;
   @apply flex-wrap;
+  @apply items-center;
+  @apply gap-(--space-2);
+  @apply [padding:var(--space-3)_var(--space-6)];
+  @apply [border-bottom:1px_solid_var(--line)];
+}
+.filters .filterEnd { @apply ml-auto; @apply flex; @apply items-center; @apply gap-(--space-1); }
+/* The filter panel behind the header's filter icon: the filters, then one filter's options with a way back. */
+.filterMenuHead {
+  @apply p-1;
+  @apply [border-bottom:1px_solid_var(--line)];
+}
+/* The whole title row goes back, not only its arrow. */
+.uiButton.filterMenuBack {
+  @apply w-full;
+  @apply justify-start;
+  @apply gap-(--space-2);
+  @apply font-medium;
+}
+.filterMenuBack > svg { @apply text-ink-3; }
+.filterMenuCheck { @apply ml-auto; @apply flex; @apply w-4; @apply flex-none; @apply justify-end; @apply text-brand; }
+.filterMenuValue + .filterMenuCheck { @apply ml-0; }
+.uiButton.filterMenuRow {
+  @apply w-full;
+  @apply justify-start;
   @apply gap-(--space-3);
-  @apply [padding:var(--space-4)_var(--space-6)];
+  @apply font-normal;
+}
+.filterMenuRow > svg:first-child { @apply text-ink-3; }
+.filterMenuRow > svg:last-child { @apply text-ink-4; }
+.filterMenuValue {
+  @apply ml-auto;
+  @apply flex;
+  @apply min-w-0;
+  @apply items-center;
+  @apply gap-(--space-2);
+  @apply truncate;
+  @apply text-ink-3;
 }
 .feedList, .detailScroll, .pageScroll {
   @apply flex-1;
@@ -82,16 +123,30 @@
   @apply flex-col;
   @apply [scrollbar-width:none];
 }
-.feedGroup h2 {
+/* Every group's header in the list, a day, a session or a repository: sticky, no line under it. While it's stuck at the
+   top over rows scrolling under it, a soft shade shows instead (where the browser can tell it's stuck). */
+.groupHead {
   @apply sticky;
   @apply top-0;
   @apply [z-index:1];
   @apply bg-panel;
-  @apply [border-bottom:1px_solid_var(--line-2)];
+  container-type: scroll-state;
   @apply text-[length:var(--text-sm)];
+  @apply text-ink-2;
+}
+/* A short fade just under the header, over the rows: no edge, no line. */
+.groupHead > .groupShade {
+  @apply pointer-events-none absolute inset-x-0 top-full h-4 opacity-0;
+  background: var(--sticky-shade);
+  transition: opacity 150ms;
+}
+@container scroll-state(stuck: top) {
+  .groupHead > .groupShade { @apply opacity-100; }
+}
+/* A day's title. */
+.feedGroup h2 {
   @apply font-semibold;
   @apply [padding:var(--space-5)_var(--space-8)_var(--space-3)];
-  @apply text-ink-2;
 }
 .feedGroup h2 > span {
   @apply text-ink-3;
@@ -104,7 +159,7 @@
   @apply justify-stretch;
   @apply [grid-template-columns:28px_minmax(0,_1fr)_auto];
   @apply grid-rows-[auto_auto] content-center;
-  /* Use a multiple of 4px so dividers render consistently at 125% and 175% scaling. */
+  /* A multiple of 4px, so rows line up at 125% and 175% scaling. */
   @apply min-h-16;
   @apply w-full;
   @apply gap-x-(--space-4) gap-y-0;
@@ -112,16 +167,42 @@
   @apply border-0;
   @apply rounded-none;
   @apply text-left;
+  /* When the keys scroll it into view, it stays clear of the day's sticky title and its fade. So the first item takes the
+     list right to the top, where the title isn't stuck and shows no shade. */
+  scroll-margin-top: 56px;
+  scroll-margin-bottom: var(--space-4);
+  /* Its shade (below) sits behind its content, not behind the list. */
+  @apply isolate;
 }
-.feedRow + .feedRow::before {
-  @apply pointer-events-none absolute inset-x-0 top-0 h-px bg-line-2 [content:""];
+/* No lines between rows: hover, the open row and a picked row show as a rounded shade inset from the list's edges, like
+   the sidebar's items. The row itself stays the list's color (a phone's swipe layer sits under it). */
+.uiButton.feedRow::after {
+  @apply pointer-events-none absolute inset-x-[5px] inset-y-[3px] -z-1 rounded-(--radius-frame) [content:""];
 }
-.uiButton.feedRow[aria-pressed="true"] {
-  @apply bg-hover text-ink;
+.uiButton.feedRow:hover:not(:disabled), .uiButton.feedRow[aria-pressed="true"], .uiButton.feedRow[data-selected] {
+  @apply bg-panel;
 }
+.uiButton.feedRow:hover:not(:disabled)::after {
+  @apply bg-hover;
+}
+/* While moving with the keys, the row under a resting mouse pointer isn't shaded: only the open row is (use-inbox). */
+.feedList[data-keys] .uiButton.feedRow:hover:not(:disabled):not([aria-pressed="true"]):not([data-selected])::after {
+  @apply bg-transparent;
+}
+/* The open row: the sidebar's cool grey, a step stronger than hover so the two never look alike. Pointing at it keeps its color. */
+.uiButton.feedRow[aria-pressed="true"], .uiButton.feedRow[aria-pressed="true"]:hover:not(:disabled) {
+  @apply text-ink;
+}
+.uiButton.feedRow[aria-pressed="true"]::after, .uiButton.feedRow[aria-pressed="true"]:hover:not(:disabled)::after {
+  background: var(--row-open);
+}
+/* Keyboard focus shows as the row's shade, never a blue outline: moving with J, K or the arrows just moves the open row's
+   shade, and a row reached with Tab gets the hover shade. */
 .uiButton.feedRow:focus-visible {
-  @apply [outline-offset:-2px];
-  @apply [z-index:2];
+  @apply outline-none;
+}
+.uiButton.feedRow:focus-visible:not([aria-pressed="true"]):not([data-selected])::after {
+  @apply bg-hover;
 }
 .appIcon {
   @apply [grid-row:1_/_span_2];
@@ -141,6 +222,10 @@
   @apply text-ink;
   @apply [font-weight:550];
 }
+/* Reviewed: the title goes grey like the line under it, so what still needs a look stands out. Same weight, so nothing moves. */
+.uiButton.feedRow[data-read] .rowTitle {
+  @apply text-ink-3;
+}
 .rowPreview {
   @apply [grid-column:2];
   @apply text-[length:var(--text-sm)];
@@ -151,16 +236,12 @@
   @apply text-brand;
   @apply [font:600_var(--text-xs)/1_var(--mono)];
 }
-/* Not reviewed yet: a dot in the row's left margin, beside the app icon, so the title never shifts. */
+/* Not reviewed yet: the title line starts with a dot, where the description under it starts too. An SVG circle, so it's
+   round at every zoom and scaling. */
 .unreadDot {
-  @apply absolute;
-  @apply left-[5px];
-  @apply top-1/2;
-  @apply -translate-y-1/2;
-  @apply w-[6px];
-  @apply h-[6px];
-  @apply rounded-[50%];
-  @apply bg-brand;
+  @apply size-[7px];
+  @apply flex-none;
+  @apply fill-brand;
 }
 .feedRow time {
   @apply self-start;
@@ -238,17 +319,40 @@
 .reviewCard {
   @apply mx-auto max-w-[920px];
 }
-/* The row above the title: the agent, the session, the item's chips, and when. */
+/* The quiet line under the title: the agent, the session, when, the item's chips. Spacing alone separates them: no
+   dots, no boxes, no line under it. */
 .reviewMeta {
   @apply flex;
   @apply items-center;
-  @apply gap-(--space-4);
-  @apply [padding:var(--space-6)_var(--space-8)];
-  @apply [border-bottom:1px_solid_var(--line-2)];
+  @apply [gap:var(--space-3)_var(--space-7)];
+  @apply mt-(--space-4);
   @apply flex-wrap;
   @apply min-w-0;
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
 }
-.agent, .reviewSub span {
+.reviewMeta .agent {
+  @apply font-medium;
+  @apply text-ink-2;
+}
+/* The session reads as text here, not a box: its letter mark, its name, and a link on hover. */
+.reviewMeta .sessionTag {
+  @apply h-auto;
+  @apply border-0;
+  @apply p-0;
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-2;
+}
+.reviewMeta a.sessionTag:hover {
+  @apply text-ink;
+  @apply underline;
+  @apply [text-underline-offset:3px];
+}
+.reviewMeta .reviewTime {
+  @apply ml-0;
+  @apply text-[length:var(--text-sm)];
+}
+.agent, .reviewFact {
   @apply inline-flex;
   @apply items-center;
   @apply gap-(--space-3);
@@ -258,13 +362,9 @@
   @apply font-semibold;
   @apply whitespace-nowrap;
 }
-.reviewSub {
-  @apply flex;
-  @apply flex-wrap;
-  @apply [gap:var(--space-4)_var(--space-6)];
-  @apply text-[length:var(--text-sm)];
-  @apply text-ink-3;
-  @apply mt-(--space-3);
+/* A fact about the item (its repository, say), in the quiet line under the title. */
+.reviewFact {
+  @apply min-w-0;
 }
 .inlineLink {
   @apply text-brand;
@@ -325,7 +425,7 @@ a.sessionTag:hover {
   @apply items-center;
   @apply flex-wrap;
   @apply gap-(--space-4);
-  @apply [font-size:1.125rem];
+  @apply [font-size:1.25rem];
   @apply font-semibold;
   @apply [line-height:1.25];
   @apply [letter-spacing:-.012em];
@@ -647,8 +747,8 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .stepPeekFoot .uiButton { gap: var(--space-2); margin-left: auto; margin-right: calc(var(--space-3) * -1); }
 @media (prefers-reduced-motion: reduce) { .stepPeek[data-state="open"] { animation: none; } }
 /* A row picked for a bulk action shows a check where its app icon was. */
-.uiButton.feedRow[data-selected] { background: color-mix(in srgb, var(--brand-soft) 70%, transparent); }
-.uiButton.feedRow[data-selected][aria-pressed="true"] { background: var(--selected); }
+.uiButton.feedRow[data-selected]::after, .uiButton.feedRow[data-selected]:hover:not(:disabled)::after { background: color-mix(in srgb, var(--brand-soft) 70%, transparent); }
+.uiButton.feedRow[data-selected][aria-pressed="true"]::after, .uiButton.feedRow[data-selected][aria-pressed="true"]:hover:not(:disabled)::after { background: var(--selected); }
 .rowCheck {
   grid-row: 1 / span 2; align-self: center; display: grid; place-items: center; width: 28px; height: 28px;
   border-radius: var(--radius-frame); background: var(--brand); color: var(--brand-ink);
@@ -660,16 +760,17 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 }
 .selectionBar strong { margin-right: auto; font-weight: 600; }
 .keyFooter .uiButton { margin-left: auto; }
-/* A run of work (a session or a repository): headed like a day, and it folds. */
-.runHead {
-  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-4); min-height: 33px;
-  padding: 0 var(--space-6) 0 var(--space-4); border-bottom: 1px solid var(--line-2); background: var(--panel); font-size: var(--text-sm);
-}
-.feedGroup.runGroup h2 { position: static; display: flex; flex: 1; min-width: 0; padding: 0; border: 0; background: none; font-size: inherit; }
+/* A run of work (a session or a repository): the same header as a day (.groupHead), and it folds. When room runs out,
+   what needs a look shortens first, so the run's name stays readable. */
+.runHead { display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-6) 0 var(--space-4); }
+.feedGroup.runGroup h2 { display: flex; flex: 0 0 auto; max-width: 70%; min-width: 0; padding: 0; font-size: inherit; }
 .runToggle {
-  display: flex; flex: 1; align-items: baseline; gap: var(--space-3); min-width: 0; padding: var(--space-5) var(--space-2) var(--space-3);
-  color: var(--ink); text-align: left;
+  display: flex; flex: 0 1 auto; align-items: baseline; gap: var(--space-3); min-width: 0; padding: var(--space-5) var(--space-2) var(--space-3);
+  color: var(--ink-2); text-align: left;
 }
+.runProblems { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.runProblem + .runProblem { margin-left: var(--space-4); }
+.runTitle { min-width: 7ch; }
 .runToggle:focus-visible { outline-offset: -2px; }
 .runChevron { display: inline-flex; align-self: center; color: var(--ink-3); transition: transform 120ms; }
 .runToggle[aria-expanded="false"] .runChevron { transform: rotate(-90deg); }
@@ -685,8 +786,6 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .runHead:hover .runReview, .runHead:focus-within .runReview { opacity: 1; }
 @media (hover: none) { .runHead .runReview { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .runChevron { transition: none; } }
-/* The group-by icon, at the end of the filter row. */
-.groupSwitch { margin-left: auto; display: inline-flex; align-items: center; }
 /* A claim chip's hover: the statement, and why it didn't hold. */
 .chipHint { display: inline-flex; }
 .evidenceTip, .evidenceClaim { display: grid; gap: var(--space-3); }
@@ -698,7 +797,6 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .swipeRow { position: relative; overflow: hidden; touch-action: pan-y; }
 .swipeRow > .feedRow { transform: translateX(var(--swipe, 0)); background: var(--panel); }
 .swipeRow[data-settling] > .feedRow { transition: transform 180ms ease-out; }
-.swipeRow + .swipeRow > .feedRow::before { position: absolute; inset: 0 0 auto; height: 1px; background: var(--line-2); content: ""; pointer-events: none; }
 .swipeUnder {
   position: absolute; inset: 0; display: none; align-items: center; justify-content: space-between; padding: 0 var(--space-7);
   font-size: var(--text-md); font-weight: 600; transition: background-color 120ms, color 120ms;
@@ -710,9 +808,10 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .swipeRow[data-armed][data-swipe="right"] .swipeUnder { background: var(--ok); color: var(--panel); }
 .swipeRow[data-armed][data-swipe="left"] .swipeUnder { background: var(--brand); color: var(--brand-ink); }
 @media (prefers-reduced-motion: reduce) { .swipeRow[data-settling] > .feedRow, .swipeUnder { transition: none; } }
-/* The search the inbox is filtered by (set from the command menu), with a way to clear it. */
-.uiButton.searchChip { max-width: 100%; gap: var(--space-2); background: var(--brand-soft); color: var(--brand); }
-.searchChip span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A filter that's on (the search, an app, a session, a date…), with a click to remove it. */
+.uiButton.filterChip { max-width: 100%; gap: var(--space-2); background: var(--brand-soft); color: var(--brand); }
+.uiButton.filterChip:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand); filter: brightness(0.97); }
+.filterChip span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* New actions arrived above while you're scrolled down: this pill takes you back to the top. */
 .newPillSpot { position: relative; z-index: 3; height: 0; display: flex; justify-content: center; }
 .uiButton.newPill { position: absolute; top: var(--space-4); gap: var(--space-2); border-radius: 999px; box-shadow: var(--shadow); }
@@ -728,7 +827,7 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
   min-height: 40px; padding-block: var(--space-3);
 }
 .inbox[data-density="compact"] .feedRow .appIcon, .inbox[data-density="compact"] .feedRow .rowCheck { grid-row: 1; width: 20px; height: 20px; }
-.inbox[data-density="compact"] .feedRow .appIcon img, .inbox[data-density="compact"] .feedRow .appIcon svg { width: 15px; height: 15px; }
+.inbox[data-density="compact"] .feedRow .appIcon img, .inbox[data-density="compact"] .feedRow .appIcon svg { width: 16px; height: 16px; }
 .inbox[data-density="compact"] .rowPreview { display: none; }
 .inbox[data-density="compact"] .rowStatus { grid-row: 1; grid-column: 3; }
 .inbox[data-density="compact"] .feedRow time { grid-row: 1; grid-column: 4; align-self: center; }

@@ -1,6 +1,8 @@
 import {
   Button, Field, Form, FormActions, GroupByMenu, Hint, Icon, IconButton, Input, Keys, Popover, PopoverContent, PopoverPortal, PopoverTrigger,
 } from '@reno/ui';
+import { useListDelete } from '../hooks/use-list-delete';
+import { ListMenu } from './list-menu';
 import { useShell } from '@/features/app-shell';
 import { useCompactLayout } from '@/hooks/use-compact-layout';
 import { sessionUrl, workspaceHref } from '@/lib/routing';
@@ -9,7 +11,7 @@ import { useInbox } from '../hooks/use-inbox';
 import { useNewAbove } from '../hooks/use-new-above';
 import { groupings } from '../lib/grouping';
 import { ActivityList } from './activity-list';
-import { AdvancedFilters, AppFilter, SessionFilter } from './feed-filters';
+import { FeedFilterChips, FeedFilterMenu } from './feed-filters';
 import { useReviewLayout } from '../hooks/use-review-layout';
 import { InboxLayout } from './inbox-layout';
 import { ReviewPane } from './review-pane';
@@ -19,7 +21,7 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const { openNavigation, closeDetail, sidebarHidden, toggleSidebar } = useShell();
   const compact = useCompactLayout();
   const layout = useReviewLayout();
-  const { feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, shown, loadingSelection, selectItem,
+  const { feed, listArgs, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, shown, loadingSelection, selectItem,
     openItem, move, reviewAndNext, toggleReviewed, selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup,
     showItem, showShortcuts, hasUnreviewed, markLoadedReviewed, advance, shortcuts, density, afterSnooze, view, chosen } = useInbox(attention);
   const above = useNewAbove(feed.results, filterKey);
@@ -32,36 +34,41 @@ export function InboxPage({ attention }: { attention: boolean }) {
   const total = feed.status === 'LoadingFirstPage' ? undefined : exhausted ? (count || undefined)
     : attention && !filtered && !view.current && unread?.attention ? `${unread.attention}${unread.partial ? '+' : ''}` : undefined;
 
+  const listName = view.current?.name ?? viewTitle;
+  const filters = { attention, apps, sessions, search, advanced, date, workspaceId, changeFilters, changeDate, clearAdvancedFilters };
+  const reviewLabel = exhausted ? 'Mark all reviewed' : 'Mark these reviewed';
+  const cleanup = useListDelete(listArgs, { where: filtered ? 'that match your filters' : `in ${listName}`, empty: exhausted && count === 0 });
+
   return <InboxLayout compact={compact} expanded={layout.expanded} listPanel={layout.listPanel} onListResize={layout.resizeList}
     list={<section className="inbox" data-density={density} aria-label={viewTitle}>
+      {/* The title with its menu, and the list's tools at the end: no row of filters until one is on. */}
       <header className="inboxBar">
         <IconButton className="mobileOnly" icon="menu" label="Open navigation" onClick={openNavigation}/>
-        <h1>{view.current?.name ?? viewTitle} {total !== undefined && <span>{total}</span>}</h1>
-        <Button size="sm" variant="ghost" disabled={!hasUnreviewed} onClick={markLoadedReviewed}>
-          <Icon name="checks" size={15}/>{exhausted ? 'Mark all reviewed' : 'Mark these reviewed'}
-        </Button>
+        <h1>{listName} {total !== undefined && <span>{total}</span>}</h1>
+        <ListMenu cleanup={cleanup} review={{ label: reviewLabel, enabled: hasUnreviewed, run: markLoadedReviewed }}/>
+        <span className="inboxTools">
+          <IconButton icon="checks" label={reviewLabel} aria-disabled={!hasUnreviewed || undefined} onClick={hasUnreviewed ? markLoadedReviewed : undefined}/>
+          <FeedFilterMenu {...filters}/>
+          <GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/>
+        </span>
       </header>
-      <div className="filters">
-        {search && <Hint label="Clear the search"><Button size="sm" className="searchChip" aria-label={`Clear the search for ${search}`} onClick={() => changeFilters('q')}>
-          <Icon name="search" size={13}/><span>{search}</span><Icon name="x" size={12}/>
-        </Button></Hint>}
-        <AppFilter selected={apps} onChange={(next) => changeFilters('app', next)}/>
-        <SessionFilter selected={sessions} onChange={(next) => changeFilters('session', next)} workspaceId={workspaceId}/>
-        <AdvancedFilters values={advanced} date={date} onChange={changeFilters} onDateChange={changeDate} onClear={clearAdvancedFilters}/>
-        {filtered && <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear filters</Button>}
-        {filtered && !view.current && <Popover open={view.open} onOpenChange={view.setOpen}>
-          <PopoverTrigger asChild><Button size="sm" variant="ghost"><Icon name="plus" size={13}/>Save view</Button></PopoverTrigger>
-          <PopoverPortal><PopoverContent align="start" sideOffset={6} className="viewPopover">
-            <Form onSubmit={view.submit}>
-              <Field label="View name" description="It shows in the sidebar under Views, with these filters.">
-                <Input value={view.name} maxLength={48} autoFocus onChange={(event) => view.setName(event.target.value)}/>
-              </Field>
-              <FormActions><Button type="submit" size="sm" variant="primary" disabled={!view.name.trim() || view.saving}>Save view</Button></FormActions>
-            </Form>
-          </PopoverContent></PopoverPortal>
-        </Popover>}
-        <span className="groupSwitch"><GroupByMenu value={groupBy} options={groupings} fallback="day" onChange={setGroupBy}/></span>
-      </div>
+      {filtered && <div className="filters" role="group" aria-label="Filters on">
+        <FeedFilterChips {...filters}/>
+        <span className="filterEnd">
+          <Button size="sm" variant="ghost" onClick={() => changeFilters()}>Clear</Button>
+          {!view.current && <Popover open={view.open} onOpenChange={view.setOpen}>
+            <PopoverTrigger asChild><Button size="sm" variant="ghost"><Icon name="plus" size={13}/>Save view</Button></PopoverTrigger>
+            <PopoverPortal><PopoverContent align="end" sideOffset={6} className="viewPopover">
+              <Form onSubmit={view.submit}>
+                <Field label="View name" description="It shows in the sidebar under Views, with these filters.">
+                  <Input value={view.name} maxLength={48} autoFocus onChange={(event) => view.setName(event.target.value)}/>
+                </Field>
+                <FormActions><Button type="submit" size="sm" variant="primary" disabled={!view.name.trim() || view.saving}>Save view</Button></FormActions>
+              </Form>
+            </PopoverContent></PopoverPortal>
+          </Popover>}
+        </span>
+      </div>}
       {above.count > 0 && <div className="newPillSpot"><Button size="sm" variant="primary" className="newPill" onClick={above.toTop}>
         <Icon name="arrowUp" size={13}/>{above.count} new {above.count === 1 ? 'action' : 'actions'}
       </Button></div>}

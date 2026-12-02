@@ -89,7 +89,7 @@ export const Avatars: Story = { render: () => <div className="flex items-center 
 </div> };
 
 const capturedTime = { text: '14:05', dateTime: '2026-01-10T14:05:00Z' };
-export const ReviewCard: Story = { render: () => <div className="detail h-[560px]"><ActivityCard service="slack" title="Sent a Slack message" destination="#design"
+export const ReviewCard: Story = { render: () => <div className="detail h-[560px]"><ActivityCard title="Sent a Slack message" destination="#design"
   byline={<ActivityByline agent={{ name: 'Claude Code', service: 'claude' }} identity={<IdentityTag label="feat/design" initial="D"/>}
     date="Jan 10" time={capturedTime}/>}
   actions={<Button variant="primary">Mark reviewed</Button>}>

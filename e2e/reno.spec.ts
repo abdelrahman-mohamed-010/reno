@@ -21,6 +21,12 @@ async function openSettingsSection(page: Page, name: string) {
   await page.getByRole('group', { name: 'Settings pages' }).getByRole('link', { name, exact: true }).click();
 }
 
+/** Opens the list's filter panel (the filter icon in its header) on one filter. */
+async function openFilter(page: Page, name: string) {
+  await page.getByRole('button', { name: /^(Filter|Filters, \d+ on)$/ }).click();
+  await page.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+}
+
 async function selectOption(page: Page, label: string, option: string) {
   const control = page.getByRole('combobox', { name: label, exact: true });
   await control.click();
@@ -413,12 +419,12 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('link', { name: 'Link agents' }).click();
     await expect(page.getByRole('heading', { name: 'Folders linked in Sample Beta' })).toBeVisible();
     await page.getByRole('link', { name: 'All actions' }).click();
-    await page.getByRole('button', { name: 'Session filter' }).click();
+    await openFilter(page, 'Session');
     await expect(page.getByRole('checkbox', { name: /Project Beta/ })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /Project Alpha|Unlinked project/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Done' }).click();
     await switchWorkspace('Personal');
-    await page.getByRole('button', { name: 'Session filter' }).click();
+    await openFilter(page, 'Session');
     await expect(page.getByText('No sessions yet', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Done' }).click();
     await switchWorkspace('Sample Alpha');
@@ -460,12 +466,12 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('button', { name: 'More action options' }).click();
     await expect(page.getByRole('menuitem', { name: /^Mark reviewed/ })).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'More filter', exact: true }).click();
-    await selectOption(page, 'Agent', 'Cursor');
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await openFilter(page, 'Agent');
+    await page.getByRole('button', { name: 'Cursor', exact: true }).click();
+    await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/agent=cursor/);
     await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Remove Agent filter' }).click();
+    await page.getByRole('button', { name: 'Remove the Agent filter' }).click();
     await expect(actionList.getByRole('button', { name: /Sent a message in #reno-test/ })).toBeVisible();
     // Codex: its hook runs the way Codex runs it on Windows, with cmd.exe /C and the command in quotes.
     const codexCall = { hook_event_name: 'PostToolUse', session_id: 'e2e-session', cwd: firstFolder, turn_id: 'turn-1', model: 'gpt-5-codex',
@@ -521,18 +527,18 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await expect(page.getByRole('heading', { name: 'Sentry check' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Connect Sentry' })).toHaveAttribute('href', /\/settings\/integrations\?workspace=/);
     await expect(page.getByRole('link', { name: 'Open issue in Sentry' }).first()).toHaveAttribute('href', sentryIssueUrl);
-    await page.getByRole('button', { name: 'App filter' }).click();
+    await openFilter(page, 'App');
     await page.getByRole('checkbox', { name: 'GitHub', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Linear', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'App filter, 2 selected' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(actionList.getByRole('button', { name: /Commented on a pull request/ })).toBeVisible();
     await expect(actionList.getByRole('button', { name: /Commented on an issue/ })).toBeVisible();
     await expect(actionList.getByRole('button', { name: /Resolved a Sentry issue/ })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.getByRole('group', { name: 'Filters on' }).getByRole('button', { name: 'Clear', exact: true }).click();
     await cli(['capture'], { ...payload, session_id: 'another-session', cwd: firstRoot, tool_use_id: 'second-message',
       tool_input: { channel: '#second-session', text: 'A second fixture session.' } });
-    await page.getByRole('button', { name: 'Session filter' }).click();
+    await openFilter(page, 'Session');
     await page.getByRole('textbox', { name: 'Search sessions' }).fill('Project Alpha');
     const alphaSession = page.getByRole('checkbox', { name: /Project Alpha/ });
     await alphaSession.click();
@@ -540,9 +546,9 @@ test('installs with npx across Claude profiles and routes activity to the right 
     await page.getByRole('textbox', { name: 'Search sessions' }).fill('Alpha workspace');
     await page.getByRole('checkbox', { name: /Alpha workspace/ }).click();
     await page.getByRole('button', { name: 'Done' }).click();
-    await expect(page.getByRole('button', { name: 'Session filter, 2 selected' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove the session filter' })).toContainText('+1');
     await expect(actionList.getByRole('button', { name: /Sent a message in #second-session/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.getByRole('group', { name: 'Filters on' }).getByRole('button', { name: 'Clear', exact: true }).click();
     await openSettingsSection(page, 'Capture and claims');
     await selectOption(page, 'GitHub comment', 'Skip');
     await cli(['capture'], { ...comment, tool_use_id: 'second-comment', tool_input: { command: 'gh pr comment 13' }, tool_response: undefined });
@@ -567,7 +573,7 @@ test('installs with npx across Claude profiles and routes activity to the right 
     const href = await sessionLink.getAttribute('href');
     const sessionId = new URL(href!, page.url()).searchParams.get('session');
     await sessionLink.click();
-    await expect(page.getByRole('button', { name: 'Session filter, 1 selected' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove the session filter' })).toBeVisible();
     await expect(actionList.getByRole('button', { name: /Sent a message in #second-session/ })).toHaveCount(0);
     const workspace = new URL(page.url()).searchParams.get('workspace');
     await page.goto('/sessions/' + encodeURIComponent(sessionId!) + '?workspace=' + workspace);

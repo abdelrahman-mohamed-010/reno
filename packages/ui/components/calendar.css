@@ -102,11 +102,11 @@
 .calDay.isHidden {
   @apply invisible;
 }
-/* Inside the More filter: the calendar under its Date field. */
-.dateCalendar {
-  @apply -mt-(--space-2);
-  @apply pt-(--space-4);
-  @apply [border-top:1px_solid_var(--line)];
+/* The inbox's custom date range: the calendar in its own dialog, centered between the description and the buttons. */
+.dateDialogCalendar {
+  @apply flex;
+  @apply justify-center;
+  @apply [padding:var(--space-4)_0];
 }
 }
 @layer components {

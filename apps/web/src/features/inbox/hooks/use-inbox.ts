@@ -37,7 +37,9 @@ export function useInbox(attention: boolean) {
   const advanced = readAdvancedFilters(query);
   const date = readDateFilter(query);
   const range = dateRange(date);
-  const feed = usePaginatedQuery(api.inbox.items.list, { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range }, { initialNumItems: feedPageSize });
+  // What the list shows: also what "Delete reviewed" and "Delete all" cover.
+  const listArgs = { workspaceId, attention, apps, sessions, search: term, ...advanced, ...range };
+  const feed = usePaginatedQuery(api.inbox.items.list, listArgs, { initialNumItems: feedPageSize });
   const filterKey = JSON.stringify([pathname, apps, sessions, term, advanced, range]);
   const latestFilter = useRef(filterKey);
   useEffect(() => { latestFilter.current = filterKey; }, [filterKey]);
@@ -102,7 +104,10 @@ export function useInbox(attention: boolean) {
     const next = new URLSearchParams(query);
     next.set('item', item.id);
     setQuery(next, { replace: true });
-    document.getElementById(`feed-${item.id}`)?.scrollIntoView({ block: 'nearest' });
+    const row = document.getElementById(`feed-${item.id}`);
+    row?.scrollIntoView({ block: 'nearest' });
+    // Keyboard focus follows the open row (J, K and the arrow keys), so its outline never stays on the row before.
+    if (row && document.activeElement?.classList.contains('feedRow')) row.focus({ preventScroll: true });
   }
 
   /** Another item, from the session timeline: selected here when the list has it, otherwise opened under All actions. */
@@ -125,8 +130,18 @@ export function useInbox(attention: boolean) {
 
   function move(amount: number) {
     const next = visible[pageIndex + amount];
-    if (next) selectItem(next.item, false);
+    if (!next) return;
+    // Moving with the keys: only the open row is shaded, not the row the resting mouse pointer happens to be over.
+    document.querySelector('.feedList')?.setAttribute('data-keys', '');
+    selectItem(next.item, false);
   }
+
+  // The hover shade comes back as soon as the mouse moves.
+  useEffect(() => {
+    const showHover = () => document.querySelector('.feedList[data-keys]')?.removeAttribute('data-keys');
+    window.addEventListener('mousemove', showHover);
+    return () => window.removeEventListener('mousemove', showHover);
+  }, []);
 
   /** For Undo in a toast: back to the item, unless the page or filters changed since. */
   function returnTo(item: Action) {
@@ -207,7 +222,7 @@ export function useInbox(attention: boolean) {
   ]);
 
   return {
-    feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected,
+    feed, listArgs, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected,
     /** The person opened this item (a click, J or K, a link), rather than the pane showing the first item on its own. */
     chosen: Boolean(selectedKey) && selected?.item.id === selectedKey,
     pageIndex, shown: visible.length, loadingSelection, selectItem, openItem, move,

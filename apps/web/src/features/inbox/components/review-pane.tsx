@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import {
-  ActivityByline, ActivityCard, ActivityDetail, Blank, Button, Callout, Chip, IconButton, IconLink, IdentityTag, ItemNote,
+  ActivityByline, ActivityCard, ActivityDetail, Blank, Button, Callout, Chip, Hint, IconButton, IconLink, IdentityTag, ItemNote,
 } from '@reno/ui';
 import { displayTitle, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
@@ -64,14 +64,16 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
     ? claims.claims?.find((claim) => claim.state === 'false' && !claim.resolved && claims.correction(claim).ready) : undefined;
   const action = correctable ? { label: 'Post the correction…', icon: 'send' as const, run: () => claims.askToPost(correctable.id) }
     : review.failed && review.needs && menu.copyPrompt ? { label: 'Copy a prompt to fix it', icon: 'terminal' as const, run: menu.copyPrompt } : undefined;
-  return <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination} facts={review.facts}
+  return <ActivityCard key={item.id} title={review.title} destination={review.destination} facts={review.facts}
     byline={<ActivityByline agent={review.agent} date={review.date} time={review.time}
       identity={sessionHref
-        ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}><span>{review.session.label}</span></Link></IdentityTag>
+        ? <IdentityTag {...review.session} hint="Show every action from this session" asChild>
+          <Link to={sessionHref} onClick={onSessionLink}><span>{review.session.label}</span></Link>
+        </IdentityTag>
         : <IdentityTag {...review.session}/>}
       chips={<>
         {/* Reviewed or not shows in the list (the dot); the ⋯ menu and E change it. */}
-        {change &&<span title={change.detail}><Chip tone={change.tone}>{change.label}</Chip></span>}
+        {change && <Hint label={change.detail}><span><Chip tone={change.tone}>{change.label}</Chip></span></Hint>}
         {statusLink && <Link className="inlineLink text-[length:var(--text-xs)]" to={statusLink.href} onClick={statusLink.onOpen}>{status.link!.label}</Link>}
       </>}/>}>
     {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
