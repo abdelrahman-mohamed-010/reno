@@ -366,3 +366,90 @@ describe('Add to Needs attention by hand', () => {
     await expect(account.mutation(api.inbox.items.flag, { workspaceId, id: 'missing', flagged: true })).rejects.toThrow(/can’t find this item/);
   });
 });
+
+describe('The Linear issue an item created, as it is in Linear now', () => {
+  const issue = {
+    identifier: 'ENG-15', title: 'Checkout retry: count retried requests', url: 'https://linear.app/acme/issue/ENG-15',
+    priority: 2, priorityLabel: 'High',
+    state: { name: 'In Progress', type: 'started', color: '#f2c94c' },
+    labels: { nodes: [{ name: 'Backend', color: '#5e6ad2' }, { name: 'Metrics', color: 'url(javascript:x)' }] },
+    assignee: { name: 'sam', displayName: 'Sam Rivera', avatarUrl: null },
+    team: { key: 'ENG', name: 'Engineering' }, project: { name: 'Checkout reliability' },
+  };
+
+  async function setupIssue(connected = true) {
+    const setup = await setupConvex();
+    const encryptedToken = await encrypt('lin_api_fixture_token_1234567890');
+    await setup.t.run(async (ctx) => {
+      if (connected) await ctx.db.insert('integrations', { userId: setup.userId, workspaceId: setup.workspaceId, provider: 'linear', encryptedToken });
+      await ctx.db.insert('actions', {
+        userId: setup.userId, workspaceId: setup.workspaceId, id: 'linear-item-1', sessionId: 's1', at: Date.now(),
+        app: 'linear', type: 'issue_create', title: 'Created ENG-15', destination: 'ENG-15',
+        tool: 'mcp__linear__save_issue', result: 'ok', refs: { issue: 'ENG-15' },
+      });
+      await ctx.db.insert('actions', {
+        userId: setup.userId, workspaceId: setup.workspaceId, id: 'linear-comment-1', sessionId: 's1', at: Date.now(),
+        app: 'linear', type: 'comment', title: 'Commented on an issue', destination: 'ENG-15',
+        tool: 'mcp__linear__save_comment', result: 'ok', refs: { issue: 'ENG-15' },
+      });
+    });
+    const asked: { id: string; auth: string | null }[] = [];
+    let answer: { status: number; body: unknown } = { status: 200, body: { data: { issue } } };
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      expect(String(input)).toBe('https://api.linear.app/graphql');
+      const body = JSON.parse(String(init?.body)) as { variables: { id: string } };
+      asked.push({ id: body.variables.id, auth: new Headers(init?.headers).get('authorization') });
+      return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'content-type': 'application/json' } });
+    }));
+    return { ...setup, asked, answer: (next: typeof answer) => { answer = next; } };
+  }
+
+  it('reads status, priority, labels, assignee, team and project, keeping only real colors', async () => {
+    const { account, workspaceId, asked } = await setupIssue();
+    const read = await account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' });
+    expect(read).toEqual({
+      key: 'ENG-15', title: 'Checkout retry: count retried requests', url: 'https://linear.app/acme/issue/ENG-15',
+      state: { name: 'In Progress', type: 'started', color: '#f2c94c' },
+      priority: { level: 2, label: 'High' },
+      labels: [{ name: 'Backend', color: '#5e6ad2' }, { name: 'Metrics' }],
+      assignee: { name: 'Sam Rivera' },
+      team: { key: 'ENG', name: 'Engineering' }, project: 'Checkout reliability',
+    });
+    expect(asked).toEqual([{ id: 'ENG-15', auth: 'lin_api_fixture_token_1234567890' }]);
+  });
+
+  it('leaves out what Linear doesn’t set', async () => {
+    const { account, workspaceId, answer } = await setupIssue();
+    answer({ status: 200, body: { data: { issue: { ...issue, priority: 0, priorityLabel: 'No priority', state: { name: 'Odd', type: 'unknown' }, labels: { nodes: [] }, assignee: null, project: null } } } });
+    const read = await account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' });
+    expect(read).toEqual({ key: 'ENG-15', title: issue.title, url: issue.url, labels: [], team: issue.team });
+  });
+
+  it('says what went wrong: not connected, no access, not found, or not an issue it wrote', async () => {
+    const offline = await setupIssue(false);
+    await expect(offline.account.action(api.inbox.linearIssue.read, { workspaceId: offline.workspaceId, actionId: 'linear-item-1' }))
+      .rejects.toThrow(/Connect Linear in Settings → Integrations/);
+    expect(offline.asked).toEqual([]);
+
+    const { account, workspaceId, answer, asked } = await setupIssue();
+    const read = () => account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' });
+    answer({ status: 401, body: { errors: [{ message: 'Authentication required' }] } });
+    await expect(read()).rejects.toThrow(/can’t read this issue/);
+    answer({ status: 200, body: { data: { issue: null }, errors: [{ message: 'Entity not found' }] } });
+    await expect(read()).rejects.toThrow(/Linear can’t find ENG-15/);
+    // A different issue back is treated as not found, never shown as this one.
+    answer({ status: 200, body: { data: { issue: { ...issue, identifier: 'ENG-16' } } } });
+    await expect(read()).rejects.toThrow(/Linear can’t find ENG-15/);
+    // A comment on an issue isn't the issue the agent wrote, so Linear isn't asked.
+    const before = asked.length;
+    await expect(account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-comment-1' })).rejects.toThrow(/doesn’t name a Linear issue/);
+    expect(asked.length).toBe(before);
+  });
+
+  it('only reads the person’s own items', async () => {
+    const { t, workspaceId, asked } = await setupIssue();
+    const other = await t.run((ctx) => ctx.db.insert('users', { name: 'Other Person' }));
+    await expect(t.withIdentity({ subject: other }).action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' })).rejects.toThrow();
+    expect(asked).toEqual([]);
+  });
+});

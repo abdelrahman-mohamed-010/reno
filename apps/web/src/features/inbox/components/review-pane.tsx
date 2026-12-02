@@ -8,6 +8,7 @@ import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useActionMenu } from '../hooks/use-action-menu';
 import { useAttentionFlag } from '../hooks/use-attention-flag';
 import { useClaims } from '../hooks/use-claims';
+import { useLinearIssue } from '../hooks/use-linear-issue';
 import { usePullRequest } from '../hooks/use-pull-request';
 import { useItemCommands } from '../hooks/use-item-commands';
 import { useMessage } from '../hooks/use-message';
@@ -26,6 +27,7 @@ import { SentryCheck } from './sentry-check';
 import { ClaimsSection, CorrectionConfirm } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
 import { DetailsSection } from './details-section';
+import { LinearIssueFacts } from './linear-issue-facts';
 import { NeedsYou } from './needs-you';
 import { PullStateTool, ReviewersTool } from './pull-request-popover';
 import { RepeatsConfirm } from './repeats-confirm';
@@ -66,6 +68,7 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
   undo: ReturnType<typeof useUndo>; repeats: ReturnType<typeof useRepeats>;
 }) {
   const message = useMessage(item, review.content, review.workspaceId);
+  const linear = useLinearIssue(item, review.sourceConnected);
   const { status } = review;
   const statusLink = status.link && openItem(status.link.actionId);
   const change = changeChip(item, status);
@@ -92,6 +95,7 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
         {change && <Hint label={change.detail}><span><Chip tone={change.tone}>{change.label}</Chip></span></Hint>}
         {statusLink && <Link className="inlineLink text-[length:var(--text-xs)]" to={statusLink.href} onClick={statusLink.onOpen}>{status.link!.label}</Link>}
       </>}/>}>
+    <LinearIssueFacts linear={linear}/>
     {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
       onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
     {item.snoozed && <Callout tone="info" icon="snooze" title="Snoozed" className="mt-(--space-7)">

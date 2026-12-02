@@ -43,6 +43,7 @@ import type * as inbox_lib_githubComments from "../inbox/lib/githubComments.js";
 import type * as inbox_lib_listing from "../inbox/lib/listing.js";
 import type * as inbox_lib_live from "../inbox/lib/live.js";
 import type * as inbox_lib_undo from "../inbox/lib/undo.js";
+import type * as inbox_linearIssue from "../inbox/linearIssue.js";
 import type * as inbox_notes from "../inbox/notes.js";
 import type * as inbox_pullRequest from "../inbox/pullRequest.js";
 import type * as inbox_sessions from "../inbox/sessions.js";
@@ -156,6 +157,7 @@ declare const fullApi: ApiFromModules<{
   "inbox/lib/listing": typeof inbox_lib_listing;
   "inbox/lib/live": typeof inbox_lib_live;
   "inbox/lib/undo": typeof inbox_lib_undo;
+  "inbox/linearIssue": typeof inbox_linearIssue;
   "inbox/notes": typeof inbox_notes;
   "inbox/pullRequest": typeof inbox_pullRequest;
   "inbox/sessions": typeof inbox_sessions;
