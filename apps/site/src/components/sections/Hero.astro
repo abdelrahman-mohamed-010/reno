@@ -1,18 +1,35 @@
 ---
 import { ArrowRight } from '@lucide/astro'
 
+import type { LogoName } from '../../data/logos'
+import { links } from '../../data/site'
 import LoopDemo from '../demo/LoopDemo.astro'
 import Button from '../ui/Button.astro'
 import Container from '../ui/Container.astro'
 import Logo from '../ui/Logo.astro'
 import Reveal from '../ui/Reveal.astro'
-import { links } from '../../data/site'
 
-/** The opening: the promise, two actions, and the loop playing on Reno's painted backdrop. */
+/**
+ * The opening: run multiple coding agents in parallel, govern what they do in
+ * your name, with the live multi-agent demo on Reno's painted backdrop and the
+ * supported stack underneath.
+ */
+const stack: { name: LogoName; label: string }[] = [
+  { name: 'github', label: 'GitHub' },
+  { name: 'slack', label: 'Slack' },
+  { name: 'linear', label: 'Linear' },
+  { name: 'sentry', label: 'Sentry' },
+  { name: 'vercel', label: 'Vercel' },
+  { name: 'stripe', label: 'Stripe' },
+  { name: 'cloudflare', label: 'Cloudflare' },
+  { name: 'terraform', label: 'Terraform' },
+  { name: 'supabase', label: 'Supabase' },
+  { name: 'postgres', label: 'Postgres' },
+]
 ---
 
 <header class="relative overflow-hidden pt-12 pb-16 md:pt-20 md:pb-20">
-  <div class="grid-lines pointer-events-none absolute inset-x-0 top-0 h-[720px]" aria-hidden="true"></div>
+  <div class="grid-lines pointer-events-none absolute inset-x-0 top-0 h-[760px]" aria-hidden="true"></div>
 
   <Container class="relative flex flex-col items-center text-center">
     <Reveal>
@@ -25,21 +42,23 @@ import { links } from '../../data/site'
         <span class="flex items-center -space-x-1">
           <span class="grid size-6 place-items-center rounded-full border border-line bg-panel"><Logo name="claude" size={13} /></span>
           <span class="grid size-6 place-items-center rounded-full border border-line bg-panel text-ink"><Logo name="cursor" size={13} /></span>
+          <span class="grid size-6 place-items-center rounded-full border border-line bg-panel text-ink"><Logo name="codex" size={13} /></span>
         </span>
-        Open source, for Claude Code and Cursor
+        Open source · Claude Code, Cursor &amp; Codex CLI
         <ArrowRight size={14} class="text-ink-3" />
       </a>
     </Reveal>
 
     <Reveal delay={60}>
-      <h1 class="mt-7 text-display font-semibold text-balance">Let your agents loop.<br class="hidden sm:block" /> Reno checks their work.</h1>
+      <h1 class="mt-7 text-display font-semibold text-balance">
+        Run multiple agents.<br class="hidden sm:block" /> Govern what they do in your name.
+      </h1>
     </Reveal>
 
     <Reveal delay={120}>
-      <p class="mx-auto mt-6 max-w-[58ch] text-lead text-ink-2 text-pretty">
-        Claude Code and Cursor post in Slack, comment on pull requests and close tickets as you. Reno keeps the record of what they said
-        and did in your name, checks their claims against GitHub, Linear and Sentry, and lets you correct or undo it. Turn the permission
-        prompts off and still know what went out.
+      <p class="mx-auto mt-6 max-w-[60ch] text-lead text-ink-2 text-pretty">
+        Claude Code, Cursor and Codex CLI open pull requests, post in Slack, update tickets and touch production as you. Reno records every
+        external action across all your agents in one inbox, lets you undo mistakes in one click, and enforces your rules with workflows.
       </p>
     </Reveal>
 
@@ -48,16 +67,30 @@ import { links } from '../../data/site'
       <Button href={links.repo} variant="secondary" size="lg" external><Logo name="github" size={17} /> Star on GitHub</Button>
     </Reveal>
     <Reveal delay={220}>
-      <p class="mt-4 text-micro text-ink-3">Free to self-host · Your data stays in your own deployment</p>
+      <p class="mt-4 text-micro text-ink-3">Free to self-host · Code and chats stay on your machine · AGPL-3.0</p>
     </Reveal>
   </Container>
 
   <Container class="relative mt-14 md:mt-20">
     <Reveal delay={260}>
-      <div class="backdrop-brand relative isolate overflow-hidden rounded-[14px] p-3 sm:p-6 md:p-12">
+      <div class="backdrop-brand relative isolate overflow-hidden rounded-[14px] p-3 sm:p-6 md:p-10">
         <div class="grain absolute inset-0 -z-10 opacity-[0.22] mix-blend-overlay" aria-hidden="true"></div>
         <LoopDemo />
       </div>
+    </Reveal>
+
+    <Reveal delay={320} class="mt-10 flex flex-col items-center gap-4 text-center">
+      <p class="font-mono text-micro tracking-wide text-ink-3 uppercase">One audit trail across the tools your agents touch</p>
+      <ul class="flex flex-wrap items-center justify-center gap-2">
+        {
+          stack.map((tool) => (
+            <li class="inline-flex items-center gap-1.5 rounded-(--radius-card) border border-line bg-panel px-2.5 py-1.5 text-micro font-medium text-ink-2">
+              <Logo name={tool.name} size={14} class="text-ink" />
+              {tool.label}
+            </li>
+          ))
+        }
+      </ul>
     </Reveal>
   </Container>
 </header>

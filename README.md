@@ -1,6 +1,6 @@
 <h1 align="center">Reno</h1>
 
-<p align="center"><strong>See what your AI coding agents did in your name, check what they told people, and undo it.</strong></p>
+<p align="center"><strong>Run multiple coding agents. Govern what they do in your name.</strong></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
@@ -10,31 +10,32 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-demo-dark.gif">
-  <img src="docs/images/reno-demo-light.gif" alt="Claude Code works through a task with permission prompts off: it opens pull request #318, then tells #releases that #318 is merged and CI is green. Reno records each action as it lands, checks the message and marks it partly true, since CI passed but #318 is still open, with a reply ready for the thread. It also flags the agent dropping a production table.">
+  <img src="docs/images/reno-demo-light.gif" alt="Three parallel coding agent sessions run with permission prompts off — two Claude Code sessions and Cursor. They open pull request #318, post in #customers, push 3 commits straight to main, drop table legacy_orders, and move Linear ENG-214 to Done. Reno records every external action in one inbox, runs workflows to flag the #customers message and delete it in one click, flags the direct push to main and destructive database drop, and keeps routine updates quiet.">
 </picture>
 
 ---
 
-Claude Code and Cursor now comment on pull requests, post in Slack and close Linear tickets **as you**. To everyone else, it looks like you did it. Reno is the record you check afterwards.
+Claude Code, Cursor and Codex CLI now open pull requests, post in Slack, update tickets and touch production **as you**. Run a few sessions in parallel and it gets hard to know what went out under your name. Reno is the governance inbox you check afterwards — without slowing your agents down.
 
-- **Captured agent actions, in one inbox.** Review comments, pull requests, Slack messages, Linear tickets, pushes and failed attempts from linked folders on your devices.
-- **Claims, checked.** When an agent tells someone "#310 is merged and CI is green", Reno checks GitHub, Linear and Sentry and marks it true, partly true or false, with the evidence. If it changes later, for example an error comes back, you hear about it.
-- **Undo.** Delete a comment or Slack message, close a pull request or trash a ticket the agent created, reopen a pull request or issue it closed, or mark a Sentry issue it resolved unresolved again, in one confirmed click. Slack messages need your own Slack account, since the agent sent them as you.
-- **Needs attention, not noise.** Failures, wrong claims and destructive database changes go to the top. Everything else stays quiet unless you ask for it.
-- **Workflows.** Decide what happens next: a Slack message or an email when a claim is false, a CI check on pull requests agents open, a second look an hour later, or a daily digest. Start from a template, or describe it and let Ask Reno build the draft.
-- **Scoped integrations.** Your deployment uses the connections you configure to read evidence, send the Slack messages and emails your workflows ask for, and perform supported actions such as Undo or Post correction when you request them (or when a workflow you opted in does, after a cancel window). Stored integration tokens are encrypted.
+- **One inbox across all your agents.** Pull requests, comments, Slack messages, Linear tickets, direct pushes, deploys and failed attempts from Claude Code, Cursor and Codex CLI across linked folders on your devices — grouped by session, with routine work kept quiet.
+- **Money, production & database guardrails.** Records writes to PostgreSQL, MySQL, Supabase, Neon, PlanetScale, MongoDB and Redis — flagging destructive or production changes — alongside live Stripe charges and refunds, Cloudflare DNS edits, Terraform and Kubernetes applies, `npm publish` and Vercel production deploys, straight from CLI and MCP hooks without sharing cloud or database credentials.
+- **Secret leaks & runaway loops.** Warns automatically if an agent pastes a secret into a public comment or Slack message, catches repetitive outbound loops, and pushes failed writes to the top of **Needs attention**.
+- **One-click Undo.** Delete a comment or Slack message, close a pull request or trash a Linear ticket the agent created, remove a review request, reopen a pull request or issue it closed, or mark a Sentry issue unresolved again — always confirmed before acting. Slack messages use your own Slack account, since the agent sent them as you.
+- **Workflows.** Automate what happens next: flag posts in sensitive channels or direct pushes to `main`, alert `#ops` or email you on production database drops, wait and escalate if you haven't reviewed an item, or send a daily digest. Start from a template, dry-run on past actions, or describe a rule and let Ask Reno draft it.
+- **Optional claim checks.** Want an extra sanity check on status updates your agents send to teammates? Turn on optional claim checks to cross-reference GitHub, Linear and Sentry and draft a quick thread correction when reality differs.
+- **Code stays local & scoped integrations.** File reads, code edits, local databases and chat transcripts never leave your machine, and the local collector redacts recognized secret formats before sending. Stored integration tokens are encrypted, and any workflow step that posts, closes or deletes stays off until you opt in (with optional approvals and a cancel window).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-inbox-dark.png">
-  <img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. Claude Code reports in Slack that a checkout timeout is fixed. Sentry records seven new events after the fix, so Reno marks the claim as stopped holding and suggests a reply in Slack. The list also shows a dropped database table, a false claim on a Linear issue and a failed Vercel deploy.">
+  <img src="docs/images/reno-inbox-light.png" alt="Reno’s Needs attention inbox for the fictional Acme Corp workspace. A Claude Code message in #customers is selected, showing why the Sensitive channels workflow flagged it, the exact text sent as you, its session timeline (opened pull request #318, sent message in #customers, updated ENG-214), and one-click Undo. The list also shows 3 commits pushed to main, a dropped table legacy_orders on acme-db, a live Stripe refund, and a failed Vercel deploy.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/reno-workflows-dark.png">
-  <img src="docs/images/reno-workflows-light.png" alt="A Reno workflow on the canvas: when a claim couldn’t be fully checked, wait an hour and check it again. If the result changed, send a Slack message to #agent-alerts; if not, and you haven’t reviewed it, mark the item as needing attention.">
+  <img src="docs/images/reno-workflows-light.png" alt="A Reno workflow on the canvas titled Guard production database changes: when an agent deletes data or changes a production database, mark the item as needing attention and alert #ops in Slack. In parallel, email you if data was deleted or dropped, and wait 30 minutes to ping #ops again if you haven’t reviewed it.">
 </picture>
 
-Works with **Claude Code** and **Cursor's agent** (beta), checks against **GitHub**, **Linear**, **Slack** and **Sentry**, and records database changes in **Supabase**, **Neon**, **PlanetScale**, **PostgreSQL**, **MySQL**, **MongoDB** and **Redis**.
+Works with **Claude Code**, **Cursor** and **Codex CLI**; connects with **GitHub**, **Slack**, **Linear** and **Sentry**; and captures production & database activity across **Stripe**, **Cloudflare**, **Vercel**, **Terraform**, **Kubernetes**, **npm**, **Supabase**, **Neon**, **PlanetScale**, **PostgreSQL**, **MySQL**, **MongoDB** and **Redis**.
 
 ## Get started
 
@@ -57,16 +58,16 @@ Open http://127.0.0.1:5173, create an account, choose **Link agents** and run th
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/images/reno-workflow-mobile.svg">
-  <img src="docs/images/reno-workflow.svg" alt="Claude Code and Cursor send tool actions to a local collector that redacts known secrets. The Reno backend stores activity in Convex and checks claims against GitHub, Linear and Sentry. The Inbox shows actions, evidence and suggested corrections.">
+  <img src="docs/images/reno-workflow.svg" alt="Coding agents send tool actions to a local collector that captures linked folders and redacts known secrets. The Reno backend stores activity in Convex, runs workflows, and optionally checks claims against GitHub, Linear and Sentry. The Inbox shows actions, flags and one-click Undo.">
 </picture>
 
-The collector receives hook events from Claude Code and Cursor. From linked folders, it sends session metadata and supported shell and MCP activity to the Reno backend you paired it with. Captured activity can include selected tool arguments, outgoing message or comment text, and details from tool results. The collector redacts recognized secret formats and does not scan source files or chat transcripts.
+The collector listens passively to hook events from Claude Code, Cursor and Codex CLI — it never gates or slows down your sessions. From linked folders, it sends session metadata and supported external shell and MCP activity to the Reno backend you paired it with. Captured activity can include selected tool arguments, outgoing message or comment text, and details from tool results. The collector redacts recognized secret formats and never scans source files, local databases or chat transcripts.
 
 ## Who can access your data
 
-`pnpm dev` runs your Reno backend locally. When you deploy your own copy, it stores activity and integration credentials in the Convex deployment you configured. Installing the collector or deploying Reno does not give the Reno maintainers access to that deployment, your machine, or your connected accounts.
+`pnpm dev` runs your Reno backend locally. When you deploy your own copy, it stores activity and encrypted integration credentials in the Convex deployment you configured. Installing the collector or deploying Reno does not give the Reno maintainers access to that deployment, your machine, or your connected accounts.
 
-Optional integrations make requests to the services you connect. If you enable AI claim checks, your backend sends captured text and relevant context to the AI provider you configured (Anthropic, Google, OpenAI, or an OpenAI-compatible server you choose), with your key. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
+Optional integrations make requests to the services you connect. If you enable optional AI claim checks, your backend sends captured text and relevant context to the AI provider you configured (Anthropic, Google, OpenAI, or an OpenAI-compatible server you choose), with your key. See [SECURITY.md](SECURITY.md) for the data flow and permission details.
 
 ## Docs
 

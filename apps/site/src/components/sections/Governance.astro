@@ -1,0 +1,137 @@
+---
+import { Activity, Database, KeyRound, Repeat, Sparkles } from '@lucide/astro'
+
+import inboxDark from '../../../../../docs/images/reno-inbox-dark.png'
+import inbox from '../../../../../docs/images/reno-inbox-light.png'
+import Card from '../ui/Card.astro'
+import Chip from '../ui/Chip.astro'
+import Container from '../ui/Container.astro'
+import Logo from '../ui/Logo.astro'
+import ProductShot from '../ui/ProductShot.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import SectionHeading from '../ui/SectionHeading.astro'
+
+/**
+ * The unified multi-agent governance inbox: a real screenshot of the Reno web app
+ * (light and dark, captured with mocked multi-agent data), followed by the four
+ * governance surfaces Reno watches—with claim checks kept honestly secondary.
+ */
+const panel = 'w-full rounded-(--radius-card) border border-line bg-panel text-[12px] shadow-(--shadow)'
+---
+
+<Section id="governance" rule>
+  <Container>
+    <SectionHeading
+      eyebrow="Governance inbox"
+      title="Everything your agents did in your name, in one place."
+      description="Pull requests, Slack messages, tickets, direct pushes, database writes and live production actions—grouped by session across Claude Code, Cursor and Codex CLI, with routine work kept quiet."
+    />
+
+    <Reveal class="mt-14">
+      <ProductShot
+        image={inbox}
+        dark={inboxDark}
+        alt="Reno governance inbox showing Needs attention items from Claude Code, Cursor and Codex CLI, with a flagged Slack message in #customers, active Undo control, and its full session timeline."
+      />
+    </Reveal>
+
+    <!-- Four Governance Surfaces (2x2 bento grid) -->
+    <div class="mt-4 grid gap-4 md:grid-cols-2">
+      <Reveal as="div" class="flex">
+        <Card title="Money & production guardrails" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[360px]`}>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+              <Logo name="stripe" size={14} />
+              <span class="flex-1 truncate font-mono text-[11px] text-ink">stripe refunds create --live</span>
+              <Chip tone="bad">Live</Chip>
+            </p>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+              <Logo name="cloudflare" size={14} />
+              <span class="flex-1 truncate font-mono text-[11px] text-ink">dns delete api.acme.com</span>
+              <Chip tone="warn">DNS</Chip>
+            </p>
+            <p class="flex items-center gap-2 px-3 py-2.5">
+              <Logo name="vercel" size={13} class="text-ink" />
+              <span class="flex-1 truncate font-mono text-[11px] text-ink">vercel deploy --prod</span>
+              <Chip tone="warn">Prod</Chip>
+            </p>
+          </div>
+          Live Stripe charges and refunds, Cloudflare DNS edits, Terraform and Kubernetes applies, <code class="font-mono text-[0.82rem]">npm publish</code>,
+          and Vercel production deploys—captured straight from the CLI or MCP call without sharing cloud credentials.
+        </Card>
+      </Reveal>
+
+      <Reveal as="div" delay={70} class="flex">
+        <Card title="Remote database visibility" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[360px]`}>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+              <Database size={14} class="flex-none text-bad" />
+              <span class="flex-1 truncate font-mono text-[11px] text-ink">drop table legacy_orders;</span>
+              <Chip tone="bad">Destructive</Chip>
+            </p>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+              <Logo name="supabase" size={14} />
+              <span class="flex-1 truncate font-mono text-[11px] text-ink">update plans set price = 0</span>
+              <Chip tone="warn">Production</Chip>
+            </p>
+            <p class="flex items-center gap-2 px-3 py-2.5">
+              <Logo name="neon" size={14} />
+              <span class="flex-1 truncate font-mono text-[11px] text-ink">prisma migrate deploy</span>
+              <Chip>Recorded</Chip>
+            </p>
+          </div>
+          Writes to Postgres, MySQL, Supabase, Neon, PlanetScale, MongoDB and Redis—flagged when destructive or targeting production. Reads and
+          local databases never leave your machine.
+        </Card>
+      </Reveal>
+
+      <Reveal as="div" delay={120} class="flex">
+        <Card title="Secret leaks & runaway loops" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[360px]`}>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+              <KeyRound size={14} class="flex-none text-bad" />
+              <span class="flex-1 truncate text-ink">Possible API key posted in #dev</span>
+              <Chip tone="bad">Secret</Chip>
+            </p>
+            <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
+              <Repeat size={14} class="flex-none text-warn" />
+              <span class="flex-1 truncate text-ink">Same comment posted 4× on #318</span>
+              <Chip tone="warn">Loop</Chip>
+            </p>
+            <p class="flex items-center gap-2 px-3 py-2.5 text-ink-3">
+              <Activity size={14} class="flex-none" />
+              <span class="flex-1 truncate">Failed writes &amp; rate spikes surfaced automatically</span>
+            </p>
+          </div>
+          Automatic safeguards built into the inbox: warns if an agent pastes a secret into a public comment or Slack message, catches repetitive
+          outbound loops, and highlights failed writes.
+        </Card>
+      </Reveal>
+
+      <Reveal as="div" delay={170} class="flex">
+        <Card title="Optional fact checks on outgoing updates" class="flex-1">
+          <div slot="stage" class={`${panel} max-w-[360px] p-3`}>
+            <div class="flex items-center justify-between border-b border-line-2 pb-2">
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-ink-2">
+                <Sparkles size={12} class="text-brand" />
+                Claim checks
+              </span>
+              <Chip tone="brand">Optional</Chip>
+            </div>
+            <p class="mt-2.5 text-[11.5px] text-ink-2">
+              Agent posted <span class="text-ink">“#318 is merged and CI is green”</span>
+            </p>
+            <p class="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-3">
+              <Logo name="github" size={12} class="text-ink-2" />
+              <span>CI passed, #318 still open ·</span>
+              <span class="font-medium text-ink">Thread follow-up drafted</span>
+            </p>
+          </div>
+          Prefer an extra sanity check on status updates your agents send to teammates? Turn on optional claim checks to cross-reference GitHub,
+          Linear and Sentry and draft a quick correction when reality differs.
+        </Card>
+      </Reveal>
+    </div>
+  </Container>
+</Section>

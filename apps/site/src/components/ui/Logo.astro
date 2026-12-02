@@ -8,7 +8,7 @@ import type { LogoName } from '../../data/logos'
 
 const files = import.meta.glob<string>('../../../../../packages/ui/branding/*.svg', { query: '?raw', import: 'default', eager: true })
 const logos = Object.fromEntries(Object.entries(files).map(([path, svg]) => [path.split('/').pop()!.replace('.svg', ''), svg]))
-const mono = new Set(['cursor', 'github', 'linear', 'planetscale', 'prisma', 'resend', 'vercel'])
+const mono = new Set(['codex', 'cursor', 'github', 'linear', 'planetscale', 'prisma', 'resend', 'vercel'])
 
 interface Props {
   name: LogoName

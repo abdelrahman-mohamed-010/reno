@@ -1,5 +1,5 @@
 ---
-import { Folder, Lock } from '@lucide/astro'
+import { Database, Folder, GitBranch, Lock, Undo2 } from '@lucide/astro'
 
 import Chip from '../ui/Chip.astro'
 import Container from '../ui/Container.astro'
@@ -10,31 +10,31 @@ import SectionHeading from '../ui/SectionHeading.astro'
 
 /**
  * Four steps in one ruled grid: a mono step label, a dotted stage with a piece
- * of real UI resting on a ghost card for depth, then the words.
+ * of real UI resting on a ghost card for depth, then the copy.
  */
 const steps = [
   {
     n: '01',
-    title: 'Link your folders',
-    text: 'One setup command per machine. Only the actions that reach other people, and database writes, leave it. Your code and your chats with the agent never do.',
+    title: 'Link your agents once',
+    text: 'One setup command links Claude Code, Cursor and Codex CLI across your folders. Only outbound actions leave your machine; code and chats stay local.',
   },
   {
     n: '02',
-    title: 'Let them run',
-    text: 'No approvals, no pauses. Your agent keeps the permissions you gave it, and Reno sees what it sent as it lands.',
+    title: 'Run them in parallel',
+    text: 'Keep permission prompts off and run multiple sessions across repos at full speed. Reno records passively from hooks and never pauses a loop.',
   },
   {
     n: '03',
-    title: 'Reno checks the claims',
-    text: 'When an agent tells people something, Reno checks each statement against the source, and says plainly what it couldn’t check.',
+    title: 'Catch what matters',
+    text: 'Pushes to main, destructive database writes, live payments, secret leaks and workflow rules rise straight to Needs attention. Routine work stays quiet.',
   },
   {
     n: '04',
-    title: 'Review in seconds',
-    text: 'Problems rise to the top. Undo it, post a correction or mark it reviewed, from one inbox and the keyboard.',
+    title: 'Undo or automate next',
+    text: 'Pull back bad Slack messages, PRs, comments, tickets or Sentry changes in one confirmed click—or let workflows alert, ask approval and act for you.',
   },
 ]
-const card = 'relative w-full max-w-[236px] rounded-(--radius-card) border border-line bg-panel text-[12px] shadow-(--shadow)'
+const card = 'relative w-full max-w-[238px] rounded-(--radius-card) border border-line bg-panel text-[12px] shadow-(--shadow)'
 const ghost = 'absolute inset-x-5 -bottom-2 h-full rounded-(--radius-card) border border-line bg-panel/70'
 ---
 
@@ -42,8 +42,8 @@ const ghost = 'absolute inset-x-5 -bottom-2 h-full rounded-(--radius-card) borde
   <Container>
     <SectionHeading
       eyebrow="How it works"
-      title="Full permissions for the agent. A clear record for you."
-      description="Reno watches from the side. It never asks, pauses or blocks, so the loop runs at full speed, and you review what it did in your name afterwards."
+      title="Full speed for your agents. Clear governance for you."
+      description="Reno watches from the side across every agent you run. Nothing slows your sessions down, and everything they did in your name lands in one structured record."
     />
 
     <Reveal class="mt-14 grid overflow-hidden rounded-(--radius-frame) border border-line bg-panel sm:grid-cols-2 lg:grid-cols-4">
@@ -67,81 +67,91 @@ const ghost = 'absolute inset-x-5 -bottom-2 h-full rounded-(--radius-card) borde
 
             <div class="stage relative mx-3 mt-3 grid h-48 place-items-center overflow-hidden rounded-(--radius-card) px-4">
               {index === 0 && (
-                <div class="relative w-full max-w-[236px]">
+                <div class="relative w-full max-w-[238px]">
                   <div class={ghost} aria-hidden="true" />
                   <div class={card}>
-                    <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
-                      <Folder size={14} class="text-ink-3" />
-                      <span class="flex-1 font-mono text-ink">~/acme/web</span>
-                      <Chip tone="ok">Linked</Chip>
+                    <div class="flex items-center justify-between border-b border-line-2 px-3 py-2">
+                      <span class="flex items-center gap-1.5">
+                        <Logo name="claude" size={13} />
+                        <Logo name="cursor" size={13} class="text-ink" />
+                        <Logo name="codex" size={13} class="text-ink" />
+                      </span>
+                      <Chip tone="ok">3 linked</Chip>
+                    </div>
+                    <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2">
+                      <Folder size={13} class="text-ink-3" />
+                      <span class="flex-1 truncate font-mono text-[11px] text-ink">~/acme/web</span>
+                      <span class="font-mono text-[10px] text-ok">active</span>
                     </p>
-                    <p class="flex items-center gap-2 border-b border-line-2 px-3 py-2.5">
-                      <Folder size={14} class="text-ink-3" />
-                      <span class="flex-1 font-mono text-ink">~/acme/api</span>
-                      <Chip tone="ok">Linked</Chip>
-                    </p>
-                    <p class="flex items-center gap-2 px-3 py-2.5 text-ink-3">
-                      <Lock size={13} class="flex-none" />
-                      <span class="truncate font-mono">sk_live_•••• redacted</span>
+                    <p class="flex items-center gap-2 px-3 py-2 text-ink-3">
+                      <Lock size={12} class="flex-none" />
+                      <span class="truncate font-mono text-[11px]">sk_live_•••• redacted</span>
                     </p>
                   </div>
                 </div>
               )}
 
               {index === 1 && (
-                <div class="relative w-full max-w-[236px]">
+                <div class="relative w-full max-w-[238px]">
                   <div class="absolute inset-x-5 -bottom-2 h-full rounded-(--radius-card) bg-[#101217]/60 ring-1 ring-white/10" aria-hidden="true" />
-                  <div class="relative rounded-(--radius-card) bg-[#101217] p-3 font-mono text-[11px] leading-[1.75] text-[#d5d8de] shadow-(--shadow) ring-1 ring-white/10">
-                    <p>
-                      <span class="text-[#e8875f]">⏺</span> github.create_comment
+                  <div class="relative rounded-(--radius-card) bg-[#101217] p-3 font-mono text-[11px] leading-[1.7] text-[#d5d8de] shadow-(--shadow) ring-1 ring-white/10">
+                    <p class="flex items-center justify-between gap-2">
+                      <span class="flex items-center gap-1.5 truncate"><Logo name="claude" size={11} /> acme/web</span>
+                      <span class="text-[#4cc38a]">PR #318</span>
                     </p>
-                    <p>
-                      <span class="text-[#e8875f]">⏺</span> slack.send_message
+                    <p class="flex items-center justify-between gap-2">
+                      <span class="flex items-center gap-1.5 truncate"><Logo name="claude" size={11} /> acme/api</span>
+                      <span class="text-[#e8875f]">push main</span>
                     </p>
-                    <p>
-                      <span class="text-[#e8875f]">⏺</span> linear.update_issue
+                    <p class="flex items-center justify-between gap-2">
+                      <span class="flex items-center gap-1.5 truncate"><Logo name="cursor" size={11} class="text-white" /> acme/infra</span>
+                      <span class="text-[#7aa2ff]">psql prod</span>
                     </p>
-                    <p class="mt-2 border-t border-white/[0.08] pt-2 text-[#f2b54a]">⏵⏵ permission prompts off</p>
+                    <p class="mt-2 border-t border-white/[0.08] pt-2 text-[#f2b54a]">⏵⏵ 3 loops · prompts off</p>
                   </div>
                 </div>
               )}
 
               {index === 2 && (
-                <div class="relative w-full max-w-[236px]">
+                <div class="relative w-full max-w-[238px]">
                   <div class={ghost} aria-hidden="true" />
                   <div class={`${card} grid gap-2 p-3`}>
                     <p class="flex items-center justify-between gap-2">
-                      <span class="truncate text-ink">“#318 is merged”</span>
-                      <Chip tone="bad">Not true</Chip>
+                      <span class="flex items-center gap-1.5 truncate text-ink"><Database size={12} class="flex-none text-bad" /> Drop table</span>
+                      <Chip tone="bad">Destructive</Chip>
                     </p>
                     <p class="flex items-center justify-between gap-2">
-                      <span class="truncate text-ink">“CI is green”</span>
-                      <Chip tone="ok">True</Chip>
+                      <span class="flex items-center gap-1.5 truncate text-ink"><GitBranch size={12} class="flex-none text-ink-2" /> Push to main</span>
+                      <Chip tone="warn">Workflow</Chip>
                     </p>
                     <p class="flex items-center justify-between gap-2">
-                      <span class="truncate text-ink">“No more timeouts”</span>
-                      <Chip>Can’t tell</Chip>
+                      <span class="flex items-center gap-1.5 truncate text-ink"><Logo name="stripe" size={12} /> Live refund</span>
+                      <Chip tone="warn">Money</Chip>
                     </p>
                   </div>
                 </div>
               )}
 
               {index === 3 && (
-                <div class="relative w-full max-w-[236px]">
+                <div class="relative w-full max-w-[238px]">
                   <div class={ghost} aria-hidden="true" />
                   <div class={card}>
-                    <p class="flex items-center justify-between border-b border-line-2 px-3 py-2.5">
-                      <span class="font-semibold text-ink">Needs attention</span>
-                      <span class="font-medium text-bad">2</span>
-                    </p>
-                    <p class="flex items-center gap-2 bg-selected/60 px-3 py-2.5">
+                    <p class="flex items-center gap-2 border-b border-line-2 bg-selected/50 px-3 py-2.5">
                       <Logo name="slack" size={14} />
-                      <span class="flex-1 truncate text-ink">Sent a message in #releases</span>
+                      <span class="flex-1 truncate font-medium text-ink">Message in #customers</span>
                     </p>
-                    <p class="flex items-center gap-1.5 border-t border-line-2 px-3 py-2 text-[11px] text-ink-3">
+                    <div class="flex items-center gap-1.5 px-3 py-2.5">
+                      <span class="inline-flex h-6 items-center gap-1 rounded-(--radius-input) bg-bad px-2 text-[11px] font-medium text-white">
+                        <Undo2 size={11} /> Delete
+                      </span>
+                      <span class="inline-flex h-6 items-center rounded-(--radius-input) border border-line px-2 text-[11px] font-medium text-ink">
+                        Reviewed
+                      </span>
+                    </div>
+                    <p class="flex items-center gap-1.5 border-t border-line-2 px-3 py-1.5 text-[10.5px] text-ink-3">
                       <kbd class="rounded-(--radius-chip) border border-line px-1 font-mono">J</kbd>
                       <kbd class="rounded-(--radius-chip) border border-line px-1 font-mono">K</kbd>
-                      <span class="mr-2">Move</span>
+                      <span class="mr-1.5">Move</span>
                       <kbd class="rounded-(--radius-chip) border border-line px-1 font-mono">E</kbd>
                       <span>Review</span>
                     </p>

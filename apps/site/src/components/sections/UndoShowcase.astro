@@ -1,0 +1,342 @@
+---
+import { Check, Eye, RotateCcw, Trash, Undo2 } from '@lucide/astro'
+
+import type { LogoName } from '../../data/logos'
+import Chip, { type Tone } from '../ui/Chip.astro'
+import Container from '../ui/Container.astro'
+import Logo from '../ui/Logo.astro'
+import Reveal from '../ui/Reveal.astro'
+import Section from '../ui/Section.astro'
+import SectionHeading from '../ui/SectionHeading.astro'
+
+/**
+ * One-click Undo across Slack, GitHub, Linear and Sentry: five real undoable
+ * actions from packages/core/undo.ts over Reno's painted dusk backdrop.
+ * Tabs advance on their own until someone picks one. Every name is made up.
+ */
+interface UndoCase {
+  label: string
+  actionKind: 'remove' | 'restore'
+  tone: Tone
+  app: LogoName
+  where: string
+  agent: LogoName
+  agentName: string
+  did: string
+  detail: string
+  undoLabel: string
+  confirmPrompt: string
+  resultBadge: string
+  resultLine: string
+  liveCheck: string
+}
+
+const cases: UndoCase[] = [
+  {
+    label: 'Slack message',
+    actionKind: 'remove',
+    tone: 'bad',
+    app: 'slack',
+    where: '#customers',
+    agent: 'claude',
+    agentName: 'Claude Code',
+    did: 'Sent a message as you',
+    detail: '“Checkout retries are live in prod. Everything should be back to normal.”',
+    undoLabel: 'Delete message',
+    confirmPrompt: 'Delete the agent’s message in #customers? Always confirmed before acting.',
+    resultBadge: 'Message deleted',
+    resultLine: 'Removed from #customers via your Slack user token.',
+    liveCheck: 'Checks the message still exists before deleting.',
+  },
+  {
+    label: 'Closed PR',
+    actionKind: 'restore',
+    tone: 'merge',
+    app: 'github',
+    where: 'acme/api#304',
+    agent: 'cursor',
+    agentName: 'Cursor',
+    did: 'Closed pull request #304',
+    detail: 'Closed “Refactor billing webhooks” while tidying stale branches.',
+    undoLabel: 'Reopen pull request',
+    confirmPrompt: 'Reopen #304 in acme/api? Branch and commits remain untouched.',
+    resultBadge: 'Pull request reopened',
+    resultLine: 'Reopened #304 in acme/api with your scoped GitHub App.',
+    liveCheck: 'Verifies #304 is still closed before reopening.',
+  },
+  {
+    label: 'Review & comments',
+    actionKind: 'remove',
+    tone: 'bad',
+    app: 'github',
+    where: 'acme/web#318',
+    agent: 'codex',
+    agentName: 'Codex CLI',
+    did: 'Requested review from @platform-team',
+    detail: 'Added @platform-team and posted a 40-line review comment on a draft PR.',
+    undoLabel: 'Remove review request',
+    confirmPrompt: 'Remove @platform-team from #318 and delete the agent’s comment?',
+    resultBadge: 'Request removed',
+    resultLine: 'Taken off @platform-team’s review queue; comment deleted.',
+    liveCheck: 'Exact comment & PR links captured—never guesses targets.',
+  },
+  {
+    label: 'Linear ticket',
+    actionKind: 'remove',
+    tone: 'warn',
+    app: 'linear',
+    where: 'ENG-412',
+    agent: 'cursor',
+    agentName: 'Cursor',
+    did: 'Created duplicate issue ENG-412',
+    detail: '“Investigate checkout retry timeout” — duplicate of ENG-214.',
+    undoLabel: 'Move to trash',
+    confirmPrompt: 'Move ENG-412 to Linear’s trash? You can still restore it from trash.',
+    resultBadge: 'Moved to trash',
+    resultLine: 'ENG-412 moved to Linear’s trash; comments can be deleted too.',
+    liveCheck: 'Matches exact Linear issue key before trashing.',
+  },
+  {
+    label: 'Sentry issue',
+    actionKind: 'restore',
+    tone: 'info',
+    app: 'sentry',
+    where: 'CHECKOUT-42',
+    agent: 'claude',
+    agentName: 'Claude Code',
+    did: 'Resolved CHECKOUT-42 prematurely',
+    detail: 'Marked issue resolved right after pushing, before deploy finished.',
+    undoLabel: 'Mark unresolved',
+    confirmPrompt: 'Mark CHECKOUT-42 unresolved in Sentry? Returns to your open queue.',
+    resultBadge: 'Marked unresolved',
+    resultLine: 'CHECKOUT-42 is back in unresolved issues in Sentry.',
+    liveCheck: 'Checks Sentry status is still resolved before updating.',
+  },
+]
+
+const dot: Record<Tone, string> = {
+  ok: 'bg-ok',
+  bad: 'bg-bad',
+  warn: 'bg-warn-mark',
+  info: 'bg-info',
+  merge: 'bg-merge',
+  brand: 'bg-brand',
+  mute: 'bg-ink-4',
+}
+---
+
+<Section id="undo" rule>
+  <Container>
+    <SectionHeading
+      eyebrow="One-click undo"
+      title="Mistakes happen at agent speed. Reversing them shouldn’t."
+      description="Delete a Slack message or comment, close or reopen a pull request, trash a duplicate ticket, or unresolve a Sentry issue—always confirmed, checked against live state, and run through your own scoped workspace tokens."
+    />
+
+    <Reveal class="mt-14" data-undo-tabs="">
+      <div
+        role="tablist"
+        aria-label="Undoable actions by tool"
+        class="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0"
+      >
+        {
+          cases.map((item, index) => (
+            <button
+              type="button"
+              role="tab"
+              id={`undo-tab-${index}`}
+              aria-controls={`undo-panel-${index}`}
+              aria-selected={index === 0 ? 'true' : 'false'}
+              tabindex={index === 0 ? 0 : -1}
+              data-tab={index}
+              class="group relative flex min-w-[9.5rem] flex-col gap-1.5 overflow-hidden rounded-(--radius-frame) border border-line bg-panel px-4 pt-3 pb-3.5 text-left transition-colors hover:border-ink-4 aria-selected:border-ink aria-selected:shadow-(--shadow)"
+            >
+              <span class="flex items-center justify-between font-mono text-[11px] text-ink-3">
+                <span>[0{index + 1}]</span>
+                <Logo name={item.app} size={13} class="text-ink-2" />
+              </span>
+              <span class="flex items-center gap-2 text-small font-medium whitespace-nowrap text-ink">
+                <span class:list={['size-2 flex-none rounded-full', dot[item.tone]]} />
+                {item.label}
+              </span>
+              <span class="tab-progress absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-brand" aria-hidden="true" />
+            </button>
+          ))
+        }
+      </div>
+
+      <div class="backdrop-dusk relative isolate mt-2 grid overflow-hidden rounded-[14px] px-4 py-10 sm:px-10 md:py-16">
+        <div class="grain absolute inset-0 -z-10 opacity-[0.22] mix-blend-overlay" aria-hidden="true"></div>
+        {
+          cases.map((item, index) => (
+            <div
+              role="tabpanel"
+              id={`undo-panel-${index}`}
+              aria-labelledby={`undo-tab-${index}`}
+              data-panel={index}
+              data-active={index === 0 ? '' : undefined}
+              class="undo-panel grid items-center gap-4 [grid-area:1/1] md:grid-cols-[1fr_auto_1fr] md:gap-6"
+            >
+              <!-- Left card: What the agent did -->
+              <article class="w-full justify-self-end rounded-(--radius-frame) bg-panel shadow-[0_30px_70px_-30px_rgb(9_12_40/0.7)] md:max-w-[26rem]">
+                <div class="flex items-center justify-between gap-2 border-b border-line-2 px-4 py-2.5 text-[12px] font-medium text-ink-2">
+                  <span class="flex items-center gap-2">
+                    <Logo name={item.app} size={14} class="text-ink" />
+                    {item.where}
+                  </span>
+                  <span class="font-mono text-[11px] text-ink-3">Captured action</span>
+                </div>
+                <div class="flex gap-3 p-4">
+                  <span class="grid size-9 flex-none place-items-center rounded-(--radius-card) bg-panel-2 border border-line text-ink">
+                    <Logo name={item.agent} size={17} class="text-ink" />
+                  </span>
+                  <div class="min-w-0">
+                    <p class="text-[12px]">
+                      <span class="font-semibold text-ink">You</span> <span class="text-ink-3">via {item.agentName}</span>
+                    </p>
+                    <p class="mt-1 text-[0.9375rem] font-medium leading-snug text-ink">{item.did}</p>
+                    <p class="mt-1.5 text-[13px] leading-snug text-ink-2">{item.detail}</p>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Center connector -->
+              <span
+                class="grid size-10 place-items-center justify-self-center rounded-full bg-panel text-ink shadow-[0_10px_30px_-10px_rgb(9_12_40/0.6)]"
+                aria-hidden="true"
+              >
+                <Undo2 size={18} />
+              </span>
+
+              <!-- Right card: Reno Undo -->
+              <article class="w-full rounded-(--radius-frame) bg-panel shadow-[0_30px_70px_-30px_rgb(9_12_40/0.7)] md:max-w-[26rem]">
+                <div class="flex items-center justify-between gap-2 border-b border-line-2 px-4 py-2.5">
+                  <span class="text-[12px] font-medium text-ink-2">Confirmed undo</span>
+                  <Chip tone="ok">{item.resultBadge}</Chip>
+                </div>
+                <div class="grid gap-3 p-4">
+                  <div class="flex items-center justify-between gap-3 rounded-(--radius-card) border border-line bg-panel-2 p-2.5">
+                    <p class="text-[12px] leading-snug text-ink-2">{item.confirmPrompt}</p>
+                    <span
+                      class:list={[
+                        'inline-flex h-7 flex-none items-center gap-1 rounded-(--radius-input) px-2.5 text-[11.5px] font-medium whitespace-nowrap',
+                        item.actionKind === 'remove' ? 'bg-bad text-white' : 'bg-ink text-panel',
+                      ]}
+                    >
+                      {item.actionKind === 'remove' ? <Trash size={11} /> : <RotateCcw size={11} />}
+                      {item.undoLabel}
+                    </span>
+                  </div>
+
+                  <p class="flex items-start gap-2 text-[13px] text-ink">
+                    <Check size={15} stroke-width={2.4} class="mt-0.5 flex-none text-ok" />
+                    <span>{item.resultLine}</span>
+                  </p>
+                </div>
+                <p class="flex items-center gap-1.5 border-t border-line-2 px-4 py-2.5 text-[12px] text-ink-3">
+                  <Eye size={13} class="flex-none text-brand" />
+                  {item.liveCheck}
+                </p>
+              </article>
+            </div>
+          ))
+        }
+      </div>
+
+      <p class="mt-4 text-center text-micro text-ink-3">
+        For actions that can’t be safely reversed in one click—like git force-pushes or dropped database tables—Reno tells you plainly and flags them at the top of Needs attention.
+      </p>
+    </Reveal>
+  </Container>
+</Section>
+
+<style>
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* Panels share one cell, so switching never changes height. */
+  .undo-panel {
+    transition:
+      opacity 400ms var(--ease-out-soft),
+      transform 400ms var(--ease-out-soft);
+  }
+  .undo-panel:not([data-active]) {
+    opacity: 0;
+    transform: translateY(8px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  [data-playing] [aria-selected='true'] .tab-progress {
+    animation: progress 6s linear forwards;
+  }
+  @keyframes progress {
+    to {
+      transform: scaleX(1);
+    }
+  }
+</style>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-undo-tabs]')
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')]
+    const panels = [...root.querySelectorAll<HTMLElement>('[data-panel]')]
+    const interval = 6000
+    let current = 0
+    let timer: number | undefined
+    let auto = !matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const schedule = () => {
+      window.clearTimeout(timer)
+      root.removeAttribute('data-playing')
+      void root.offsetWidth
+      root.toggleAttribute('data-playing', true)
+      timer = window.setTimeout(() => show(current + 1), interval)
+    }
+    const show = (index: number, focus = false) => {
+      current = (index + tabs.length) % tabs.length
+      tabs.forEach((tab, i) => {
+        const on = i === current
+        tab.setAttribute('aria-selected', String(on))
+        tab.tabIndex = on ? 0 : -1
+      })
+      panels.forEach((panel, i) => panel.toggleAttribute('data-active', i === current))
+      if (focus) tabs[current].focus()
+      const list = tabs[current].parentElement
+      if (list && list.scrollWidth > list.clientWidth) list.scrollTo({ left: tabs[current].offsetLeft - 20, behavior: 'smooth' })
+      if (auto) schedule()
+    }
+    const stop = () => {
+      auto = false
+      window.clearTimeout(timer)
+      root.removeAttribute('data-playing')
+    }
+
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => {
+        stop()
+        show(i)
+      })
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+        event.preventDefault()
+        stop()
+        show(current + (event.key === 'ArrowRight' ? 1 : -1), true)
+      })
+    })
+
+    if (auto) {
+      new IntersectionObserver(([entry]) => {
+        if (!auto) return
+        if (entry.isIntersecting) schedule()
+        else {
+          window.clearTimeout(timer)
+          root.removeAttribute('data-playing')
+        }
+      }).observe(root)
+    }
+  }
+</script>
