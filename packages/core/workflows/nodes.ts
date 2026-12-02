@@ -59,6 +59,8 @@ export const conditionRule = z.discriminatedUnion('field', [
   flagRule('reviewed'),
   /** Whether a Slack message went to a direct message rather than a channel. */
   flagRule('slack_dm'),
+  /** Whether it was night (10 PM to 7 AM) where someone the Slack message was for is: its DM's other person or those @mentioned. */
+  flagRule('their_night'),
   flagRule('quiet_hours'),
 ]);
 export type ConditionRule = z.infer<typeof conditionRule>;

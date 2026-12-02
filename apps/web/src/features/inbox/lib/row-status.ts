@@ -1,5 +1,6 @@
 import {
-  checkLabel, claimNotes, claimStateLabels, commentOperation, displayTitle, failureStands, itemResolved, openClaimAlarm, plainPreview, slackToMarkdown,
+  checkLabel, claimNotes, claimStateLabels, commentOperation, displayTitle, failureStands, itemResolved, openClaimAlarm, plainPreview, postedSecret,
+  repeatStands, slackToMarkdown, timesText,
   type Action, type ClaimCheck, type ClaimState,
 } from '@reno/core';
 import type { Tone } from '@reno/ui';
@@ -29,6 +30,8 @@ export function rowStatus(item: Action): StatusChip[] {
   const database = item.app === 'database';
   const problems: (StatusChip | false | undefined)[] = [
     database && item.refs.destructive && { label: 'Deletes data', tone: 'bad' },
+    // A key people can read: amber like every problem; red stays for what destroys data.
+    postedSecret(item) && { label: 'Posted a secret', tone: 'warn' },
     // A failure Reno is sure of; one the agent redid, or one a later command may have caused, is quiet history.
     failureStands(item) && { label: 'Failed', tone: 'warn' },
     item.result === 'error' && item.redoneBy && { label: 'Done on retry', tone: 'mute' },
@@ -36,10 +39,13 @@ export function rowStatus(item: Action): StatusChip[] {
     openClaimAlarm(item) && { label: claimStateLabels[item.claimState!], tone: 'warn', claim: true },
     item.claimState === 'partly' && { label: claimStateLabels.partly, tone: 'warn', claim: true },
     Boolean(item.sentryOutcome?.events) && { label: 'New events', tone: 'warn' },
+    repeatStands(item) && { label: `Posted ${timesText(item.repeats!.count)}`, tone: 'warn' },
     Boolean(item.workflowFlag && !item.reviewed) && { label: 'Flagged', tone: 'warn' },
     database && !item.refs.destructive && item.refs.environment === 'production' && { label: 'Production', tone: 'warn' },
     item.result === 'ok' && operationChip(item),
     itemResolved(item) && { label: 'Resolved', tone: 'mute' },
+    // One of a loop's later copies: the first one carries the problem.
+    Boolean(item.repeatOf) && { label: `Copy ${item.repeatOf!.n}`, tone: 'mute' },
   ];
   const found = problems.filter((chip): chip is StatusChip => Boolean(chip));
   if (found.length) return found;

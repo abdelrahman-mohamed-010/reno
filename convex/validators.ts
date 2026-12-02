@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { databases } from '../packages/core/database';
 import { operationKinds, operationServices } from '../packages/core/operations';
+import { secretTypes } from '../packages/core/secrets';
 
 export const workspaceId = v.optional(v.id('workspaces'));
 export const folderStatus = v.union(v.literal('pending'), v.literal('linked'), v.literal('missing'), v.literal('conflict'));
@@ -36,10 +37,13 @@ export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: t
   // A money or production change: which service, and what it risks.
   service: v.optional(v.union(...operationServices.map((name) => v.literal(name)))), operation: v.optional(v.union(...operationKinds.map((name) => v.literal(name)))),
 });
+/** A kind of key found in what the agent sent to people (packages/core/secrets.ts). Never the key. */
+export const secretType = v.union(...secretTypes.map((type) => v.literal(type)));
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
   error: text, result: v.optional(result), resultUnsure: v.optional(v.boolean()), refs, agent: v.optional(markedAgent),
+  secretTypes: v.optional(v.array(secretType)),
 });
 // Retired claims feature. Its rows stay valid until the 14-day retention removes them; nothing writes them now.
 const legacyVerdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
@@ -90,7 +94,9 @@ export const action = v.object({
   claimResolved: v.optional(v.object({ at: v.number(), reason: resolvedReason })),
   // The AI was busy or unreachable: when the read is tried again, and why ("Google Gemini is busy right now").
   claimRetry: v.optional(v.object({ at: v.number(), reason: v.string() })),
-  slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
+  // `zones`: the time zones of the people it was for (the DM's other person, those @mentioned), when Slack shares them.
+  slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })),
+    zones: v.optional(v.array(v.object({ id: v.string(), name: v.string(), tz: v.string() }))) })),
   // Who undid it: you from the inbox, or a workflow's Undo step (`runId`). Rows from before this was recorded have neither.
   undone: v.optional(v.object({ at: v.number(), note: text, by: v.optional(v.union(v.literal('you'), v.literal('workflow'))), runId: text })),
   live: v.optional(liveState),
@@ -105,6 +111,11 @@ export const action = v.object({
   note: v.optional(v.object({ text: v.string(), at: v.number() })),
   // Out of Needs attention until `until`, or sooner once its claim checks finish (`untilChecks`). `job` wakes it.
   snoozed: v.optional(v.object({ until: v.number(), untilChecks: v.optional(v.boolean()), job: v.optional(v.id('_scheduled_functions')) })),
+  // Kinds of key the agent posted (packages/core/secrets.ts).
+  secretTypes: v.optional(v.array(secretType)),
+  // The same message posted again in one place (packages/core/repeats.ts): on the first copy, the count; on the others, the first.
+  repeats: v.optional(v.object({ count: v.number(), lastAt: v.number(), clearedAt: v.optional(v.number()) })),
+  repeatOf: v.optional(v.object({ actionId: v.string(), n: v.number() })),
 });
 export const claimCheck = v.object({
   name: v.string(),

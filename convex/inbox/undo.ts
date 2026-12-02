@@ -3,9 +3,10 @@
 // The work itself is in lib/undo.ts, shared with the workflow Undo step. What Undo sees of a comment or Slack message
 // (still there, edited by someone, already deleted) and what it deletes is recorded on the item (lib/live.ts).
 import { ConvexError, v } from 'convex/values';
-import { action, internalMutation, internalQuery } from '../_generated/server';
+import { action, internalMutation, internalQuery, type ActionCtx } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { providerNames, undoPlan } from '../../packages/core/index';
+import type { Id } from '../_generated/dataModel';
+import { providerNames, repeatWindow, undoPlan } from '../../packages/core/index';
 import { requireUser } from '../model/auth';
 import { randomToken } from '../model/crypto';
 import { knownTimeZone } from '../model/preferences';
@@ -105,33 +106,96 @@ export const undo = action({
   args: { workspaceId, actionId: v.string(), editedAt: v.optional(v.number()), timeZone: v.optional(v.string()) },
   handler: async (ctx, { workspaceId, actionId, editedAt, timeZone }): Promise<{ note?: string }> => {
     const userId = await requireUser(ctx);
-    const data = await ctx.runQuery(internal.inbox.undo.undoContext, { userId, workspaceId, actionId });
-    if (!data) throw new ConvexError('This action is unavailable.');
-    const plan = undoPlan(data.item, { timeZone: knownTimeZone(timeZone) });
-    if (!plan) throw new ConvexError('There is nothing to undo for this action.');
-    if (data.item.undone) throw new ConvexError('This was already undone.');
-    if (!plan.ok) throw new ConvexError(plan.reason);
-    if (!data.connection) throw new ConvexError(`Connect ${providerNames[plan.provider]} in this workspace to undo it.`);
-    const lease = randomToken('undo_');
-    const args = { userId, workspaceId, actionId, lease };
-    // Read fresh under the lease: another Undo may have finished meanwhile.
-    const item = await ctx.runMutation(internal.inbox.undo.reserve, args);
-    try {
-      const { note, kind } = await runUndo(item, data.connection, { editedAt, time: { timeZone: knownTimeZone(timeZone) } });
-      // A message Undo deleted, or found already deleted (that's when it returns a note).
-      const deleted = messageKinds.has(kind) ? note ? 'someone' as const : 'reno' as const : undefined;
-      await ctx.runMutation(internal.inbox.undo.markUndone, { ...args, note, deleted });
-      return { note };
-    } catch (error) {
-      // Someone edited it since: the item says so too.
-      if (error instanceof EditedSince) {
-        await ctx.runMutation(internal.inbox.comments.saveLive, {
-          userId, workspaceId, actionId, look: { state: 'edited', editedAt: error.editedAt, text: error.text }, checkedAt: Date.now(),
-        });
-      }
-      throw error;
-    } finally {
-      await ctx.runMutation(internal.inbox.undo.release, args);
+    return undoOne(ctx, { userId, workspaceId, actionId, editedAt, timeZone });
+  },
+});
+
+/** One Undo, looked at again under the item's lease. Shared by Undo and by deleting a loop's extra copies. */
+async function undoOne(ctx: ActionCtx, { userId, workspaceId, actionId, editedAt, timeZone }: {
+  userId: string; workspaceId?: Id<'workspaces'>; actionId: string; editedAt?: number; timeZone?: string;
+}): Promise<{ note?: string }> {
+  const data = await ctx.runQuery(internal.inbox.undo.undoContext, { userId, workspaceId, actionId });
+  if (!data) throw new ConvexError('This action is unavailable.');
+  const plan = undoPlan(data.item, { timeZone: knownTimeZone(timeZone) });
+  if (!plan) throw new ConvexError('There is nothing to undo for this action.');
+  if (data.item.undone) throw new ConvexError('This was already undone.');
+  if (!plan.ok) throw new ConvexError(plan.reason);
+  if (!data.connection) throw new ConvexError(`Connect ${providerNames[plan.provider]} in this workspace to undo it.`);
+  const lease = randomToken('undo_');
+  const args = { userId, workspaceId, actionId, lease };
+  // Read fresh under the lease: another Undo may have finished meanwhile.
+  const item = await ctx.runMutation(internal.inbox.undo.reserve, args);
+  try {
+    const { note, kind } = await runUndo(item, data.connection, { editedAt, time: { timeZone: knownTimeZone(timeZone) } });
+    // A message Undo deleted, or found already deleted (that's when it returns a note).
+    const deleted = messageKinds.has(kind) ? note ? 'someone' as const : 'reno' as const : undefined;
+    await ctx.runMutation(internal.inbox.undo.markUndone, { ...args, note, deleted });
+    return { note };
+  } catch (error) {
+    // Someone edited it since: the item says so too.
+    if (error instanceof EditedSince) {
+      await ctx.runMutation(internal.inbox.comments.saveLive, {
+        userId, workspaceId, actionId, look: { state: 'edited', editedAt: error.editedAt, text: error.text }, checkedAt: Date.now(),
+      });
     }
+    throw error;
+  } finally {
+    await ctx.runMutation(internal.inbox.undo.release, args);
+  }
+}
+
+/** At most this many copies are deleted in one go; a longer loop is finished with another press. */
+const copiesPerRun = 50;
+
+/**
+ * The extra copies of a loop (packages/core/repeats.ts), oldest first: the later copies that name this item as their
+ * first, still there as far as Reno knows. Null when the item isn't the first copy of a loop.
+ */
+export const repeatCopies = internalQuery({
+  args: { userId: v.string(), workspaceId, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const first = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!first || first.workspaceId !== workspaceId || !first.repeats) return null;
+    // Each copy came at most repeatWindow after the one before it, so none is later than the last one plus that.
+    const rows = await ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) =>
+      q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', first.sessionId).gt('at', first.at).lte('at', first.repeats!.lastAt + repeatWindow))
+      .take(1000);
+    return rows.filter((row) => row.repeatOf?.actionId === first.id && !row.undone && row.live?.state !== 'deleted').map((row) => row.id);
+  },
+});
+
+/** The loop's extra copies are gone: the first copy leaves Needs attention, with when, for the record. */
+export const clearRepeats = internalMutation({
+  args: { userId: v.string(), workspaceId, actionId: v.string() },
+  handler: async (ctx, { userId, workspaceId, actionId }) => {
+    const first = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!first || first.workspaceId !== workspaceId || !first.repeats) return;
+    await ctx.db.patch('actions', first._id, { repeats: { ...first.repeats, clearedAt: Date.now() }, reviewed: true });
+  },
+});
+
+/**
+ * Deletes a loop's extra copies, keeping the first. Each is an Undo of its own: looked at again first, and left alone when
+ * someone edited it since. Says how many were deleted, and why any were left.
+ */
+export const undoRepeats = action({
+  args: { workspaceId, actionId: v.string(), timeZone: v.optional(v.string()) },
+  handler: async (ctx, { workspaceId, actionId, timeZone }): Promise<{ deleted: number; left: number; reason?: string }> => {
+    const userId = await requireUser(ctx);
+    const copies = await ctx.runQuery(internal.inbox.undo.repeatCopies, { userId, workspaceId, actionId });
+    if (!copies) throw new ConvexError('This isn’t the first of several copies.');
+    let deleted = 0;
+    let reason: string | undefined;
+    for (const copy of copies.slice(0, copiesPerRun)) {
+      try {
+        await undoOne(ctx, { userId, workspaceId, actionId: copy, timeZone });
+        deleted += 1;
+      } catch (error) {
+        reason ??= error instanceof ConvexError && typeof error.data === 'string' ? error.data : 'Reno couldn’t delete it.';
+      }
+    }
+    const left = copies.length - deleted;
+    if (!left) await ctx.runMutation(internal.inbox.undo.clearRepeats, { userId, workspaceId, actionId });
+    return { deleted, left, reason };
   },
 });

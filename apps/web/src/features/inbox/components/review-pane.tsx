@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import {
   ActivityByline, ActivityCard, ActivityDetail, Blank, Button, Callout, Chip, Hint, IconButton, IconLink, IdentityTag, ItemNote,
 } from '@reno/ui';
-import { displayTitle, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
+import { displayTitle, messageUndoKinds, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useActionMenu } from '../hooks/use-action-menu';
@@ -16,6 +16,7 @@ import { operationChip } from '../lib/row-status';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { snoozeText, useSnooze } from '../hooks/use-snooze';
 import { useUndo } from '../hooks/use-undo';
+import { useRepeats } from '../hooks/use-repeats';
 import { SnoozeMenu } from './snooze-menu';
 import { SessionTimelineSection, type OpenItem } from './session-timeline';
 import { ActivityActionsMenu } from './action-menu';
@@ -24,6 +25,7 @@ import { ClaimsSection, CorrectionConfirm } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
 import { DetailsSection } from './details-section';
 import { NeedsYou } from './needs-you';
+import { RepeatsConfirm } from './repeats-confirm';
 import { Record } from './record';
 import { UndoTool } from './undo-tool';
 import { ActivitySkeleton } from './skeletons';
@@ -54,10 +56,11 @@ function changeChip(item: Action, status: Review['status']) {
  * what happened to it since, what it said about PRs and tickets, the session around it, and the details, folded away.
  * The actions stay in a bar at the bottom.
  */
-function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem, note, menu, snooze, claims }: {
+function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem, note, menu, snooze, claims, undo, repeats }: {
   item: Action; session?: Session; review: Review; sessionHref?: string; onSessionLink?: () => void; openItem: OpenItem;
   note: ReturnType<typeof useItemNote>; menu: ReturnType<typeof useActionMenu>;
   snooze: ReturnType<typeof useSnooze>; claims: ReturnType<typeof useClaims>;
+  undo: ReturnType<typeof useUndo>; repeats: ReturnType<typeof useRepeats>;
 }) {
   const message = useMessage(item, review.content, review.workspaceId);
   const { status } = review;
@@ -66,8 +69,14 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
   // The most useful action for what needs you: post the correction for what didn't match, or ask the agent to fix a failure.
   const correctable = review.needs?.lines.some(({ key }) => key === 'false')
     ? claims.claims?.find((claim) => claim.state === 'false' && !claim.resolved && claims.correction(claim).ready) : undefined;
-  const action = correctable ? { label: 'Post the correction…', icon: 'send' as const, run: () => claims.askToPost(correctable.id) }
-    : review.failed && review.needs && menu.copyPrompt ? { label: 'Copy a prompt to fix it', icon: 'terminal' as const, run: menu.copyPrompt } : undefined;
+  // A posted key first: deleting it (then replacing the key) is the most urgent. Undo's own confirm asks.
+  const needs = (key: string) => review.needs?.lines.some((line) => line.key === key);
+  const deletesKey = needs('secret') && !item.undone && undo.plan && messageUndoKinds.has(undo.plan.kind) ? undo.plan : undefined;
+  const action = deletesKey ? { label: `${deletesKey.label}…`, icon: 'trash' as const, run: undo.ask }
+    : correctable ? { label: 'Post the correction…', icon: 'send' as const, run: () => claims.askToPost(correctable.id) }
+      : needs('repeats') && repeats.ready && repeats.extra > 0
+        ? { label: repeats.extra === 1 ? 'Delete the extra copy…' : `Delete the ${repeats.extra} extra copies…`, icon: 'trash' as const, run: repeats.ask }
+        : review.failed && review.needs && menu.copyPrompt ? { label: 'Copy a prompt to fix it', icon: 'terminal' as const, run: menu.copyPrompt } : undefined;
   return <ActivityCard key={item.id} title={review.title} destination={review.destination} facts={review.facts}
     byline={<ActivityByline agent={review.agent} date={review.date} time={review.time}
       identity={sessionHref
@@ -95,6 +104,7 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
     <DetailsSection details={review.details}/>
     <ConnectNudge item={item}/>
     <CorrectionConfirm state={claims}/>
+    <RepeatsConfirm repeats={repeats}/>
   </ActivityCard>;
 }
 
@@ -127,6 +137,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   const review = useReviewPane(item, session);
   const note = useItemNote(item);
   const undo = useUndo(item, review?.workspaceId);
+  const repeats = useRepeats(item, review?.workspaceId);
   const menu = useActionMenu(item, review?.claims, review?.source?.href);
   const snooze = useSnooze(item, review?.claims, onSnoozed);
   const claims = useClaims(item, review?.claims, review?.workspaceId);
@@ -135,7 +146,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   useItemCommands({ item, advance, onReview, onMove: pager?.onMove, onShow, note, undo, menu, snooze, source: review?.source });
   const body = item && review
     ? <ItemBody key={item.id} item={item} session={session} review={review} sessionHref={sessionHref} onSessionLink={onSessionLink} openItem={openItem}
-      note={note} menu={menu} snooze={snooze} claims={claims}/>
+      note={note} menu={menu} snooze={snooze} claims={claims} undo={undo} repeats={repeats}/>
     : loading ? <ActivitySkeleton/>
       : <Blank icon="inbox" label="No item selected"/>;
 

@@ -1,6 +1,8 @@
 // What the item detail says, in plain words, from the item alone: where it happened, one line for its result and how it
 // is now, what needs you, and what happened to the message since. Pure, so it can be tested without a page.
-import { commentOperation, flagReasons, itemResolved, providerNames, providers, slackId, type Action, type Provider } from '@reno/core';
+import {
+  commentOperation, flagReasons, itemResolved, providerNames, providers, repeatNoun, secretLabels, secretRotateLinks, secretText, slackId, timesText, type Action, type Provider,
+} from '@reno/core';
 import type { IconName } from '@reno/ui';
 import { agoOf, timeOf } from '@/lib/format';
 import { resolvedLabel, type ActionClaims, type EarlierClaims } from './claims';
@@ -116,7 +118,8 @@ export function statusLine(item: Item, { now = Date.now(), clock = timeOf, looki
   return { tone: 'ok', icon: 'good', text: looking ? `${done} · looking whether it’s still there…` : done };
 }
 
-export type NeedLine = { key: string; text: string; detail?: string; fix?: { label: string; href: 'rules' } };
+/** `fix`: a page in Reno that changes why. `link`: where to do something outside Reno, such as replacing a key. */
+export type NeedLine = { key: string; text: string; detail?: string; fix?: { label: string; href: 'rules' }; link?: { label: string; href: string } };
 export type NeedsYou = { tone: 'bad' | 'warn'; lines: NeedLine[] };
 
 /** What failed, and where its error is: "The push failed. Git said:" */
@@ -138,6 +141,34 @@ function checkProvider(name: string, issue?: string): Provider {
   return 'github';
 }
 
+/** What the agent sent, as a thing: "This comment", "This Slack message", "This pull request". */
+function sentThing(item: Pick<Action, 'app' | 'type'>) {
+  if (item.app === 'slack') return item.type === 'file_share' ? 'This Slack file post' : 'This Slack message';
+  if (commentOperation(item)) return 'This comment';
+  if (item.app === 'github') return item.type === 'pr_review' ? 'This review' : 'This pull request';
+  if (item.app === 'linear') return 'This issue';
+  return 'What the agent sent';
+}
+
+/**
+ * A key the agent posted: what it was, and what to do. Deleting the message doesn't make the key safe, since anyone who
+ * saw it may have copied it, so replacing the key is always part of it.
+ */
+function secretLine(item: Item & Pick<Action, 'secretTypes'>): NeedLine {
+  const types = item.secretTypes ?? [];
+  const what = secretText(types);
+  const link = types.length === 1 ? secretRotateLinks[types[0]] : undefined;
+  // The found thing's own word ("token", "key", "password"); several are "keys".
+  const noun = types.length === 1 ? secretLabels[types[0]].split(' ').at(-1)! : 'keys';
+  const thing = sentThing(item);
+  if (item.undone || item.live?.state === 'deleted') {
+    return { key: 'secret', text: `${thing} contained ${what}. It’s deleted now, but anyone who saw it can still use the ${noun}, so replace it.`, link };
+  }
+  const unsure = item.result === 'error' ? ' The call returned an error, but it may have gone through.' : '';
+  const it = thing.startsWith('This ') ? `the ${thing.slice('This '.length).toLowerCase()}` : 'it';
+  return { key: 'secret', text: `${thing} contains ${what}. Anyone who can read it can use the ${noun}, so delete ${it} and replace the ${noun}.${unsure}`, link };
+}
+
 function claimSentence(state: 'false' | 'broke_later', claims?: ActionClaims) {
   const open = claims?.filter((claim) => claim.state === state && !claim.resolved) ?? [];
   if (open.length === 1) {
@@ -155,11 +186,16 @@ function claimSentence(state: 'false' | 'broke_later', claims?: ActionClaims) {
  * Why the item is in Needs attention now, one plain sentence per reason, or nothing when it isn't (reviewed, snoozed,
  * or nothing needs a look). Failures carry the tool's own error.
  */
-export function needsYou(item: Item & Pick<Action, 'error' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'claimResolved' | 'workflowFlag'>, claims?: ActionClaims): NeedsYou | undefined {
+export function needsYou(item: Item & Pick<Action, 'error' | 'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'claimResolved' | 'workflowFlag' | 'secretTypes' | 'repeats' | 'at'>, claims?: ActionClaims): NeedsYou | undefined {
   if (item.snoozed) return undefined;
   const reasons = flagReasons(item);
   if (!reasons.length) return undefined;
   const lines = reasons.map((reason): NeedLine => {
+    if (reason.by === 'reno' && reason.label === 'posted a secret') return secretLine(item);
+    if (reason.by === 'reno' && reason.label === 'posted it again') {
+      const { count, lastAt } = item.repeats!;
+      return { key: 'repeats', text: `The agent posted the same ${repeatNoun(item)} here ${timesText(count)}, from ${timeOf(item.at)} to ${timeOf(lastAt)}. Each copy notified people again.` };
+    }
     if (reason.by === 'reno' && reason.label === 'failed write') return { key: 'failed', text: failedText(item), detail: item.error || undefined };
     if (reason.by === 'reno' && reason.label === 'false claim') return { key: 'false', text: claimSentence('false', claims) };
     if (reason.by === 'reno' && reason.label === 'claim stopped holding') return { key: 'broke', text: claimSentence('broke_later', claims) };
@@ -197,8 +233,15 @@ export type HistoryEntry = { key: string; icon: IconName; text: string; link?: {
  * What happened to the record after it was captured, besides how it is now (the status line says that): the agent's
  * own edits, and what an earlier version said; your edits in Reno; and, on the agent's delete, what it deleted.
  */
-export function historyOf(item: Pick<Action, 'agentEdit' | 'commentEdit' | 'deletes' | 'githubConfirmed'>, earlier: EarlierClaims = [], clock: Clock = timeOf): HistoryEntry[] {
+export function historyOf(item: Pick<Action, 'agentEdit' | 'commentEdit' | 'deletes' | 'githubConfirmed'> & Partial<Pick<Action, 'app' | 'repeatOf' | 'repeats'>>,
+  earlier: EarlierClaims = [], clock: Clock = timeOf): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
+  // One of several identical copies the agent posted here: which one, and the first, where the extras can be deleted.
+  if (item.repeatOf) {
+    entries.push({ key: 'repeat', icon: 'redo', text: `Copy ${item.repeatOf.n} of the same ${repeatNoun({ app: item.app ?? 'other' })}: the agent posted these words here before.`,
+      link: { label: 'Open the first', actionId: item.repeatOf.actionId } });
+  }
+  if (item.repeats?.clearedAt) entries.push({ key: 'repeats-cleared', icon: 'trash', text: `You deleted the extra copies at ${clock(item.repeats.clearedAt)}.` });
   // Its call failed after it ran, and GitHub showed it done: why it reads as done.
   if (item.githubConfirmed) {
     entries.push({ key: 'confirmed', icon: 'good',

@@ -26,8 +26,9 @@ export const nameTarget = internalQuery({
 
 export const saveNames = internalMutation({
   args: { userId: v.string(), workspaceId, actionId: v.string(), connectionId: v.id('integrations'), encryptedToken: v.string(),
-    channel: v.optional(v.string()), people: v.array(v.object({ id: v.string(), name: v.string() })) },
-  handler: async (ctx, { userId, workspaceId, actionId, connectionId, encryptedToken, channel, people }) => {
+    channel: v.optional(v.string()), people: v.array(v.object({ id: v.string(), name: v.string() })),
+    zones: v.optional(v.array(v.object({ id: v.string(), name: v.string(), tz: v.string() }))) },
+  handler: async (ctx, { userId, workspaceId, actionId, connectionId, encryptedToken, channel, people, zones = [] }) => {
     const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
     const connection = await ctx.db.get('integrations', connectionId);
     if (!item || item.workspaceId !== workspaceId || item.app !== 'slack' || connection?.encryptedToken !== encryptedToken) return false;
@@ -42,7 +43,11 @@ export const saveNames = internalMutation({
       'Scheduled a Slack message': `Scheduled a message ${person ? `to ${person}` : `in ${name}`}`,
     };
     const title = name ? renamed[item.title] ?? item.title : item.title;
-    await ctx.db.patch('actions', item._id, { slackNames: { channel: name, people: [...knownPeople.values()] }, title, destination: name ?? item.destination });
+    const knownZones = new Map([...(item.slackNames?.zones ?? []), ...zones].map((zone) => [zone.id, zone]));
+    await ctx.db.patch('actions', item._id, {
+      slackNames: { channel: name, people: [...knownPeople.values()], ...knownZones.size ? { zones: [...knownZones.values()].slice(0, 20) } : {} },
+      title, destination: name ?? item.destination,
+    });
     return true;
   },
 });
@@ -119,13 +124,17 @@ async function lookupSlackNames(ctx: ActionCtx, scope: { userId: string; workspa
     Promise.all(item.mentions.map((id) => readSlackMember(token, id))),
   ]);
   const names = people.flatMap(({ member }) => member ? [{ id: member.id, name: member.name }] : []);
+  // Whose local time a message reached: the DM's other person and those @mentioned, when Slack shares their time zone.
+  const zones = [found.recipient, ...people.map(({ member, tz }) => member && { ...member, tz })]
+    .flatMap((person) => person?.tz ? [{ id: person.id, name: person.name, tz: person.tz }] : []);
   if (found.channel || names.length) {
     const saved = await ctx.runMutation(internal.integrations.slackDirectory.saveNames, {
-      ...scope, connectionId: connection._id, encryptedToken: connection.encryptedToken, channel: found.channel, people: names,
+      ...scope, connectionId: connection._id, encryptedToken: connection.encryptedToken, channel: found.channel, people: names, zones,
     });
     if (!saved) return { error: 'The Slack connection changed. Try the lookup again.' };
   }
-  return found;
+  // The name or why not, as before: who the DM was with and their time zone stay on the item.
+  return { ...found.channel !== undefined && { channel: found.channel }, ...found.error !== undefined && { error: found.error } };
 }
 
 export const resolveNames = internalAction({

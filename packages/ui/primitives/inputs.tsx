@@ -43,8 +43,8 @@ export function Select({ label, value, onChange, options, compact }: {
   return <SelectPrimitive.Root value={value} onValueChange={onChange} required={required} disabled={disabled}>
     <SelectPrimitive.Trigger id={id} className={`uiSelect ${compact ? 'compact' : ''}`} aria-label={label}
       aria-describedby={describedBy} aria-invalid={invalid}>
-      {compact && value === 'all' ? label : <SelectPrimitive.Value placeholder={label}/>}
-      <SelectPrimitive.Icon><Icon name="down" size={12}/></SelectPrimitive.Icon>
+      {compact && value === 'all' ? <span className="uiSelectValue">{label}</span> : <SelectPrimitive.Value className="uiSelectValue" placeholder={label}/>}
+      <SelectPrimitive.Icon className="uiSelectIcon"><Icon name="down" size={12}/></SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
     <SelectPrimitive.Portal><SelectPrimitive.Content className="uiSelectContent" position="popper" sideOffset={5} align="start">
       <SelectPrimitive.Viewport>

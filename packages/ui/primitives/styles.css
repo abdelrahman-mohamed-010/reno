@@ -215,6 +215,16 @@ textarea.uiInput {
   @apply justify-between;
   @apply cursor-pointer;
 }
+/* A long choice ends in "…" inside its box instead of running past it; the arrow always shows. */
+.uiSelectValue {
+  @apply min-w-0;
+  @apply overflow-hidden;
+  @apply text-ellipsis;
+}
+.uiSelectIcon {
+  @apply flex;
+  @apply shrink-0;
+}
 .uiSelect.compact {
   @apply min-h-[26px];
   @apply text-[length:var(--text-sm)];

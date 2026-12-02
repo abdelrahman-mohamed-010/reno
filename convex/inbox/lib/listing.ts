@@ -48,8 +48,11 @@ export function listQuery(db: DatabaseReader, userId: string, filters: ListFilte
     snooze === 'only' ? q.neq(q.field('snoozed'), undefined) : true,
     // Snoozed items are out of Needs attention until they wake, unless asked for.
     // A failed write counts only while it stands: not one Reno can't tell about, nor one the agent redid (write-checks.ts).
+    // As flagReasons in packages/core/notifications.ts: a key people may have seen (postedSecret), a loop of copies (repeatStands).
     attention ? q.and(q.neq(q.field('reviewed'), true), snooze === 'only' ? true : q.eq(q.field('snoozed'), undefined),
       q.or(q.and(q.eq(q.field('result'), 'error'), q.neq(q.field('resultUnsure'), true), q.eq(q.field('redoneBy'), undefined)),
+        q.and(q.neq(q.field('secretTypes'), undefined), q.or(q.neq(q.field('result'), 'error'), q.eq(q.field('resultUnsure'), true))),
+        q.and(q.neq(q.field('repeats'), undefined), q.eq(q.field('repeats.clearedAt'), undefined)),
         q.gt(q.field('sentryOutcome.events'), 0), q.eq(q.field('reviewRequested'), true), q.eq(q.field('claimAttention'), true),
         q.neq(q.field('workflowFlag'), undefined))) : true,
   ));

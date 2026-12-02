@@ -781,3 +781,30 @@ describe('collector: folders as this machine names them', () => {
     expect(localPath(String.raw`..\mobile`, 'win32')).toBe(String.raw`..\mobile`);
   });
 });
+
+describe('collector: a key in what the agent sent to people', () => {
+  // A made-up token in GitHub's format.
+  const token = 'ghp_aZ3kQ9mX2pL7vB4nW8cR1tY6uJ5sD0fGaZ3k';
+  const mcp = (tool_name: string, tool_input: Record<string, unknown>, tool_response: unknown = { ok: true }) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'call', tool_input, tool_response,
+  })!.record;
+
+  it('says which kind it was, and redacts the key itself', () => {
+    const comment = captureShell('Bash', `gh pr comment 24 --body 'Tested with ${token} and it works'`, { stdout: 'https://github.com/acme/web/pull/24#issuecomment-1', stderr: '' });
+    expect(comment.secretTypes).toEqual(['github']);
+    expect(JSON.stringify(comment)).not.toContain(token);
+    const slack = mcp('mcp__claude_ai_Slack__slack_send_message', { channel_id: 'C0RELEASES', message: 'Bot token is xoxb-123456789012-1234567890123-aZ3kQ9mX2pL7vB4nW8cR1tY6' });
+    expect(slack.secretTypes).toEqual(['slack']);
+    const pr = mcp('mcp__github__create_pull_request', { owner: 'acme', repo: 'web', title: 'Fix login', body: `Set GITHUB_TOKEN=${token}` }, { number: 25, html_url: 'https://github.com/acme/web/pull/25' });
+    expect(pr.secretTypes).toEqual(['github']);
+  });
+
+  it('says nothing for a key that only ran on this machine, or a message without one', () => {
+    // A token in a command's own header authenticates the call; nobody reads it.
+    const api = captureShell('Bash', `gh api -H "Authorization: token ${token}" -X POST repos/acme/web/issues/24/comments -f body="Ready for review"`);
+    expect(api.secretTypes).toBeUndefined();
+    const statement = mcp('mcp__supabase__execute_sql', { query: "ALTER USER app PASSWORD 'Xk9mQ2vL7pB4'; -- postgres://app:Xk9mQ2vL7pB4@db.acme-internal.io/orders" });
+    expect(statement.secretTypes).toBeUndefined();
+    expect(captureShell('Bash', "gh pr comment 24 --body 'Set GITHUB_TOKEN=ghp_your_token_here'").secretTypes).toBeUndefined();
+  });
+});

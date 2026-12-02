@@ -2,7 +2,7 @@
 import { actionCaptureRule, type CaptureRule } from '../capture-rules';
 import type { ClaimCheck, ClaimState } from '../claims';
 import { attentionReason, slackMentions } from '../notifications';
-import { slackConversation } from '../slack';
+import { slackConversation, slackLocalTimes } from '../slack';
 import { failureStands } from '../write-checks';
 import type { Action } from '../index';
 import type { Condition, ConditionField, ConditionRule, EventSubject, WorkflowAgent, WorkflowApp } from './nodes';
@@ -22,13 +22,15 @@ export type WorkflowFacts = {
   slackDm?: boolean;
   /** People @mentioned in a Slack message. */
   mentions?: string[];
+  /** Night where someone a Slack message was for is (slack.ts). Unknown until Reno has their time zones. */
+  theirNight?: boolean;
   /** What the agent wrote: the message, comment, pull request or database statement. */
   text?: string;
   claimState?: ClaimState; failedChecks?: string[]; needsAttention?: boolean; reviewed?: boolean; quietHours: boolean;
 };
 
 type FactItem = Pick<Action, 'app' | 'type' | 'title' | 'destination' | 'result' | 'resultUnsure' | 'redoneBy' | 'agent' | 'refs' | 'content' | 'slackNames' | 'reviewed' |
-  'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag'>;
+  'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag' | 'secretTypes' | 'repeats'> & { at?: number };
 
 export function workflowFacts({ item, claim, quiet }: {
   item?: FactItem;
@@ -38,6 +40,7 @@ export function workflowFacts({ item, claim, quiet }: {
   const repositories = [...new Set([item?.refs.repo, ...claim?.checks.map((check) => check.args?.repo) ?? []]
     .flatMap((repo) => repo ? [repo.toLowerCase()] : []))];
   const slack = item && slackPlace(item);
+  const reached = item?.app === 'slack' && item.at !== undefined ? slackLocalTimes({ at: item.at, slackNames: item.slackNames }) : [];
   return {
     quietHours: quiet,
     ...repositories.length ? { repositories } : {},
@@ -51,6 +54,7 @@ export function workflowFacts({ item, claim, quiet }: {
       ...(slack.id || slack.name) && { slackChannel: { id: slack.id, name: slack.name } },
       ...slack.dm !== undefined && { slackDm: slack.dm },
       ...item?.content !== undefined && { mentions: slackMentions(item.content) },
+      ...reached.length ? { theirNight: reached.some(({ night }) => night) } : {},
     },
     ...claim && { claimState: claim.state, failedChecks: claim.checks.filter((check) => check.state === 'fails').map((check) => check.name) },
   };
@@ -79,7 +83,7 @@ function slackPlace(item: FactItem): { id?: string; name?: string; dm?: boolean 
 /** What a rule needs the event to carry. */
 export const ruleNeeds: Record<ConditionField, EventSubject | undefined> = {
   app: 'item', category: 'item', result: 'item', agent: 'item', repository: 'item', organization: 'item', branch: 'item', slack_channel: 'item',
-  slack_mention: 'item', slack_dm: 'item', text: 'item', needs_attention: 'item', reviewed: 'item',
+  slack_mention: 'item', slack_dm: 'item', their_night: 'item', text: 'item', needs_attention: 'item', reviewed: 'item',
   claim_state: 'claim', failed_check: 'claim', quiet_hours: undefined,
 };
 
@@ -133,7 +137,7 @@ function ruleHit(rule: ListRule, facts: WorkflowFacts): boolean | undefined {
 export function ruleMatches(rule: ConditionRule, facts: WorkflowFacts): boolean {
   if (!('values' in rule)) {
     const value = rule.field === 'quiet_hours' ? facts.quietHours : rule.field === 'reviewed' ? facts.reviewed
-      : rule.field === 'slack_dm' ? facts.slackDm : facts.needsAttention;
+      : rule.field === 'slack_dm' ? facts.slackDm : rule.field === 'their_night' ? facts.theirNight : facts.needsAttention;
     if (value === undefined) return false;
     return rule.op === 'is' ? value : !value;
   }

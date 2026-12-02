@@ -2,7 +2,7 @@
 // archived and the new text is read again), and a delete of a GitHub or Linear comment is linked to it, in either order.
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { claimAlarm, claimResolution, commentOperation, redact, type Action, type ClaimCheck, type Settings } from '../../../packages/core/index';
+import { claimAlarm, claimResolution, commentOperation, redact, secretTypes, type Action, type ClaimCheck, type Settings } from '../../../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearReviewComment } from '../../../packages/core/comments';
 import { archiveClaims, currentClaims, queueClaims, refreshAction } from '../../claims/lib/queue';
 
@@ -42,6 +42,15 @@ async function sameSource(ctx: MutationCtx, scope: Pick<Doc<'actions'>, 'userId'
   });
 }
 
+/**
+ * Keys found in any version of a message: one the agent edits out was still seen before the edit, and GitHub keeps
+ * a comment's edit history.
+ */
+const keysOf = (...items: Pick<Action, 'secretTypes'>[]) => {
+  const found = new Set(items.flatMap((item) => item.secretTypes ?? []));
+  return found.size ? { secretTypes: secretTypes.filter((type) => found.has(type)) } : {};
+};
+
 export async function mergeCapturedMessage(ctx: MutationCtx, scope: Pick<Doc<'actions'>, 'userId' | 'workspaceId'>, action: Action, settings: Settings) {
   const operation = messageOperation(action);
   if (operation !== 'post' && operation !== 'edit') return;
@@ -54,7 +63,7 @@ export async function mergeCapturedMessage(ctx: MutationCtx, scope: Pick<Doc<'ac
     await ctx.db.patch('actions', previousEdit._id, {
       at: action.at, sessionId: action.sessionId, tool: action.tool, type: action.type, title: action.title, agent: action.agent,
       destination: previousEdit.slackNames?.channel ?? action.destination, refs: action.refs,
-      reviewRequested: previousEdit.reviewRequested ?? action.reviewRequested,
+      reviewRequested: previousEdit.reviewRequested ?? action.reviewRequested, ...keysOf(previousEdit, action),
       agentEdit: { at: previousEdit.at, tool: previousEdit.tool, sessionId: previousEdit.sessionId, ...previousEdit.agentEdit, original: action.content },
     });
     return { id: previousEdit.id };
@@ -71,7 +80,7 @@ export async function mergeCapturedMessage(ctx: MutationCtx, scope: Pick<Doc<'ac
     original: item.agentEdit ? item.agentEdit.original : item.content,
   };
   await ctx.db.patch('actions', item._id, {
-    agentEdit, content, commentEdit: undefined,
+    agentEdit, content, commentEdit: undefined, ...keysOf(item, action),
     ...(action.reviewRequested && { reviewRequested: true }),
     ...(changed && { reviewed: false, claimState: undefined, claimAttention: undefined, claimCount: undefined, claimNote: undefined, claimResolved: undefined }),
   });

@@ -12,6 +12,9 @@ export type UndoKind =
 /** Undo kinds that put something back (reopen, unresolve) instead of removing it: their buttons aren't red. */
 export const restoringKinds = new Set<UndoKind>(['github_pr_reopen', 'github_issue_reopen', 'sentry_unresolve']);
 
+/** Undo kinds that delete a message the agent sent (a comment, a Slack message): the message, and what it said, is gone. */
+export const messageUndoKinds: ReadonlySet<UndoKind> = new Set<UndoKind>(['github_comment', 'github_review_comment', 'linear_comment', 'slack_message']);
+
 /**
  * The pull request or issue the agent closed: its repository and number, from the tool's own input or the link GitHub
  * gave. Undefined when Reno can't be sure which one, such as a link to a different repository than the one it named.

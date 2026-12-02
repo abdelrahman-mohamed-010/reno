@@ -52,6 +52,15 @@ const templates: WorkflowTemplate[] = [
     ]),
   },
   {
+    id: 'messages-at-night', group: 'Alerts', name: 'Heads-up when an agent messages people at night',
+    description: 'When an agent sends a Slack message during your quiet hours, or at night (10 PM to 7 AM) for the person it messaged: put it in Needs attention. Their night needs Slack connected, so Reno knows their time zone.',
+    build: () => flow([
+      { type: 'trigger.action', settings: { apps: ['slack'], categories: ['slack_message'] } },
+      { type: 'logic.filter', settings: { condition: { match: 'any', rules: [{ field: 'their_night', op: 'is' }, { field: 'quiet_hours', op: 'is' }] } } },
+      { type: 'act.mark', settings: { as: 'attention' } },
+    ]),
+  },
+  {
     id: 'guard-database-changes', group: 'Alerts', name: 'Guard production database changes',
     description: 'When an agent deletes data or changes a production database: put it in Needs attention and alert a channel at once, even during quiet hours. Deleted or dropped data also emails you. Still not reviewed after 30 minutes: a reminder in the alert’s thread.',
     build: () => branches([

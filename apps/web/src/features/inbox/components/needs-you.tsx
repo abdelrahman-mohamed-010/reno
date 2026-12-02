@@ -11,8 +11,11 @@ export const needsActionId = 'needs-action';
  */
 export function NeedsYou({ needs, resolved, rulesHref, action }: {
   needs?: Needs; resolved?: string; rulesHref: string;
-  /** The most useful action: post the correction for what didn't match, or copy a prompt to fix a failure. */
-  action?: { label: string; icon: 'send' | 'terminal'; run: () => void };
+  /**
+   * The most useful action: post the correction for what didn't match, delete a posted key or a loop's extra copies, or
+   * copy a prompt to fix a failure. Never red here: the confirm it opens is.
+   */
+  action?: { label: string; icon: 'send' | 'terminal' | 'trash'; run: () => void };
 }) {
   return <>
     {needs && <section className="reviewSection" aria-label="What needs you">
@@ -21,6 +24,7 @@ export function NeedsYou({ needs, resolved, rulesHref, action }: {
           {needs.lines.map((line) => <li key={line.key}>
             {line.text}
             {line.fix && <> <Link className="inlineLink" to={rulesHref}>{line.fix.label}</Link></>}
+            {line.link && <> <a className="inlineLink" href={line.link.href} target="_blank" rel="noreferrer">{line.link.label}</a></>}
             {line.detail && <pre className="command">{line.detail}</pre>}
           </li>)}
         </ul>

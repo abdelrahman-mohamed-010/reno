@@ -9,7 +9,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../../_generated/server';
 import { internal } from '../../_generated/api';
 import {
-  claimAlarm, claimResolution, clockTime, editableComment, editRemoved, failureStands, providerNames, redact, slackTextForEditing,
+  claimAlarm, claimResolution, clockTime, editableComment, editRemoved, failureStands, postedSecret, providerNames, redact, repeatStands, slackTextForEditing,
   type ClaimCheck, type ClaimResolution, type LiveState, type ReaderTime, type SlackMessageTarget, type UndoKind,
 } from '../../../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKey } from '../../../packages/core/comments';
@@ -376,7 +376,7 @@ export const firstLiveLook = (item: Parameters<typeof editableComment>[0] & Para
   editableComment(item) || followUp(item) ? item.at + liveLookOffsets[0] : undefined;
 
 /** In Needs attention, as the inbox lists it (inbox/items.ts). */
-const inNeedsAttention = (item: Doc<'actions'>) => !item.reviewed && !item.snoozed && (failureStands(item) ||
+const inNeedsAttention = (item: Doc<'actions'>) => !item.reviewed && !item.snoozed && (failureStands(item) || postedSecret(item) || repeatStands(item) ||
   (item.sentryOutcome?.events ?? 0) > 0 || item.reviewRequested === true || item.claimAttention === true || item.workflowFlag !== undefined);
 
 /**

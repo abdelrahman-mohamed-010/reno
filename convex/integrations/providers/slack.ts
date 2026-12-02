@@ -26,7 +26,7 @@ export const slackRead = (method: string, token: string, fields: Record<string, 
 export const memberId = /^[UW][A-Z0-9]{5,}$/;
 export const slackMember = z.object({
   id: z.string(), name: z.string().nullish(), real_name: z.string().nullish(), deleted: z.boolean().optional(),
-  is_bot: z.boolean().optional(), is_app_user: z.boolean().optional(),
+  is_bot: z.boolean().optional(), is_app_user: z.boolean().optional(), tz: z.string().nullish(),
   profile: z.object({ display_name: z.string().nullish(), real_name: z.string().nullish() }).nullish(),
 });
 export function directoryMember(row: z.infer<typeof slackMember>): SlackMember | undefined {
@@ -71,19 +71,21 @@ export function channelError(code?: string) {
 // ---------------------------------------------------------------------------------------------
 // Names for the IDs in captured messages
 
-export type SlackNameLookup = { channel?: string; error?: string };
+/** `recipient`: a DM's other person, with their time zone when Slack shares it. */
+export type SlackNameLookup = { channel?: string; error?: string; recipient?: { id: string; name: string; tz?: string } };
+
+/** A time zone name as Slack gives it (America/Los_Angeles), or nothing. */
+const zoneName = (value?: string | null) => value && value.length <= 60 && /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(value) ? value : undefined;
 
 export async function readSlackMember(token: string, id: string, retry = readRetry) {
   const result = slackUserResponse.safeParse(await readJson(slackGet('users.info', token, { user: id }, retry)).catch(() => null));
-  return {
-    member: result.success && result.data.ok && result.data.user?.id === id ? directoryMember(result.data.user) : undefined,
-    code: result.success ? result.data.error : undefined,
-  };
+  const member = result.success && result.data.ok && result.data.user?.id === id ? directoryMember(result.data.user) : undefined;
+  return { member, tz: member ? zoneName(result.success ? result.data.user?.tz : undefined) : undefined, code: result.success ? result.data.error : undefined };
 }
 
 export async function readSlackDmRecipient(token: string, userId: string, retry = readRetry): Promise<SlackNameLookup> {
-  const { member, code } = await readSlackMember(token, userId, retry);
-  if (member) return { channel: `DM with ${member.name}` };
+  const { member, tz, code } = await readSlackMember(token, userId, retry);
+  if (member) return { channel: `DM with ${member.name}`, recipient: { id: member.id, name: member.name, ...tz && { tz } } };
   if (code === 'missing_scope') return { error: 'Allow users:read on the Slack app, then reinstall it.' };
   if (code === 'invalid_auth' || code === 'token_revoked') return { error: 'Slack rejected this token. Replace it in Settings → Integrations → Slack.' };
   return { error: 'The Slack app couldn’t look up this DM recipient. Check that it’s installed in the same Slack workspace.' };
