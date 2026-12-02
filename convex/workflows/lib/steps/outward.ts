@@ -69,7 +69,7 @@ function fallbackRenoUrl(context: RunContext): string | undefined {
 // ---------------------------------------------------------------------------------------------
 // Target resolution (GitHub PR / Issue & linked Linear Issue)
 
-function githubTargetFromAction(action: Pick<Action, 'app' | 'refs'>, pullOnly: boolean): GithubTarget | undefined {
+export function githubTargetFromAction(action: Pick<Action, 'app' | 'refs'>, pullOnly: boolean): GithubTarget | undefined {
   if (action.refs.repo && action.refs.pr && repoPattern.test(action.refs.repo)) {
     return { repo: action.refs.repo, number: action.refs.pr, kind: 'pull' };
   }
@@ -607,7 +607,7 @@ export async function runGithubRequestReviewStep(ctx: ActionCtx, context: Contex
 // ---------------------------------------------------------------------------------------------
 // 4. Convert PR to Draft (GitHub GraphQL convertPullRequestToDraft + optional reason comment)
 
-const convertToDraftMutation = `
+export const convertToDraftMutation = `
   mutation RenoConvertPullRequestToDraft($pullRequestId: ID!) {
     convertPullRequestToDraft(input: { pullRequestId: $pullRequestId }) {
       pullRequest { id number isDraft url }

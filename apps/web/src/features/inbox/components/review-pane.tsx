@@ -7,6 +7,7 @@ import { PendingChanges } from '@/features/workflows';
 import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useActionMenu } from '../hooks/use-action-menu';
 import { useClaims } from '../hooks/use-claims';
+import { usePullRequest } from '../hooks/use-pull-request';
 import { useItemCommands } from '../hooks/use-item-commands';
 import { useMessage } from '../hooks/use-message';
 import { useRecentItem } from '../hooks/use-recent-item';
@@ -25,6 +26,7 @@ import { ClaimsSection, CorrectionConfirm } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
 import { DetailsSection } from './details-section';
 import { NeedsYou } from './needs-you';
+import { PullStateTool, ReviewersTool } from './pull-request-popover';
 import { RepeatsConfirm } from './repeats-confirm';
 import { Record } from './record';
 import { UndoTool } from './undo-tool';
@@ -139,6 +141,7 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
   const undo = useUndo(item, review?.workspaceId);
   const repeats = useRepeats(item, review?.workspaceId);
   const menu = useActionMenu(item, review?.claims, review?.source?.href);
+  const pull = usePullRequest(item);
   const snooze = useSnooze(item, review?.claims, onSnoozed);
   const claims = useClaims(item, review?.claims, review?.workspaceId);
   useRecentItem(item);
@@ -152,7 +155,10 @@ export function ReviewPane({ item, session, loading, expanded, onExpand, viewTit
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && pager} onBack={onBack} toolbar={(item || expanded) && <>
-      {/* Every tool keeps its place from item to item: one that can't run here stays, off, and says why. */}
+      {/* Every tool keeps its place from item to item: one that can't run here stays, off, and says why. The pull request
+          tools (its state, which moves an open one back to draft, and Reviewers) mean something only on a pull request,
+          so they show only there, first, where they move nothing else. */}
+      {item && pull.target && <><PullStateTool pull={pull}/><ReviewersTool pull={pull}/></>}
       {item && (review?.source ? <IconLink icon="arrow" label={review.source.label} href={review.source.href} keys="o"/>
         : <IconButton icon="arrow" label={review?.noSource ?? 'Open'} aria-disabled="true"/>)}
       {item && <UndoTool undo={undo}/>}

@@ -44,6 +44,7 @@ import type * as inbox_lib_listing from "../inbox/lib/listing.js";
 import type * as inbox_lib_live from "../inbox/lib/live.js";
 import type * as inbox_lib_undo from "../inbox/lib/undo.js";
 import type * as inbox_notes from "../inbox/notes.js";
+import type * as inbox_pullRequest from "../inbox/pullRequest.js";
 import type * as inbox_sessions from "../inbox/sessions.js";
 import type * as inbox_snooze from "../inbox/snooze.js";
 import type * as inbox_undo from "../inbox/undo.js";
@@ -156,6 +157,7 @@ declare const fullApi: ApiFromModules<{
   "inbox/lib/live": typeof inbox_lib_live;
   "inbox/lib/undo": typeof inbox_lib_undo;
   "inbox/notes": typeof inbox_notes;
+  "inbox/pullRequest": typeof inbox_pullRequest;
   "inbox/sessions": typeof inbox_sessions;
   "inbox/snooze": typeof inbox_snooze;
   "inbox/undo": typeof inbox_undo;
