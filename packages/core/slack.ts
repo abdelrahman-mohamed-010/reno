@@ -54,9 +54,12 @@ export const slackHistoryScopes = {
 } as const;
 export type SlackHistoryScope = keyof typeof slackHistoryScopes;
 
+/** Optional user scope, only to name a direct message the Slack app isn't in: who it was with. */
+export const slackDmNameScope = 'im:read';
+
 /** Scopes beyond what Reno uses, for the least-privilege warning. */
 export const extraSlackScopes = (scopes: readonly string[]) =>
-  scopes.filter((scope) => scope !== slackWriteScope && !(scope in slackHistoryScopes));
+  scopes.filter((scope) => scope !== slackWriteScope && scope !== slackDmNameScope && !(scope in slackHistoryScopes));
 
 /** What the person sees about their connected Slack account. The token itself never leaves the backend. */
 export type SlackAccount = { id: string; name?: string; scopes: string[]; error?: string; warning?: string; correctionsAsYou: boolean };

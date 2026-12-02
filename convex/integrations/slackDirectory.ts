@@ -4,10 +4,10 @@ import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery, action, internalAction, type ActionCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
-import { slackId, slackMentions, slackUserId, type SlackChannelPage, type SlackDirectoryPage } from '../../packages/core/index';
+import { slackDmNameScope, slackId, slackMentions, slackUserId, type SlackChannelPage, type SlackDirectoryPage } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { decrypt } from '../model/crypto';
-import { availableChannel, channelError, directoryMember, readSlackDestination, readSlackMember, slackChannelsResponse, slackDirectoryResponse, slackRead, slackUserResponse, type SlackNameLookup } from './providers/slack';
+import { availableChannel, channelError, directoryMember, readSlackDestination, readSlackDmAsPerson, readSlackMember, slackChannelsResponse, slackDirectoryResponse, slackRead, slackUserResponse, type SlackNameLookup } from './providers/slack';
 import { workspaceId } from '../validators';
 
 export const nameTarget = internalQuery({
@@ -121,10 +121,11 @@ async function lookupSlackNames(ctx: ActionCtx, scope: { userId: string; workspa
   let token: string;
   try { token = await decrypt(connection.encryptedToken); }
   catch { return { error: 'Reno couldn’t read the Slack token. Replace it in Settings → Integrations → Slack.' }; }
-  const [found, people] = await Promise.all([
+  const [seen, people] = await Promise.all([
     readSlackDestination(token, item.channel),
     Promise.all(item.mentions.map((id) => readSlackMember(token, id))),
   ]);
+  const found = seen.hidden && item.channel ? await dmAsPerson(connection.slackAccount, token, item.channel) ?? seen : seen;
   const names = people.flatMap(({ member }) => member ? [{ id: member.id, name: member.name }] : []);
   // Whose local time a message reached: the DM's other person and those @mentioned, when Slack shares their time zone.
   const zones = [found.recipient, ...people.map(({ member, tz }) => member && { ...member, tz })]
@@ -137,6 +138,22 @@ async function lookupSlackNames(ctx: ActionCtx, scope: { userId: string; workspa
   }
   // The name or why not, as before: who the DM was with and their time zone stay on the item.
   return { ...found.channel !== undefined && { channel: found.channel }, ...found.error !== undefined && { error: found.error } };
+}
+
+/**
+ * A DM the bot isn't in, named with the person's own Slack account when it's added (docs/slack-as-you.md). Without
+ * im:read on it, says what to add; without the account, nothing changes (Reno doesn't ask for a token just for names).
+ */
+async function dmAsPerson(account: { encryptedToken: string; scopes?: string[] } | undefined, botToken: string, channel: string) {
+  if (!account) return undefined;
+  // No scopes stored means Slack didn't name them: Slack answers the call itself.
+  if (account.scopes?.length && !account.scopes.includes(slackDmNameScope)) {
+    return { error: 'The Slack app can’t see this direct message. To name it, add im:read to your Slack account’s User Token Scopes, reinstall the app and paste the new token in Settings → Integrations → Slack.' };
+  }
+  let personToken: string;
+  try { personToken = await decrypt(account.encryptedToken); }
+  catch { return { error: 'Reno couldn’t read your Slack account’s token. Replace it in Settings → Integrations → Slack.' }; }
+  return readSlackDmAsPerson(personToken, botToken, channel);
 }
 
 export const resolveNames = internalAction({
