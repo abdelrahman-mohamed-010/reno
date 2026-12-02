@@ -22,14 +22,14 @@ const action = 'inline-flex h-11 items-center justify-center gap-2 rounded-(--ra
           <Mark size={36} class="text-white" />
           <h2 class="max-w-[21ch] text-h2 font-semibold text-balance">Run more agents. Keep control of your name.</h2>
           <p class="max-w-[46ch] text-lead text-white/70">
-            Reno is free and open source. Link Claude Code, Cursor and Codex CLI locally with no cloud accounts, or deploy your own copy to Vercel and Convex in about ten minutes.
+            Reno is free and open source. Link Claude Code, Cursor and Codex CLI locally with no cloud accounts, deploy your own copy in ten minutes, or skip setup and join the hosted Reno Cloud waitlist.
           </p>
           <div class="mt-2 flex flex-wrap gap-2.5">
             <a href={links.repo} target="_blank" rel="noreferrer" class={`${action} bg-white text-[#15171c] hover:bg-white/90`}>
               <Logo name="github" size={17} /> Star on GitHub
             </a>
-            <a href={links.selfHosting} target="_blank" rel="noreferrer" class={`${action} border border-white/15 text-white hover:bg-white/10`}>
-              <BookOpen size={16} /> Self-hosting guide
+            <a href={links.waitlist} target="_blank" rel="noreferrer" class={`${action} border border-white/15 text-white hover:bg-white/10`}>
+              Join Cloud waitlist <ArrowUpRight size={16} />
             </a>
           </div>
         </div>
@@ -40,9 +40,14 @@ const action = 'inline-flex h-11 items-center justify-center gap-2 rounded-(--ra
           <p class="text-small text-white/60">
             Open <span class="font-mono text-white/85">127.0.0.1:5173</span>, create an account and choose <span class="text-white/85">Link agents</span>.
           </p>
-          <a href={links.deploy} target="_blank" rel="noreferrer" class="mt-2 inline-flex w-fit items-center gap-1.5 text-small font-medium text-white hover:underline">
-            <Logo name="vercel" size={13} /> Deploy your own with Vercel <ArrowUpRight size={14} />
-          </a>
+          <div class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <a href={links.deploy} target="_blank" rel="noreferrer" class="inline-flex w-fit items-center gap-1.5 text-small font-medium text-white hover:underline">
+              <Logo name="vercel" size={13} /> Deploy your own with Vercel <ArrowUpRight size={14} />
+            </a>
+            <a href={links.selfHosting} target="_blank" rel="noreferrer" class="inline-flex w-fit items-center gap-1.5 text-small font-medium text-white/75 transition-colors hover:text-white hover:underline">
+              <BookOpen size={14} /> Self-hosting guide
+            </a>
+          </div>
         </div>
       </div>
     </Reveal>

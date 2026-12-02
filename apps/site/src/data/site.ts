@@ -11,6 +11,7 @@ export const links = {
   license: `${repo}/blob/main/LICENSE`,
   contributing: `${repo}/blob/main/CONTRIBUTING.md`,
   issues: `${repo}/issues`,
+  waitlist: 'https://tally.so/r/5X1x9N',
   deploy:
     'https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fabdelrahman-mohamed-010%2Freno&env=CONVEX_DEPLOY_KEY&envDescription=Production%20deploy%20key%20from%20your%20Convex%20project&envLink=https%3A%2F%2Fgithub.com%2Fabdelrahman-mohamed-010%2Freno%2Fblob%2Fmain%2Fdocs%2Fself-hosting.md&project-name=reno&repository-name=reno',
 }

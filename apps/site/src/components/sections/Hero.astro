@@ -67,7 +67,17 @@ const stack: { name: LogoName; label: string }[] = [
       <Button href={links.repo} variant="secondary" size="lg" external><Logo name="github" size={17} /> Star on GitHub</Button>
     </Reveal>
     <Reveal delay={220}>
-      <p class="mt-4 text-micro text-ink-3">Free to self-host · Code and chats stay on your machine · AGPL-3.0</p>
+      <p class="mt-4 text-micro text-ink-3">
+        Free to self-host · Code and chats stay on your machine · Want hosted?{' '}
+        <a
+          href={links.waitlist}
+          target="_blank"
+          rel="noreferrer"
+          class="font-medium text-ink underline decoration-line underline-offset-4 transition-colors hover:decoration-ink"
+        >
+          Join the Reno Cloud waitlist
+        </a>
+      </p>
     </Reveal>
   </Container>
 
