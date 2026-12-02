@@ -284,9 +284,12 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   const name = event.tool.toLowerCase();
   const override = overrides.find(({ pattern }) => name.includes(pattern.toLowerCase()));
   if (override?.mode === 'hide') return null;
-  const destination = event.destination ?? event.refs.channel ?? event.refs.issue ??
-    (event.refs.pr ? `PR #${event.refs.pr}` : event.refs.project ?? event.repo ?? '');
-  const make = (app: ActionData['app'], type: string, title: string) => ({ app, title, type, destination });
+  const placed = event.destination ?? event.refs.channel ?? event.refs.issue ?? (event.refs.pr ? `PR #${event.refs.pr}` : event.refs.project);
+  // The folder's repository is a place only for what happened in it. A Slack message or a Linear reply that names no
+  // place has none (a Linear reply's issue is looked up after capture, convex/capture/linearReplies.ts).
+  const destination = placed ?? event.repo ?? '';
+  const make = (app: ActionData['app'], type: string, title: string) =>
+    ({ app, title, type, destination: app === 'slack' || app === 'linear' ? placed ?? '' : destination });
   // A change that can cost money or take production down, named by the collector (operations.ts).
   if (event.refs.service && event.refs.operation && event.refs.change) {
     const type = operationType({ kind: event.refs.operation, destructive: event.refs.destructive });
@@ -338,7 +341,7 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
         return make(app, 'message_edit', event.result === 'error' ? 'Tried to edit a Slack message' : 'Edited a Slack message');
       }
       // A bare channel ID isn't a readable place. Names are filled in when Slack is connected.
-      const place = destination && !slackId.test(destination) ? destination : undefined;
+      const place = placed && !slackId.test(placed) ? placed : undefined;
       const failed = event.result === 'error';
       // A reaction is an emoji on a message, not a message: "Reacted ✅ in #general". The collector passes its name.
       if (app !== 'github' && /(?:^|_)reactions?(?:_|$)/.test(normalized)) {

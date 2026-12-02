@@ -174,6 +174,12 @@ export const ingest = internalMutation({
       if (followUp(action) && github) {
         await ctx.scheduler.runAfter(5_000, internal.inbox.comments.locateGithubComment, { userId, workspaceId, actionId: action.id });
       }
+      // A Linear reply to a comment Reno didn't record: Linear says which issue it's on.
+      if (action.app === 'linear' && action.refs.parentId && !action.refs.issue) {
+        const linear = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
+          q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'linear')).unique();
+        if (linear) await ctx.scheduler.runAfter(0, internal.capture.linearReplies.place, { userId, workspaceId, actionId: action.id });
+      }
       // A review request whose call failed after it: GitHub says right away whether everyone named is asked now.
       if (action.resultUnsure && action.type === 'review_request' && github) {
         await ctx.scheduler.runAfter(2_000, internal.capture.reviewRequests.confirm, { userId, workspaceId, actionId: action.id });
