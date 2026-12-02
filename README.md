@@ -1,6 +1,6 @@
 <h1 align="center">Reno</h1>
 
-<p align="center"><strong>Run multiple coding agents. Govern what they do in your name.</strong></p>
+<p align="center"><strong>Run parallel coding agents without risking your name — or production.</strong></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
@@ -15,7 +15,7 @@
 
 ---
 
-Claude Code, Cursor and Codex CLI now open pull requests, post in Slack, update tickets and touch production **as you**. Run a few sessions in parallel and it gets hard to know what went out under your name. Reno is the governance inbox you check afterwards — without slowing your agents down.
+Run Claude Code, Cursor and Codex CLI in parallel with permission prompts off — without losing track of what goes out **as you**. Reno captures every pull request, Slack message, ticket, deploy and database write in one inbox, with one-click Undo and automated guardrails — without slowing your agents down.
 
 - **One inbox across all your agents.** Pull requests, comments, Slack messages, Linear tickets, direct pushes, deploys and failed attempts from Claude Code, Cursor and Codex CLI across linked folders on your devices — grouped by session, with routine work kept quiet.
 - **Money, production & database guardrails.** Records writes to PostgreSQL, MySQL, Supabase, Neon, PlanetScale, MongoDB and Redis — flagging destructive or production changes — alongside live Stripe charges and refunds, Cloudflare DNS edits, Terraform and Kubernetes applies, `npm publish` and Vercel production deploys, straight from CLI and MCP hooks without sharing cloud or database credentials.
