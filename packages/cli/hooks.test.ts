@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { classify, undoPlan } from '../core/index';
-import { localPath, normalize, normalizeAll, pushResults } from './hooks';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { enrich, localPath, normalize, normalizeAll, pushResults } from './hooks';
 
 function captureShell(tool_name: string, command: string, tool_response?: unknown) {
   const result = normalize({
@@ -808,3 +812,99 @@ describe('collector: a key in what the agent sent to people', () => {
     expect(captureShell('Bash', "gh pr comment 24 --body 'Set GITHUB_TOKEN=ghp_your_token_here'").secretTypes).toBeUndefined();
   });
 });
+
+describe('collector: writes inside blocks, and only when they ran', () => {
+  const run = (tool_name: string, command: string, tool_response: unknown) => normalizeAll({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'block-call', tool_input: { command }, tool_response,
+  });
+  const pushed = 'To https://github.com/acme/web.git\n * [new branch]      feature/login -> feature/login\n';
+
+  it('finds a push inside PowerShell’s `if ($?) { … }` and records it from git’s own output', () => {
+    const command = String.raw`cd "C:\work\web"; git add -- src/login.ts; if ($?) { git commit -F "C:\tmp\msg.txt" }; if ($?) { git push -u origin feature/login }; git status`;
+    const [push] = run('PowerShell', command, { stdout: '[feature/login 1a2b3c4] Add login\n', stderr: pushed });
+    expect(push).toMatchObject({ dir: String.raw`C:\work\web`, record: { command: 'git push', result: 'ok', refs: { repo: 'acme/web', branch: 'feature/login' } } });
+    expect(classify(push.record)?.title).toBe('Pushed feature/login to web');
+  });
+
+  it('records nothing for a write in a block when its output doesn’t show it ran', () => {
+    // The commit failed, so `if ($?)` skipped the push, and PowerShell still exited 0.
+    expect(run('PowerShell', 'git commit -m "x"; if ($?) { git push origin main }; git status', { stdout: 'nothing to commit, working tree clean\n' })).toEqual([]);
+    expect(run('Bash', 'gh pr view 7 || gh pr create --title "Login" --body "Adds login."', { stdout: 'title:\tLogin\nstate:\tOPEN\n' })).toEqual([]);
+    expect(run('Bash', 'if git diff --quiet; then echo clean; else gh pr comment 7 --body "Updated"; fi', { stdout: 'clean\n' })).toEqual([]);
+    expect(run('Bash', '[ -f release.txt ] && git push origin main', { stdout: '' })).toEqual([]);
+  });
+
+  it('records a write in a block when gh printed what it made', () => {
+    const [opened] = run('Bash', 'gh pr view 7 || gh pr create --title "Login" --body "Adds login."', { stdout: 'https://github.com/acme/web/pull/8\n' });
+    expect(opened.record).toMatchObject({ command: 'gh pr create', refs: { repo: 'acme/web', pr: 8 } });
+    const [comment] = run('PowerShell', 'foreach ($n in 7) { gh pr comment 7 --body "Ready" }', { stdout: 'https://github.com/acme/web/pull/7#issuecomment-41\n' });
+    expect(comment.record).toMatchObject({ command: 'gh pr comment', refs: { commentId: '41' } });
+  });
+
+  it('reads the command on the right of a PowerShell assignment', () => {
+    expect(run('PowerShell', '$out = git push origin main 2>&1; $out', {}).map(({ record }) => record.refs.branch)).toEqual(['main']);
+  });
+
+  it('keeps a write inside try, a group or a subshell, which always runs', () => {
+    expect(run('PowerShell', 'try { git push origin main } catch { Write-Host "failed" }', {}).map(({ record }) => record.command)).toEqual(['git push']);
+    const [inside, after] = run('Bash', '(cd ../api && git push origin main) && git push origin main', {});
+    expect([inside.dir, after.dir]).toEqual(['../api', undefined]);
+  });
+
+  it('doesn’t read a commit message as commands', () => {
+    const hereString = "git commit -q -m @'\nfeat: it's {done} (now)\n\ngit push origin main\n'@\ngit log --oneline -1";
+    expect(run('PowerShell', hereString, {}).filter(({ record }) => classify(record))).toEqual([]);
+    const heredoc = 'git commit -m "$(cat <<\'END\'\nSay "hi" { (\nEND\n)" && git push origin main';
+    expect(run('Bash', heredoc, { stderr: pushed.replaceAll('feature/login', 'main') }).map(({ record }) => record.refs.branch)).toEqual(['main']);
+    const file = 'cat <<END > notes.md\ngit push --force\n}\nEND\ngit push origin main';
+    expect(run('Bash', file, {}).map(({ record }) => record.command)).toEqual(['git push']);
+  });
+});
+
+describe('collector: a push whose output was hidden', () => {
+  const run = (tool_name: string, command: string) => normalizeAll({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'quiet-push', tool_input: { command }, tool_response: { stdout: '' },
+  });
+
+  it('takes the branch from the push’s own arguments, and the folder from a variable set in the same command', () => {
+    const [push] = run('PowerShell', String.raw`$m = "C:\work\web"; git -C $m push origin feature/login 2>$null | Select-Object -Last 2`);
+    expect(push).toMatchObject({ dir: String.raw`C:\work\web`, record: { refs: { branch: 'feature/login' } } });
+    expect(push.dirUnknown).toBeUndefined();
+    expect(run('PowerShell', String.raw`$M = "C:\work"; git -C "$m\api" push origin HEAD:fix-1 2>&1 | Out-Null`)[0])
+      .toMatchObject({ dir: String.raw`C:\work\api`, record: { refs: { branch: 'fix-1' } } });
+    expect(run('Bash', 'WEB=~/work/web; cd "$WEB" && git push origin HEAD:fix/retry')[0]).toMatchObject({ dir: '~/work/web', record: { refs: { branch: 'fix/retry' } } });
+    expect(run('Bash', 'git push -f origin +main:release')[0].record.refs.branch).toBe('release');
+  });
+
+  it('never guesses: an unknown variable, no branch named, or several', () => {
+    expect(run('PowerShell', 'git -C $repo push origin main')[0]).toMatchObject({ dirUnknown: true });
+    expect(run('PowerShell', '$m = Get-Location; git -C $m push')[0]).toMatchObject({ dirUnknown: true });
+    expect(run('PowerShell', 'if ($x) { $m = "C:\\other" }; git -C $m push')[0]).toMatchObject({ dirUnknown: true });
+    expect(run('Bash', 'git push')[0].record.refs.branch).toBeUndefined();
+    expect(run('Bash', 'git push origin main feature')[0].record.refs.branch).toBeUndefined();
+    expect(run('Bash', 'git push --tags origin')[0].record.refs.branch).toBeUndefined();
+  });
+
+  it('reads the repository of the remote it named, not origin’s', () => {
+    expect(run('Bash', 'git push https://github.com/acme/api.git main')[0].record.refs).toMatchObject({ repo: 'acme/api', branch: 'main' });
+    expect(run('Bash', 'git push upstream main')[0]).toMatchObject({ remote: 'upstream' });
+    expect(run('Bash', 'git push origin main')[0].remote).toBeUndefined();
+  });
+
+  it('looks up a named remote in the repository when sending, and gives no repository for one it can’t read', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'reno-remote-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+    try {
+      git('init', '-q');
+      git('remote', 'add', 'origin', 'https://github.com/acme/web.git');
+      git('remote', 'add', 'upstream', 'git@github.com:acme/web-upstream.git');
+      git('remote', 'add', 'mirror', 'https://git.example.com/acme/web.git');
+      const [push] = run('Bash', 'git push upstream main');
+      expect(enrich(push.record, repo, { remote: 'upstream' })).toMatchObject({ repo: 'acme/web', refs: { repo: 'acme/web-upstream', branch: 'main' } });
+      expect(enrich(push.record, repo, { remote: 'mirror' }).refs.repo).toBeUndefined();
+      expect(enrich(push.record, repo, { remote: 'gone' }).refs.repo).toBeUndefined();
+      expect(enrich(push.record, repo).refs.repo).toBe('acme/web');
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+});
+

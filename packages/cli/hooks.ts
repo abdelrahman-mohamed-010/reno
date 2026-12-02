@@ -200,7 +200,8 @@ function sentryResolutionRefs(tool: string, input: Record<string, unknown>, resp
   };
 }
 
-export type Normalized = { record: Capture; cwd?: string; dir?: string; dirUnknown?: boolean };
+/** `remote`: the remote a push named that isn't origin (`git push upstream main`), so its repository is read, not origin's. */
+export type Normalized = { record: Capture; cwd?: string; dir?: string; dirUnknown?: boolean; remote?: string };
 
 // git prints where it pushed on stderr.
 function outputText(value: unknown) {
@@ -274,6 +275,24 @@ export function pushResults(output: string): PushResult[] {
 /** Writes that run `git push`. Each prints its own result, so they are matched to git's output in order. */
 const pushTypes = new Set(['push', 'force_push', 'branch_delete']);
 
+/**
+ * Whether a write's own output shows it ran: git's result for a push, or the link (or gh's "✓ … #24" line) gh prints
+ * for what it did. Only for a write that may not have run (`if ($?) { … }`, `|| gh pr create`), where the call's result
+ * says nothing about it. Without this, nothing is recorded: Reno doesn't say something happened when it can't tell.
+ */
+function ranEvidence(write: ShellWrite, output: string, push?: PushResult) {
+  if (pushTypes.has(write.type)) return Boolean(push?.updated || push?.rejected);
+  if (write.app !== 'github') return false;
+  const named = write.refs?.pr ?? Number(write.source.match(/^gh\s+(?:pr|issue)\s+[\w-]+\s+#?(\d+)/i)?.[1]);
+  const number = Number.isSafeInteger(named) && named > 0 ? named : undefined;
+  const links = [...output.matchAll(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(pull|issues)\/(\d+)(#issuecomment-\d+|#discussion_r\d+)?/g)]
+    .filter(([, , found]) => !number || Number(found) === number);
+  if (write.type === 'comment' || write.type === 'comment_edit') return links.some(([, , , anchor]) => anchor);
+  if (write.type === 'pr_open') return links.some(([, kind, , anchor]) => kind === 'pull' && !anchor);
+  if (write.type === 'issue_create') return links.some(([, kind, , anchor]) => kind === 'issues' && !anchor);
+  return links.some(([, , , anchor]) => !anchor) || new RegExp(`✓[^\\n]*#${number ?? '\\d+'}\\b`).test(output);
+}
+
 export function normalizeAll(payload: unknown, at = Date.now()): Normalized[] {
   const parsed = hook.safeParse(payload);
   if (!parsed.success) return [];
@@ -284,7 +303,8 @@ export function normalizeAll(payload: unknown, at = Date.now()): Normalized[] {
     const one = normalizeOne(parsed.data, at);
     return one ? [one] : [];
   }
-  const printed = pushResults(commandOutput(parsed.data));
+  const output = commandOutput(parsed.data);
+  const printed = pushResults(output);
   // A push that failed before reaching the remote, or a quiet one, prints nothing. When the counts differ, Reno
   // can't tell which result is whose: it keeps the GitHub destinations in order, as before, and the call's result.
   const aligned = printed.length === writes.filter(({ type }) => pushTypes.has(type)).length;
@@ -292,6 +312,7 @@ export function normalizeAll(payload: unknown, at = Date.now()): Normalized[] {
   let next = 0;
   return writes.flatMap((write, index) => {
     const push = pushTypes.has(write.type) ? pushes[next++] : undefined;
+    if (write.maybe && !ranEvidence(write, output, aligned ? push : undefined)) return [];
     return normalizeOne(parsed.data, at, { write, index, push, count: writes.length }) ?? [];
   });
 }
@@ -338,6 +359,10 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
         .filter((login) => /^[\w.-]{1,100}(?:\/[\w.-]{1,100})?$/.test(login)).slice(0, 10)
       : [];
   const pushed = shell?.push;
+  // Where the push said it went, for when git's output was hidden (`2>$null`): a GitHub URL is read here; another
+  // remote's name is read in the repository at send time (enrich).
+  const target = remote?.push;
+  const targetUrl = target?.remote ? githubRemote.exec(target.remote) : null;
   const change = remote?.change ?? (tool?.startsWith('mcp__') ? databaseToolWrite(tool, input) : undefined);
   // A change that can cost money or take production down: Stripe, DNS, infrastructure, a published package (operations.ts).
   const operation = remote?.operation ?? (tool?.startsWith('mcp__') && !change ? operationToolWrite(tool, input, response) : undefined);
@@ -362,7 +387,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const refs = refsSchema.parse({
     pr: Number.isSafeInteger(number) && number > 0 ? number : undefined,
     repo: typeof input.owner === 'string' && typeof input.repo === 'string' && !input.repo.includes('/') ? text(`${input.owner}/${input.repo}`, 160)
-      : text(fullRepo ?? patch?.repo ?? remote?.refs?.repo ?? shellTarget?.repo ?? pushed?.repo, 160),
+      : text(fullRepo ?? patch?.repo ?? remote?.refs?.repo ?? shellTarget?.repo ?? pushed?.repo ?? (targetUrl ? `${targetUrl[1]}/${targetUrl[2]}` : undefined), 160),
     issue: githubIssue ?? text(input.issueId ?? input.issue_id ?? input.issue_number ?? issue.identifier ?? response.identifier ?? input.id ??
       remote?.source.match(/^gh\s+issue\s+(?:comment|close)\s+#?(\d+)/i)?.[1], 80) ??
       // Linear's reply to a new issue often has its key only in the issue's link.
@@ -374,7 +399,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     // Linear's save_issue creates an issue when it is called without one.
     created: /linear/i.test(tool ?? '') && /(?:^|_)save_issue$/i.test(tool ?? '') && !(input.id ?? input.issueId ?? input.issue_id) ? true : undefined,
     parentId: /linear/i.test(tool ?? '') ? text(input.parentId ?? input.parent_id, 80) : undefined,
-    branch: text(pushed?.branch ?? (githubTool ? input.branch : undefined), 160),
+    branch: text(pushed?.branch ?? target?.branch ?? (githubTool ? input.branch : undefined), 160),
     commit: pushed?.commit && /^[a-f0-9]{7,40}$/i.test(pushed.commit) ? pushed.commit : undefined,
     reviewers: reviewers.length ? reviewers : undefined,
     ...(change && { database: change.database, target: text(change.target, 200), environment: change.environment,
@@ -453,7 +478,9 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     // Overrides the comment's own list spread above: only kinds that were found are sent.
     secretTypes: real && secretTypes.length > 0 ? secretTypes : undefined,
   });
-  return { record: captureSchema.parse(record), cwd, ...(remote?.dir && { dir: remote.dir }), ...(remote?.dirUnknown && { dirUnknown: true }) };
+  const otherRemote = !pushed?.repo && !targetUrl && target?.remote !== 'origin' ? target?.remote : undefined;
+  return { record: captureSchema.parse(record), cwd, ...(remote?.dir && { dir: remote.dir }), ...(remote?.dirUnknown && { dirUnknown: true }),
+    ...(otherRemote && { remote: otherRemote }) };
 }
 
 function safeUrl(value?: string) {
@@ -472,7 +499,7 @@ export function localPath(dir: string, platform = process.platform) {
   return platform === 'win32' ? home.replace(/^\/([a-z])(?=\/|$)/i, (_, drive: string) => `${drive.toUpperCase()}:`) : home;
 }
 
-export function enrich(capture: Capture, cwd?: string, place: { dir?: string; dirUnknown?: boolean } = {}): Capture {
+export function enrich(capture: Capture, cwd?: string, place: { dir?: string; dirUnknown?: boolean; remote?: string } = {}): Capture {
   if (!cwd || capture.kind === 'end') return capture;
   const where = place.dir ? resolve(cwd, localPath(place.dir)) : cwd;
   function git(...args: string[]) {
@@ -481,14 +508,20 @@ export function enrich(capture: Capture, cwd?: string, place: { dir?: string; di
       return execFileSync('git', args, { cwd: where, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 1000 }).trim();
     } catch { return ''; }
   }
-  const remote = git('config', '--get', 'remote.origin.url');
-  const repo = remote.match(/(?:^git@github\.com:|^(?:https|ssh):\/\/(?:[^/]+@)?github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
-  const name = repo && `${repo[1]}/${repo[2]}`;
+  const githubName = (url: string) => {
+    const repo = url.match(/(?:^git@github\.com:|^(?:https|ssh):\/\/(?:[^/]+@)?github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
+    return repo ? `${repo[1]}/${repo[2]}` : '';
+  };
+  const name = githubName(git('config', '--get', 'remote.origin.url'));
+  // A push to another remote (`git push upstream main`) went to that remote's repository, never origin's by default.
+  // A remote that isn't a plain name (a path, a non-GitHub URL) has no GitHub repository.
+  const pushedTo = place.remote === undefined ? name
+    : /^[\w][\w.-]{0,99}$/.test(place.remote) ? githubName(git('config', '--get', `remote.${place.remote}.url`)) : '';
   const trace = classify(capture);
   const isComment = trace && commentOperation(trace);
   const commit = trace?.app === 'vercel' ? git('rev-parse', 'HEAD') : undefined;
   const reference = capture.refs;
-  const repoName = reference.repo ?? (name || undefined);
+  const repoName = reference.repo ?? (pushedTo || undefined);
   const issueNumber = reference.issue?.match(/^#(\d+)$/)?.[1];
   const parent = reference.pr ? `pull/${reference.pr}` : issueNumber ? `issues/${issueNumber}` : undefined;
   const fallback = trace?.app === 'github' && isComment && parent && reference.repo && /^[\w.-]+\/[\w.-]+$/.test(reference.repo)
