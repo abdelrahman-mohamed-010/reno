@@ -39,13 +39,20 @@ function RowMenu({ page, workflow }: { page: Page; workflow: Workflow }) {
   </Menu>;
 }
 
-/** The last run: when, and how it went. "Never" until it has run. */
+/** The last run and 7-day run counters ("12 runs · 1 failed · 14m ago"). */
 function LastRun({ workflow }: { workflow: Workflow }) {
   const run = workflow.lastRun;
-  if (!run) return <span className="text-ink-3">Never</span>;
-  return <span className="flex items-center gap-(--space-3)">
-    <RunBadge state={run.status} label={runStatuses.find(({ value }) => value === run.status)!.label}/>
-    <Hint label={fullWhenOf(run.at)}><time data-raise dateTime={new Date(run.at).toISOString()}>{whenOf(run.at)}</time></Hint>
+  const stats = workflow.recentRuns;
+  if (!run && !stats?.total) return <span className="text-ink-3">Never</span>;
+  return <span className="flex flex-wrap items-center gap-x-(--space-3) gap-y-1">
+    {run && <RunBadge state={run.status} label={runStatuses.find(({ value }) => value === run.status)!.label}/>}
+    {stats && stats.total > 0 && <Hint label="Runs in the last 7 days">
+      <span data-raise className="text-ink-2 tabular-nums">
+        {stats.total}{stats.more ? '+' : ''} {stats.total === 1 ? 'run' : 'runs'}
+        {stats.failed > 0 && <span className="text-bad"> · {stats.failed} failed</span>}
+      </span>
+    </Hint>}
+    {run && <Hint label={fullWhenOf(run.at)}><time data-raise className="text-ink-3" dateTime={new Date(run.at).toISOString()}>{whenOf(run.at)}</time></Hint>}
   </span>;
 }
 

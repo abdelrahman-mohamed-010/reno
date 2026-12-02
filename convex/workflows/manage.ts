@@ -23,6 +23,8 @@ const maxWorkflows = 50;
 export type WorkflowSummary = {
   id: Id<'workflows'>; name: string; enabled: boolean; steps: NodeType[]; problems: number;
   lastRun?: Doc<'workflows'>['lastRun']; updatedAt: number;
+  /** Runs since the `since` asked for (the Workflows page asks for 7 days). `more`: there were more than Reno counted. */
+  recentRuns?: { total: number; failed: number; more?: boolean };
 };
 
 async function load(ctx: MutationCtx, scope: Scope, id: Id<'workflows'>) {
@@ -57,20 +59,35 @@ export const prepare = mutation({
   },
 });
 
+/** At most this many recent runs are counted for the cards. */
+const countedRuns = 500;
+
 export const list = query({
-  args: { workspaceId },
-  handler: async (ctx, { workspaceId }): Promise<WorkflowSummary[]> => {
+  // `since`: count each workflow's runs from then on (the page passes it, rounded to the hour, so the query stays cached).
+  args: { workspaceId, since: v.optional(v.number()) },
+  handler: async (ctx, { workspaceId, since }): Promise<WorkflowSummary[]> => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
     const scope = { userId, workspaceId };
-    const [rows, readiness] = await Promise.all([
+    const [rows, readiness, runs] = await Promise.all([
       ctx.db.query('workflows').withIndex('by_user_workspace', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).order('desc').take(maxWorkflows),
       readinessContext(ctx, scope),
+      since === undefined ? [] : ctx.db.query('workflowRuns').withIndex('by_user_workspace_at', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).gte('at', since)).order('desc').take(countedRuns),
     ]);
+    const more = runs.length === countedRuns;
+    const stats = new Map<string, { total: number; failed: number; more?: boolean }>();
+    for (const run of runs) {
+      const current = stats.get(run.workflowId) ?? { total: 0, failed: 0, ...more ? { more } : {} };
+      current.total += 1;
+      if (run.status === 'failed') current.failed += 1;
+      stats.set(run.workflowId, current);
+    }
     return rows.map((row) => {
       const definition = parseDefinition(row.definition);
       return {
         id: row._id, name: row.name, enabled: row.enabled, lastRun: row.lastRun, updatedAt: row.updatedAt,
+        recentRuns: stats.get(row._id),
         steps: definition.ok ? executionOrder(definition.definition).map((node) => node.type) : [],
         problems: definition.ok ? checkWorkflow(definition.definition, readiness).length : 1,
       };

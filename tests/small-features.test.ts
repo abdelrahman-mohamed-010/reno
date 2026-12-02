@@ -5,6 +5,7 @@ import limiter from '@convex-dev/rate-limiter/test';
 import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api, internal } from '../convex/_generated/api';
+import { defaultNodeSettings, type WorkflowDefinition } from '../packages/core/index';
 import { registerWorkflow } from './support/workflow-test';
 import { loadModules } from './support/convex-modules';
 
@@ -61,6 +62,45 @@ describe('test webhook ping action (#2)', () => {
       workspaceId,
       url: 'http://127.0.0.1:8080/hook',
     })).rejects.toThrow();
+  });
+});
+
+describe('7-day workflow run stats (#6)', () => {
+  it('aggregates total and failed runs over the last 7 days per workflow', async () => {
+    const { t, userId, account, workspaceId } = await setupConvex();
+    const definition: WorkflowDefinition = {
+      version: 1,
+      nodes: [
+        { id: 't1', type: 'trigger.action', position: { x: 0, y: 0 }, settings: defaultNodeSettings('trigger.action') },
+        { id: 'a1', type: 'act.mark', position: { x: 240, y: 0 }, settings: defaultNodeSettings('act.mark') },
+      ],
+      edges: [{ id: 'e1', source: 't1', sourceHandle: 'main', target: 'a1' }],
+    };
+    const workflowId = await account.mutation(api.workflows.manage.create, { workspaceId });
+    await account.mutation(api.workflows.manage.save, {
+      workspaceId, id: workflowId, revision: 1, name: 'Flag failures', definition,
+    });
+    const now = Date.now();
+    const day = 86_400_000;
+    await t.run(async (ctx) => {
+      const insert = (status: 'succeeded' | 'failed', at: number, key: string) => ctx.db.insert('workflowRuns', {
+        userId, workspaceId, workflowId, workflowName: 'Flag failures',
+        event: { type: 'action', actionId: key }, eventKey: key,
+        subject: { title: key }, definition, status, at,
+      });
+      await insert('succeeded', now - day, 'r1');
+      await insert('failed', now - 2 * day, 'r2');
+      await insert('succeeded', now - 3 * day, 'r3');
+      // Older than 7 days — excluded from recentRuns
+      await insert('failed', now - 10 * day, 'r-old');
+    });
+
+    const list = await account.query(api.workflows.manage.list, { workspaceId, since: now - 7 * day });
+    expect(list).toHaveLength(1);
+    expect(list[0]!.recentRuns).toEqual({ total: 3, failed: 1 });
+    // Without a time to count from (the Runs page), the query reads no runs.
+    const plain = await account.query(api.workflows.manage.list, { workspaceId });
+    expect(plain[0]!.recentRuns).toBeUndefined();
   });
 });
 
