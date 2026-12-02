@@ -9,11 +9,11 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import {
   claimStateLabels, evaluateCondition, flagReasons, isTrigger, maxWait, nodeSpecs, parseDefinition, quietHours, triggerMatches, waitDuration,
-  workflowFacts, workflowNode, type WorkflowEvent, type WorkflowNode,
+  webhookUrlProblem, workflowFacts, workflowNode, type WorkflowEvent, type WorkflowNode,
 } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { toAction } from '../model/actions';
-import { loadSettings } from '../model/settings';
+import { loadSettings, workspaceRow } from '../model/settings';
 import { workflowEvent, workspaceId } from '../validators';
 import { limits, workspaceKey } from './lib/limits';
 import { done, executeRun, failed, skipped, type Answer, type StepReply } from './lib/runner';
@@ -24,7 +24,7 @@ import { loadDeliveryData, loadEvidenceData, loadOutwardData } from './lib/steps
 import { emailMissing, previewDelivery } from './lib/steps/delivery';
 import { checkEvidence } from './lib/steps/evidence';
 import { approvalQuestion, onceKey } from './lib/steps/flow';
-import { previewComment, previewGithubDraftPr, previewGithubRequestReview, previewWebhook } from './lib/steps/outward';
+import { previewComment, previewGithubDraftPr, previewGithubRequestReview, previewWebhook, signWebhook } from './lib/steps/outward';
 
 /** An event a test can run on: a recent action, claim or session. `matches`: whether the trigger would start for it. */
 export type TestCandidate = { title: string; detail: string; at: number; event: WorkflowEvent; matches: boolean };
@@ -259,3 +259,103 @@ function duration(ms: number) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.round(hours / 24)} days`;
 }
+
+export const workspaceMeta = internalQuery({
+  args: { userId: v.string(), workspaceId },
+  handler: async (ctx, { userId, workspaceId }) => {
+    await assertWorkspace(ctx, userId, workspaceId);
+    const [row, workspace] = await Promise.all([
+      workspaceRow(ctx, { userId, workspaceId }),
+      workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
+    ]);
+    return { name: workspace?.name ?? row?.personalName ?? 'Personal' };
+  },
+});
+
+export type WebhookPingResult = {
+  ok: boolean;
+  status?: number;
+  latencyMs: number;
+  error?: string;
+  signed: boolean;
+};
+
+/**
+ * Sends a signed test event to a webhook URL, so the person can check their endpoint before a real event. Only the
+ * status code comes back: never the response body, so a URL that reaches somewhere it shouldn't can't be read through it.
+ */
+export const pingWebhook = action({
+  args: {
+    workspaceId,
+    url: v.string(),
+    signingSecret: v.optional(v.string()),
+    workflowName: v.optional(v.string()),
+  },
+  handler: async (ctx, { workspaceId, url: rawUrl, signingSecret, workflowName }): Promise<WebhookPingResult> => {
+    const userId = await requireUser(ctx);
+    const meta = await ctx.runQuery(internal.workflows.test.workspaceMeta, { userId, workspaceId });
+    if (!(await ctx.runMutation(internal.workflows.test.allow, { userId, workspaceId }))) {
+      throw new ConvexError('Too many test requests right now. Wait a moment and try again.');
+    }
+    const url = rawUrl.trim();
+    const issue = webhookUrlProblem(url);
+    if (issue) throw new ConvexError(issue);
+
+    const now = Date.now();
+    const timestamp = Math.floor(now / 1000);
+    const secret = signingSecret?.trim() ?? '';
+    const signed = Boolean(secret);
+    const deliveryId = `test:${now}`;
+    const payload = {
+      version: '2026-01',
+      event: 'test',
+      sentAt: new Date(now).toISOString(),
+      deliveryId,
+      workspace: { name: meta.name },
+      workflow: { name: workflowName?.trim() || 'Test ping' },
+      summary: 'Test ping from Reno',
+      message: 'Your webhook endpoint received this test event from Reno.',
+    };
+    const rawBody = JSON.stringify(payload);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'User-Agent': 'Reno-Workflows/1.0',
+      'X-Reno-Event': 'test',
+      'X-Reno-Delivery': deliveryId,
+      'X-Reno-Timestamp': String(timestamp),
+    };
+    if (signed) {
+      headers['X-Reno-Signature-256'] = await signWebhook(secret, timestamp, rawBody);
+    }
+
+    const started = Date.now();
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: rawBody,
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
+      });
+      const latencyMs = Math.max(1, Date.now() - started);
+      await response.body?.cancel().catch(() => undefined);
+      return {
+        ok: response.ok,
+        status: response.status,
+        latencyMs,
+        signed,
+        ...(!response.ok ? { error: `Your endpoint answered HTTP ${response.status}.` } : {}),
+      };
+    } catch (error) {
+      const latencyMs = Math.max(1, Date.now() - started);
+      const isTimeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      return {
+        ok: false,
+        latencyMs,
+        signed,
+        error: isTimeout ? 'Your endpoint didn’t answer within 8 seconds.' : 'Reno couldn’t reach that URL. Check the address; redirects aren’t followed.',
+      };
+    }
+  },
+});
