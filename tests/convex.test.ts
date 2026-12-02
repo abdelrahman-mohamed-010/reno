@@ -13,6 +13,7 @@ import { encrypt } from '../convex/model/crypto';
 import { defaultSettings, needsAttention, type Action } from '../packages/core/index';
 import { normalize } from '../packages/cli/hooks';
 import { eventSubject } from '../convex/workflows/lib/subject';
+import { ingestBurst } from '../convex/capture/lib/ingestLimit';
 
 const modules = import.meta.glob('../convex/**/*.ts');
 beforeAll(() => loadModules(modules), 60_000);
@@ -253,6 +254,27 @@ describe('Convex collector and workspace capture', () => {
     const overview = await account.query(api.workspaces.manage.snapshot, { workspaceId, overviewOnly: true });
     expect(overview).toMatchObject({ actions: [], sessions: [], activity: { total: 50, partial: true } });
   });
+
+  it('slows down a device that sends too fast, and only that device', async () => {
+    // A still clock, so the bucket doesn't refill while the test sends.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const { t, account, machineId } = await setup();
+    const folderId = await account.mutation(api.capture.folders.link, { machineId, path: '/fixture/limits' });
+    const route = await confirmRoute(t, 'test-hash', folderId);
+    const at = await afterLink(t, folderId);
+    // A read: not recorded, but it still counts, since the limit is about load.
+    const read = (index: number) => t.mutation(internal.capture.ingest.ingest, { ...route,
+      capture: { kind: 'tool', id: `read-${index}`, sessionId: 'busy', at, tool: 'Read', refs: {}, result: 'ok' } });
+    for (let index = 0; index < ingestBurst; index += 1) expect(await read(index)).toBe('accepted');
+    expect(await read(ingestBurst)).toMatchObject({ limited: true, retryAfter: expect.any(Number) });
+    // Another device is unaffected.
+    const other = await t.run((ctx) => ctx.db.get('machines', machineId).then((machine) =>
+      ctx.db.insert('machines', { userId: machine!.userId, label: 'Second machine', tokenHash: 'second-hash', createdAt: Date.now() })));
+    const otherFolder = await account.mutation(api.capture.folders.link, { machineId: other, path: '/fixture/limits-two' });
+    const otherRoute = await confirmRoute(t, 'second-hash', otherFolder);
+    expect(await t.mutation(internal.capture.ingest.ingest, { ...otherRoute,
+      capture: { kind: 'tool', id: 'read-other', sessionId: 'calm', at: await afterLink(t, otherFolder), tool: 'Read', refs: {}, result: 'ok' } })).toBe('accepted');
+  }, 60_000);
 
   it('keeps what a device’s collector reports, its version and agents, for Link agents', async () => {
     const { t, account, machineId } = await setup();

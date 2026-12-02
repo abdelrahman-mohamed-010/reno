@@ -10,6 +10,7 @@ import { followUp } from '../inbox/lib/githubComments';
 import { markChecking, queueClaims } from '../claims/lib/queue';
 import { capture } from '../validators';
 import { deletedBefore, linkAgentDelete, mergeCapturedMessage } from './lib/messageEdits';
+import { ingestLimits } from './lib/ingestLimit';
 import { firstLiveLook } from '../inbox/lib/live';
 import { pullRequestTextMissing } from './pullRequests';
 
@@ -75,6 +76,9 @@ export const ingest = internalMutation({
   handler: async (ctx, { tokenHash, capture: incoming, folderLinkId, folderRevision }) => {
     const machine = await ctx.db.query('machines').withIndex('by_token', (q) => q.eq('tokenHash', tokenHash)).unique();
     if (!machine || machine.revokedAt) return 'unauthorized';
+    // Every call counts, recorded or not: the limit is about load, not about what Reno keeps.
+    const allowed = await ingestLimits.limit(ctx, 'ingest', { key: machine._id });
+    if (!allowed.ok) return { limited: true, retryAfter: allowed.retryAfter } as const;
     if (folderRevision !== (machine.folderRevision ?? 0)) return 'stale';
     const userId = machine.userId;
     const linkId = ctx.db.normalizeId('folderLinks', folderLinkId);

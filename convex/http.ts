@@ -78,6 +78,10 @@ http.route({
     if (JSON.stringify(capture) !== JSON.stringify(clean(capture))) return fail(400);
     if (capture.at > Date.now() + 60_000 || capture.at < Date.now() - 7 * 86400_000) return fail(400);
     const saved = await ctx.runMutation(internal.capture.ingest.ingest, { tokenHash, capture, folderLinkId, folderRevision });
+    // Too fast: the collector keeps the action queued and sends it again later (see capture/lib/ingestLimit.ts).
+    if (typeof saved === 'object') {
+      return new Response(null, { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil(saved.retryAfter / 1000))) } });
+    }
     return fail(saved === 'accepted' ? 202 : saved === 'unlinked' ? 409 : saved === 'stale' ? 412 : 401);
   }),
 });
