@@ -5,7 +5,8 @@ type Details = NonNullable<ReturnType<typeof useReviewPane>>['details'];
 
 /**
  * The rest, folded away: the tool in words with its raw name once, the raw conversation ID behind a name, and anything
- * not said above. Nothing here repeats the header.
+ * not said above. Nothing here repeats the header. Folded, it reads like the other sections' titles: "Details" on the
+ * left, the tool (and where it ran) on the right, and the whole line opens it.
  */
 export function DetailsSection({ details }: { details: Details }) {
   const { tool, rawTool, conversation, repo, environment, live, slackLookup, theirTime } = details;
@@ -21,12 +22,14 @@ export function DetailsSection({ details }: { details: Details }) {
     ...environment ? [{ label: 'Environment', value: environment }] : [],
     ...live ? [{ label: 'Still there?', value: <span className="text-ink-2">{live}</span> }] : [],
   ];
+  const summary = [tool, environment].filter(Boolean).join(' · ');
   return <Disclosure className="reviewSection">
     <DisclosureTrigger asChild>
-      <Button variant="ghost" size="sm" className="group -mx-2 h-auto justify-start gap-1.5 px-2 font-semibold text-ink">
-        Details<span className="shrink-0 text-ink-3 transition-transform -rotate-90 group-data-[state=open]:rotate-0" aria-hidden><Icon name="down" size={13}/></span>
+      <Button variant="ghost" className="sectionLabel detailsToggle">
+        <span className="detailsTitle">Details<span className="detailsChevron" aria-hidden><Icon name="right" size={13}/></span></span>
+        <span className="detailsSummary">{summary}</span>
       </Button>
     </DisclosureTrigger>
-    <DisclosureContent className="pt-(--space-5)"><DataList layout="rows" items={items}/></DisclosureContent>
+    <DisclosureContent><DataList layout="rows" items={items}/></DisclosureContent>
   </Disclosure>;
 }
