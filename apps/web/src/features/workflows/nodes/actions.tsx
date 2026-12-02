@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, Field, Icon, Input } from '@reno/ui';
 import type { NodeType } from '@reno/core';
 import { GithubPickerInput } from '../components/github-picker-input';
+import { useWebhookPing } from '../hooks/use-webhook-ping';
 import { ChoiceField, FormatField, HeadlineField, MessagePreview, NumberField, QuietHoursField, SlackTargetField, ToggleField } from './fields';
 import type { FormProps, Registry, StepNote } from './types';
 
@@ -43,24 +44,26 @@ function EmailForm({ settings, onChange, context }: FormProps<'act.email'>) {
 
 function WebhookForm({ settings, onChange, context }: FormProps<'act.webhook'>) {
   const [copied, setCopied] = useState(false);
+  const { ping, busy, result, reset } = useWebhookPing(context.workspaceId);
   const copySecret = () => {
     if (!settings.signingSecret) return;
     void navigator.clipboard.writeText(settings.signingSecret);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
+  const canPing = Boolean(settings.url.trim()) && !context.issues.url && !busy;
   return <>
     <Field label="Webhook URL" description="A public HTTPS endpoint (n8n, Zapier, Make, CI, or your own API)." error={context.issues.url}>
       <Input type="url" value={settings.url} maxLength={500} placeholder="https://hooks.example.com/reno"
-        onChange={(event) => onChange({ ...settings, url: event.currentTarget.value }, 'url')}/>
+        onChange={(event) => { reset(); onChange({ ...settings, url: event.currentTarget.value }, 'url'); }}/>
     </Field>
     <Field label="Signing secret" optional
       description="Signs the raw JSON body with HMAC-SHA256 in X-Reno-Signature-256 (t=<timestamp>,v1=<hex>).">
       <div className="grid gap-(--space-2)">
         <Input value={settings.signingSecret} maxLength={200} placeholder="whsec_…"
-          onChange={(event) => onChange({ ...settings, signingSecret: event.currentTarget.value }, 'signingSecret')}/>
+          onChange={(event) => { reset(); onChange({ ...settings, signingSecret: event.currentTarget.value }, 'signingSecret'); }}/>
         <div className="flex flex-wrap gap-(--space-2)">
-          <Button size="sm" onClick={() => onChange({ ...settings, signingSecret: generateSigningSecret() })}>
+          <Button size="sm" onClick={() => { reset(); onChange({ ...settings, signingSecret: generateSigningSecret() }); }}>
             <Icon name="refresh" size={13}/>Generate secret
           </Button>
           {settings.signingSecret && <Button size="sm" variant="ghost" onClick={copySecret}>
@@ -69,6 +72,15 @@ function WebhookForm({ settings, onChange, context }: FormProps<'act.webhook'>) 
         </div>
       </div>
     </Field>
+    {/* A real event, signed like the ones the step sends, with "event": "test". */}
+    <div className="grid justify-items-start gap-(--space-2)">
+      <Button size="sm" disabled={!canPing} onClick={() => void ping(settings.url, settings.signingSecret)}>
+        <Icon name="send" size={13}/>{busy ? 'Sending…' : 'Send a test event'}
+      </Button>
+      {result && <p role="status" className={`text-sm ${result.ok ? 'text-ok' : 'text-warn'}`}>
+        {result.ok ? `Delivered: HTTP ${result.status} in ${result.latencyMs} ms${result.signed ? ', signed' : ''}.` : result.error}
+      </p>}
+    </div>
     <ChoiceField label="Payload" value={settings.format} onChange={(format) => onChange({ ...settings, format })}
       description={settings.format === 'short' ? 'Compact event metadata and summary.' : 'Full event metadata, evidence, and chronological session/digest actions.'}
       options={[{ value: 'detailed', label: 'Detailed JSON' }, { value: 'short', label: 'Short JSON' }]}/>

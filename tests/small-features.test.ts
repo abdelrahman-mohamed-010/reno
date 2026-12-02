@@ -29,6 +29,41 @@ async function setupConvex() {
   return { t, userId, account, workspaceId };
 }
 
+describe('test webhook ping action (#2)', () => {
+  it('sends a signed HMAC-SHA256 test ping and rejects private URLs', async () => {
+    const { account, workspaceId } = await setupConvex();
+    const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      const headers: Record<string, string> = {};
+      new Headers(init?.headers).forEach((value, key) => { headers[key.toLowerCase()] = value; });
+      calls.push({ url: input, headers, body: String(init?.body ?? '') });
+      return Response.json({ ok: true, id: 'evt_1' }, { status: 200 });
+    }));
+
+    const reply = await account.action(api.workflows.test.pingWebhook, {
+      workspaceId,
+      url: 'https://hooks.example.com/reno',
+      signingSecret: 'whsec_test_123456',
+      workflowName: 'Alert webhook',
+    });
+    expect(reply.ok).toBe(true);
+    expect(reply.status).toBe(200);
+    expect(reply.signed).toBe(true);
+    // Only the status comes back, never what the endpoint answered.
+    expect(reply).not.toHaveProperty('snippet');
+    expect(JSON.stringify(reply)).not.toContain('evt_1');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.headers['x-reno-event']).toBe('test');
+    expect(calls[0]!.headers['x-reno-signature-256']).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
+    expect(JSON.parse(calls[0]!.body)).toMatchObject({ event: 'test', workspace: { name: 'Acme' }, workflow: { name: 'Alert webhook' } });
+
+    await expect(account.action(api.workflows.test.pingWebhook, {
+      workspaceId,
+      url: 'http://127.0.0.1:8080/hook',
+    })).rejects.toThrow();
+  });
+});
+
 describe('a workspace’s own secret formats (#20)', () => {
   it('saves a prefix or exact text, and refuses regular expressions and short patterns', async () => {
     const { account, workspaceId } = await setupConvex();
