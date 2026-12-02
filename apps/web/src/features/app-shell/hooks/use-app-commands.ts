@@ -4,7 +4,7 @@ import type { SavedView, WorkspaceOption } from '@reno/core';
 import { useCommands, useCommandOverlay, type Command } from '@/lib/commands';
 import { useAccountPanel } from './use-account-settings';
 import { routes, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/routing';
-import { viewHref } from '@/lib/views';
+import { viewGlyph, viewHref } from '@/lib/views';
 
 /** Commands that work on every page: going places, switching workspace, the theme, search and the overlays themselves. */
 export function useAppCommands({ workspaceId, current, workspaces, views, dark, toggleTheme, sidebarHidden, toggleSidebar, pickWorkspace }: {
@@ -33,7 +33,8 @@ export function useAppCommands({ workspaceId, current, workspaces, views, dark, 
     go('agents', 'Link agents', routes.onboarding, 'link', undefined, ['claude code', 'cursor', 'codex', 'collector']),
     go('docs', 'Docs', routes.docs, 'book', undefined, ['help']),
     ...views.map((view): Command => ({
-      id: `view.${view.id}`, group: 'Go to', label: view.name, icon: 'filter', keywords: ['view', 'saved'], run: () => void navigate(viewHref(view, workspaceId)),
+      id: `view.${view.id}`, group: 'Go to', label: view.name, logo: viewGlyph(view).logo, icon: viewGlyph(view).icon, keywords: ['view', 'saved'],
+      run: () => void navigate(viewHref(view, workspaceId)),
     })),
     ...workspaces.filter(({ id }) => id !== current).map((workspace): Command => ({
       id: `workspace.${workspace.id}`, group: 'Workspaces', label: `Switch to ${workspace.name}`, icon: 'workspace', run: () => pickWorkspace(workspace.id),

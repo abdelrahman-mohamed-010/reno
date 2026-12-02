@@ -429,4 +429,11 @@ body {
 /* A tooltip that names a shortcut puts the keys after the label. */
 .uiTooltip { max-width: min(340px, calc(100vw - 32px)); }
 .uiTooltip[data-keys] { display: flex; align-items: center; gap: var(--space-5); }
+/* A logo or icon with a small state badge on its corner (BadgedGlyph): a ring of the panel color keeps it readable on any row. */
+.badgedGlyph { position: relative; display: inline-grid; flex: none; }
+.glyphBadge {
+  position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 11px; height: 11px;
+  border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); color: var(--ink-3);
+}
+.glyphBadge[data-tone="warn"] { color: var(--warn); }
 }

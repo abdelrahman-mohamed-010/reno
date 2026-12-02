@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useMatch, useResolvedPath } from 'react-router';
 import {
-  ariaKeys, Button, Disclosure, DisclosureContent, DisclosureTrigger, Field, Form, FormActions, Hint, Icon, IconButton, Input, Keys, Logo,
+  ariaKeys, BadgedGlyph, Button, Disclosure, DisclosureContent, DisclosureTrigger, Field, Form, FormActions, Hint, Icon, IconButton, Input, Keys, Logo,
   Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger, Modal, StatusDot,
   type IconName,
 } from '@reno/ui';
@@ -9,6 +9,7 @@ import type { WorkspaceOption } from '@reno/core';
 import { WorkspacePicker } from '@/features/workspaces';
 import { readableError } from '@/lib/feedback';
 import { routes, settingsRoutes, workflowRoutes, workspaceHref } from '@/lib/routing';
+import type { ViewGlyph } from '@/lib/views';
 import { useWorkspace } from '@/lib/workspace';
 import { useSavedViews } from '../hooks/use-saved-views';
 import { AccountMenu } from './account-menu';
@@ -22,8 +23,10 @@ const settingsSections = [
   { value: workflowRoutes.settings, label: 'Automation', icon: 'zap' },
 ] satisfies { value: string; label: string; icon: IconName }[];
 
-function NavItem({ href, icon, logo, children, count, hot, trailing, end = true, active, keys }: {
-  href: string; icon?: IconName; logo?: string; children: string; count?: number | string; hot?: boolean; trailing?: string[]; end?: boolean;
+function NavItem({ href, icon, logo, badge, children, count, hot, trailing, end = true, active, keys }: {
+  href: string; icon?: IconName; logo?: string; children: string;
+  /** A small state on the icon's corner, such as a saved view's "claims that didn't match". */
+  badge?: ViewGlyph['badge']; count?: number | string; hot?: boolean; trailing?: string[]; end?: boolean;
   /** The G-sequence that goes here, shown on hover. */
   keys?: string;
   /** Overrides React Router's own matching, for an item that owns some paths under it but not others. */
@@ -33,7 +36,7 @@ function NavItem({ href, icon, logo, children, count, hot, trailing, end = true,
   const matched = Boolean(useMatch({ path: useResolvedPath(href).pathname, end }));
   const current = active ?? matched;
   const link = <Link className={`navItem ${hot ? 'hot' : ''} ${current ? 'active' : ''}`} aria-current={current ? 'page' : undefined} to={href}>
-    {logo ? <Logo name={logo} size={15}/> : icon && <Icon name={icon} size={15}/>}
+    <BadgedGlyph logo={logo} icon={icon} badge={badge} size={15}/>
     <span>{children}</span>{count !== undefined && <span className="navCount">{count}</span>}
     {/* Logos sit where counts do, so labels stay aligned with every other row. */}
     {trailing && <span className="navLogos" aria-hidden>{trailing.map((name) => <Logo key={name} name={name} size={13}/>)}</span>}
@@ -101,7 +104,7 @@ export function Sidebar({ open, onClose, onNavigate, onPickWorkspace, onCreate, 
       {saved.views.length > 0 && <>
         <div className="navLabel">Views</div>
         {saved.views.map((view) => <div key={view.id} className="viewItem">
-          <NavItem href={view.href} icon="filter" active={view.active}>{view.name}</NavItem>
+          <NavItem href={view.href} logo={view.glyph.logo} icon={view.glyph.icon} badge={view.glyph.badge} active={view.active}>{view.name}</NavItem>
           <Menu modal={false}>
             <MenuTrigger asChild>
               <Button variant="ghost" className="uiIconButton viewMore" aria-label={`${view.name} options`}><Icon name="moreHorizontal" size={14}/></Button>

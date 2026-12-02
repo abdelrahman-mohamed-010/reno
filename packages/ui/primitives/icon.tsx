@@ -84,6 +84,18 @@ export function Logo({ name, size = 16 }: { name: string; size?: number }) {
   }/>;
 }
 
+/**
+ * A logo or icon with a small state badge in its corner, such as a saved view's: Slack, with claims that didn't match.
+ * Without a badge it's just the logo or icon.
+ */
+export function BadgedGlyph({ logo, icon, badge, size = 15 }: {
+  logo?: string; icon?: IconName; badge?: { icon: IconName; tone: 'warn' | 'mute' }; size?: number;
+}) {
+  const main = logo ? <Logo name={logo} size={size}/> : icon ? <Icon name={icon} size={size}/> : null;
+  if (!badge || !main) return main;
+  return <span className="badgedGlyph">{main}<span className="glyphBadge" data-tone={badge.tone}><Icon name={badge.icon} size={8}/></span></span>;
+}
+
 /** Reno's "Echo" mark: the faded chevron is what the agent said, the solid one what really happened. */
 function Echo({ size }: { size: number }) {
   return <svg width={size} height={size} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
