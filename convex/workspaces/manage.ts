@@ -123,7 +123,7 @@ export const snapshot = query({
       }),
       settings: workspace?.settings ?? defaultSettings,
       activity: overviewOnly ? { total: recent.length, attention: recent.filter((row) => !row.snoozed && needsAttention(row)).length,
-        sessions: new Set(recent.map(({ sessionId }) => sessionId)).size, partial: actions.length > recent.length } : undefined,
+        sessions: new Set(recent.map(({ sessionId }) => sessionId)).size, partial: actions.length > recent.length, latest: recent[0]?.at } : undefined,
       unread: overviewOnly ? { total: Math.min(100, unread.length),
         attention: unread.slice(0, 100).filter((row) => !row.snoozed && needsAttention(row)).length, partial: unread.length > 100 } : undefined,
     };

@@ -51,7 +51,7 @@ export function WorkflowCanvas({ onInspect, onPick, onProblem, empty, readOnly, 
     </div>}
     {empty && !readOnly && <div className="wfEmptyCanvas">
       <Empty icon="zap" title="Start with a trigger" action={<Button variant="primary" onClick={() => onPick(null)}><Icon name="plus" size={14}/>Add a trigger</Button>}>
-        A trigger decides when the workflow runs, such as when a claim isn’t true.
+        A trigger decides when the workflow runs, such as when a claim didn’t match.
       </Empty>
     </div>}
   </div>;

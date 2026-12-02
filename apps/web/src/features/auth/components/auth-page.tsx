@@ -65,18 +65,18 @@ export function AuthPage({ mode, github, emailCodes, next, routeState }: {
           <div className="authPreviewHead"><Logo name="slack"/><b>#releases</b><span>via Claude Code · 15:12</span></div>
           <p className="authQuote">“The checkout fix is merged in PR #310. CI passed on that PR.”</p>
           <div className="authClaim">
-            <Chip tone="bad" icon="bad">Not true</Chip>
+            <Chip tone="bad" icon="bad">Didn’t match</Chip>
             <span>The checkout fix is merged in PR #310.</span>
           </div>
           <div className="authEvidence"><Logo name="github"/><span><b>PR #310 is still open</b>Merge pending · checked 15:18</span></div>
           <div className="authClaim">
-            <Chip tone="ok" icon="good">Verified</Chip>
+            <Chip tone="ok" icon="good">Matches</Chip>
             <span>CI passed on that PR.</span>
           </div>
         </div>
         <div className="authPitch">
           <h2>Know what your agents told people</h2>
-          <p>Reno checks every claim against GitHub, Linear and Sentry, shows the evidence, and lets you undo what shouldn’t have happened.</p>
+          <p>Reno checks what agents say about pull requests, CI and tickets against GitHub, Linear and Sentry, as of when they said it, and lets you undo what shouldn’t have happened.</p>
         </div>
       </div>
     </aside>

@@ -5,9 +5,10 @@ import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
 import type { Doc } from '../../../_generated/dataModel';
 import {
-  claimStateLabels, correction, databaseLabel, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
-  type Action, type ClaimCheck, type MessageValues, type Provider, type Settings,
+  claimStateLabels, databaseLabel, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
+  type Action, type MessageValues, type Provider, type ReaderTime, type Settings,
 } from '../../../../packages/core/index';
+import { correctionFor } from '../../../claims/lib/correction';
 import type { EmailSender } from '../../../integrations/providers/resend';
 import { decrypt } from '../../../model/crypto';
 import { emailChannel, slackChannel } from '../../../notifications/lib/channels';
@@ -27,6 +28,8 @@ export type DeliveryData = {
   actions: Action[]; partial: boolean;
   /** What checks earlier in the run found, in the order they ran. */
   findings: string[];
+  /** How the person reads times: a correction names when the message was posted only when the workspace has a time zone. */
+  time: ReaderTime;
 };
 
 function period(from: number, to: number) {
@@ -41,7 +44,7 @@ function compose(context: RunContext, data: DeliveryData): Message | string {
   switch (run.event.type) {
     case 'claim':
       if (!item || !subject.claim) return 'The claim is no longer current, so there was nothing to send.';
-      return claimMessage(data.name, subject.claim, item);
+      return claimMessage(data.name, subject.claim, item, data.time);
     case 'action':
       return item ? itemMessage(data.name, item) : 'The item is no longer in Reno, so there was nothing to send.';
     case 'sentry':
@@ -63,7 +66,7 @@ function messageValues({ run, subject }: RunContext, data: DeliveryData): Messag
     app: item && (item.app === 'database' ? databaseLabel(item.refs) : providerNames[item.app as Provider] ?? 'another app'), title: item && displayTitle(item), where: item?.destination || undefined,
     repository: item?.refs.repo ?? claim?.checks.find((check) => check.args.repo)?.args.repo,
     agent: item && (item.agent === 'cursor' ? 'Cursor' : 'Claude Code'),
-    claim: claim?.quote, result: claim && claimStateLabels[claim.state], correction: claim && correction(claim.checks as ClaimCheck[]),
+    claim: claim?.quote, result: claim && claimStateLabels[claim.state], correction: claim && correctionFor(claim, data.time),
   };
 }
 

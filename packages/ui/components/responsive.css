@@ -18,6 +18,10 @@
   @apply opacity-100;
   @apply pointer-events-auto;
 }
+/* Above the item's action bar, so a message never covers its buttons. */
+:root:has(.reviewBar) .snackbar {
+  @apply [bottom:calc(var(--space-9)_+_52px)];
+}
 .uiButton.snackbarAction { margin: calc(var(--space-2) * -1) calc(var(--space-3) * -1) calc(var(--space-2) * -1) 0; color: var(--brand-soft); font-weight: 600; }
 .uiButton.snackbarAction:hover { background: color-mix(in srgb, var(--panel) 14%, transparent); color: var(--panel); }
 .mobileOnly.uiButton, .mobileTop, .navShade.uiButton {
@@ -26,9 +30,6 @@
 @media (max-width: 1130px) {
 .workspace {
   @apply [grid-template-columns:196px_minmax(0,_1fr)];
-}
-.reviewTime {
-  @apply ml-[0];
 }
 }
 @media (max-width: 740px) {
@@ -87,19 +88,24 @@
 .inboxBar, .detailBar, .mobileTop {
   @apply pl-(--space-3);
 }
+/* On a phone the item's bar is Back, the pager and the tools; the item's title is right below it. */
+.detailBar .breadcrumbs {
+  @apply hidden;
+}
 .pageScroll {
   @apply px-(--space-6);
 }
-.reviewBody, .reviewMeta, .reviewFooter {
+.reviewBody, .reviewMeta, .reviewBar {
   @apply px-(--space-5);
+}
+.properties.rows div {
+  @apply [grid-template-columns:minmax(0,1fr)];
+  @apply gap-(--space-1);
 }
 .pageHeader {
   @apply flex-wrap;
 }
 .keyFooter {
-  @apply hidden;
-}
-.messageHead span:not([data-show-mobile]) {
   @apply hidden;
 }
 .integrationRow, .uiButton.integrationRow {

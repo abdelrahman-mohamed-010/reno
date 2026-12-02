@@ -14,8 +14,8 @@ export const advancedFilters = {
   result: { label: 'Tool result', options: [{ value: 'ok', label: 'Succeeded' }, { value: 'error', label: 'Failed' }] },
   agent: { label: 'Agent', options: [{ value: 'claude', label: 'Claude Code' }, { value: 'cursor', label: 'Cursor' }] },
   claims: { label: 'Claims', options: [
-    { value: 'false', label: 'Not true' }, { value: 'partly', label: 'Partly verified' }, { value: 'cant_tell', label: 'Can’t tell' },
-    { value: 'true', label: 'Verified' }, { value: 'any', label: 'Has claims' },
+    { value: 'false', label: 'Didn’t match' }, { value: 'partly', label: 'Partly matches' }, { value: 'cant_tell', label: 'Can’t tell' },
+    { value: 'true', label: 'Matches' }, { value: 'any', label: 'Has claims' },
   ] },
   note: { label: 'Note', options: [{ value: 'with', label: 'Has a note' }] },
   snooze: { label: 'Snooze', options: [{ value: 'only', label: 'Snoozed' }] },
@@ -49,7 +49,7 @@ export function matchesAdvancedFilters(item: Action, filters: AdvancedFilterValu
     (!filters.snooze || Boolean(item.snoozed));
 }
 
-/** "Not true" includes claims that stopped holding later, as in the claim chips. */
+/** "Didn’t match" includes claims that stopped holding later, as in the claim chips. */
 export function claimMatches(state: Action['claimState'], filter: AdvancedFilterValues['claims']) {
   if (!filter) return true;
   if (filter === 'any') return Boolean(state);
@@ -105,11 +105,14 @@ export function dateLabel(value: DateFilterValue) {
 const optionLabel = <K extends AdvancedFilterKey>(key: K, value?: string) =>
   (advancedFilters[key].options as readonly { value: string; label: string }[]).find((option) => option.value === value)?.label;
 
-/** A name for a view of these filters, to start from: "Not true claims in Slack · Last 7 days". */
+// What a view of claims is called, by its claim filter.
+const claimSubjects = { false: 'Claims that didn’t match', partly: 'Claims that partly match', cant_tell: 'Claims Reno can’t tell', true: 'Claims that match' } as const;
+
+/** A name for a view of these filters, to start from: "Claims that didn’t match in Slack · Last 7 days". */
 export function viewName({ attention, apps: chosen, sessions, search, advanced, date }: {
   attention: boolean; apps: Action['app'][]; sessions: string[]; search: string; advanced: AdvancedFilterValues; date?: DateFilterValue;
 }) {
-  const subject = advanced.claims && advanced.claims !== 'any' ? `${optionLabel('claims', advanced.claims)} claims`
+  const subject = advanced.claims && advanced.claims !== 'any' ? claimSubjects[advanced.claims]
     : advanced.result === 'error' ? 'Failed writes'
       : advanced.snooze ? 'Snoozed' : advanced.note ? 'Noted actions' : attention ? 'Needs attention' : 'Actions';
   const extras = [

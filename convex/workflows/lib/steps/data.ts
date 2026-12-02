@@ -6,6 +6,7 @@ import type { Doc } from '../../../_generated/dataModel';
 import { defaultSettings } from '../../../../packages/core/index';
 import { emailAuthConfigured } from '../../../model/features';
 import { toAction } from '../../../model/actions';
+import { readerTime } from '../../../model/preferences';
 import { workspaceRow } from '../../../model/settings';
 import type { DeliveryData } from './delivery';
 import type { EvidenceData } from './evidence';
@@ -17,10 +18,10 @@ export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, eve
   const userKey = ctx.db.normalizeId('users', userId);
   const connection = (provider: 'slack' | 'email') => ctx.db.query('integrations')
     .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique();
-  const [row, workspace, user, slack, email] = await Promise.all([
+  const [row, workspace, user, slack, email, time] = await Promise.all([
     workspaceRow(ctx, { userId, workspaceId }), workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
     userKey ? ctx.db.get('users', userKey) : null,
-    connection('slack'), connection('email'),
+    connection('slack'), connection('email'), readerTime(ctx, { userId, workspaceId }),
   ]);
   let rows: Doc<'actions'>[] = [];
   let partial = false;
@@ -38,7 +39,7 @@ export async function loadDeliveryData(ctx: QueryCtx, { userId, workspaceId, eve
     email: user?.email, emailEnabled: Boolean(email?.sender) || emailAuthConfigured(),
     emailSender: email?.sender ? { _id: email._id, encryptedToken: email.encryptedToken, sender: email.sender, error: email.error } : null,
     slack: slack && { _id: slack._id, encryptedToken: slack.encryptedToken, team: slack.team, error: slack.error },
-    actions: rows.map(toAction), partial,
+    actions: rows.map(toAction), partial, time,
   };
 }
 

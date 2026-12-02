@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
-import { Button, Icon, IconButton, Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger, Segmented, Textarea, type IconName } from '../primitives';
-import { commentMarkdownExtensions, formatCommentSource, preservesCommentMarkdown, serializeCommentMarkdown, type CommentFormat } from './comment-markdown';
+import { Button, Icon, IconButton, Menu, MenuContent, MenuItem, MenuPortal, MenuTrigger, type IconName } from '../primitives';
+import { commentMarkdownExtensions, keepsCommentContent, preservesCommentMarkdown, serializeCommentMarkdown, type CommentFormat } from './comment-markdown';
 import { RichText } from './markdown';
 
 const rawHtml = /<(?:!--|\/?[a-z][\w-]*(?:\s|\/?>))/i;
@@ -19,9 +19,7 @@ const tools = [
 ] satisfies { mark: CommentFormat; icon: IconName; label: string; run: (editor: Editor) => boolean }[];
 const headingLevels = [1, 2, 3, 4, 5, 6] as const;
 
-function Formatting({ editor, disabled, source, formatSource }: {
-  editor: Editor | null; disabled: boolean; source: boolean; formatSource: (style: CommentFormat) => void;
-}) {
+function Formatting({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   const state = useEditorState({ editor, selector: ({ editor }) => editor ? {
     heading: editor.getAttributes('heading').level,
     active: tools.map(({ mark }) => editor.isActive(mark)),
@@ -35,70 +33,60 @@ function Formatting({ editor, disabled, source, formatSource }: {
         </Button>
       </MenuTrigger>
       <MenuPortal><MenuContent align="start" sideOffset={4} className="uiSelectContent min-w-36">
-        <MenuItem className="uiSelectItem" onSelect={() => editor ? editor.chain().focus().setParagraph().run() : formatSource('paragraph')}>
+        <MenuItem className="uiSelectItem" onSelect={() => editor.chain().focus().setParagraph().run()}>
           Normal text
         </MenuItem>
         {headingLevels.map((level) => <MenuItem key={level} className="uiSelectItem"
-          onSelect={() => editor ? editor.chain().focus().setHeading({ level }).run() : formatSource(`h${level}`)}>
+          onSelect={() => editor.chain().focus().setHeading({ level }).run()}>
           Heading {level}
         </MenuItem>)}
       </MenuContent></MenuPortal>
     </Menu>
-    {tools.map(({ mark, icon, label, run }, index) => <IconButton key={label} icon={icon} label={label} size="sm" className="aria-pressed:bg-panel-2"
-      disabled={disabled} aria-pressed={source ? undefined : state?.active[index]}
-      onMouseDown={(event) => event.preventDefault()} onClick={() => editor ? run(editor) : formatSource(mark)}/>)}
+    {tools.map(({ icon, label, run }, index) => <IconButton key={label} icon={icon} label={label} size="sm" className="aria-pressed:bg-panel-2"
+      disabled={disabled} aria-pressed={state?.active[index]}
+      onMouseDown={(event) => event.preventDefault()} onClick={() => run(editor)}/>)}
   </div>;
 }
 
-export default function MarkdownEditor({ value, onChange, disabled = false }: {
+/**
+ * Editing a comment the way Linear does: always the formatted text, with a toolbar for headings, lists and marks, never
+ * raw Markdown. When the editor can't keep the comment's formatting exactly (soft line breaks, unusual list markers), it
+ * still edits and says that saving may tidy it. Only raw HTML, which the editor would drop, can't be edited here.
+ */
+export default function MarkdownEditor({ value, onChange, onEditable, disabled = false }: {
   value: string; onChange: (value: string) => void; disabled?: boolean;
+  /** Called once the editor knows whether it can edit this comment here (false only for raw HTML). */
+  onEditable?: (editable: boolean) => void;
 }) {
   const [initial] = useState(value);
-  const [visual, setVisual] = useState<boolean>();
-  const [tab, setTab] = useState('formatted');
-  const sourceInput = useRef<HTMLTextAreaElement>(null);
+  const [state, setState] = useState<'exact' | 'tidies' | 'loses'>();
   const hasHtml = rawHtml.test(initial);
   const editor = useEditor({
     extensions: commentMarkdownExtensions, content: hasHtml ? '' : initial, contentType: 'markdown', editorProps, immediatelyRender: false,
     onCreate: ({ editor }) => {
-      const supported = !hasHtml && preservesCommentMarkdown(editor, initial);
-      setVisual(supported);
-      if (!supported) setTab('markdown');
+      // Formatting may change on save; content never may. Raw HTML, or anything the editor can't hold (a table), stays read-only.
+      const next = hasHtml || !keepsCommentContent(editor, initial) ? 'loses' : preservesCommentMarkdown(editor, initial) ? 'exact' : 'tidies';
+      setState(next);
+      onEditable?.(next !== 'loses');
     },
     onUpdate: ({ editor }) => onChange(serializeCommentMarkdown(editor)),
   });
   useEffect(() => { editor?.setEditable(!disabled, false); }, [editor, disabled]);
-  useEffect(() => { if (visual && tab === 'formatted') editor?.commands.focus('end'); }, [editor, visual, tab]);
-  if (!editor || visual === undefined) return <p className="px-3 py-2 text-ink-3" role="status">Loading editor…</p>;
-  const changeTab = (next: string) => {
-    if (next === 'formatted' && tab === 'markdown') {
-      const parsed = !rawHtml.test(value) && editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
-      setVisual(parsed && preservesCommentMarkdown(editor, value));
-    }
-    setTab(next);
-  };
-  const markdown = tab === 'markdown';
-  const formatSource = (style: CommentFormat) => {
-    const input = sourceInput.current;
-    if (!input) return;
-    const formatted = formatCommentSource(value, input.selectionStart, input.selectionEnd, style);
-    onChange(formatted.text);
-    requestAnimationFrame(() => { input.focus(); input.setSelectionRange(formatted.start, formatted.end); });
-  };
+  useEffect(() => { if (state && state !== 'loses') editor?.commands.focus('end'); }, [editor, state]);
+  if (!editor || state === undefined) return <p className="px-3 py-2 text-ink-3" role="status">Loading editor…</p>;
+  if (state === 'loses') return <div className="commentEditor">
+    <div className="commentEditorText">
+      <p className="text-[length:var(--text-sm)] text-ink-3" role="status">
+        This comment has {hasHtml ? 'HTML' : 'content, such as a table,'} that Reno’s editor would drop. Edit it where it was posted.
+      </p>
+      <RichText>{value}</RichText>
+    </div>
+  </div>;
   return <div className="commentEditor">
     <div className="commentEditorBar">
-      <Formatting editor={!markdown && visual ? editor : null} disabled={disabled || !markdown && !visual}
-        source={markdown} formatSource={formatSource}/>
-      <Segmented label="Editor view" value={tab} onChange={changeTab}
-        options={[{ value: 'formatted', label: visual ? 'Formatted' : 'Preview' }, { value: 'markdown', label: 'Markdown' }]}/>
+      <Formatting editor={editor} disabled={disabled}/>
     </div>
-    {markdown
-      ? <Textarea ref={sourceInput} aria-label="Edit comment" aria-multiline="true" spellCheck={false} disabled={disabled} value={value}
-        onChange={(event) => onChange(event.currentTarget.value)} className="commentEditorSource commentEditorField"/>
-      : visual ? <EditorContent editor={editor} className="min-w-0"/>
-        : <div className="commentEditorText">
-          <p className="text-[length:var(--text-sm)] text-ink-3">Edit this formatting in Markdown.</p>
-          <RichText>{value}</RichText>
-        </div>}
+    {state === 'tidies' && <p className="commentEditorNote" role="note">Saving may tidy some of this comment’s formatting, such as line breaks or list markers.</p>}
+    <EditorContent editor={editor} className="min-w-0"/>
   </div>;
 }

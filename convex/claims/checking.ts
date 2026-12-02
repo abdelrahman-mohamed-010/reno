@@ -2,38 +2,20 @@
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { applyResult, claimAlarm, combine, type ClaimCheck } from '../../packages/core/index';
+import { applyResult, claimAlarm, claimResolution, combine, type ClaimCheck, type ClaimResolution } from '../../packages/core/index';
 import { queueWorkflowEvent } from '../workflows/lib/events';
 import { cancelSnooze } from '../model/snooze';
-import { decrypt } from '../model/crypto';
 import { loadSettings } from '../model/settings';
-import { githubAccess } from '../integrations/providers/githubApp';
-import { runCheck, type Connections } from './lib/checks';
+import { loadCheckAccess, openConnections, runCheck } from './lib/checks';
 import { refreshAction, schedule } from './lib/queue';
-import { claimCheck } from '../validators';
-
-const checkResult = v.object({
-  state: v.union(v.literal('pending'), v.literal('holds'), v.literal('fails'), v.literal('unavailable')),
-  unavailable: claimCheck.fields.unavailable, note: v.optional(v.string()), evidence: claimCheck.fields.evidence, pinned: claimCheck.fields.pinned,
-});
+import { checkResult } from '../validators';
 
 export const runContext = internalQuery({
   args: { claimId: v.id('statements') },
   handler: async (ctx, { claimId }) => {
     const claim = await ctx.db.get('statements', claimId);
     if (!claim || claim.archivedAt) return null;
-    const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
-      .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
-    const [github, linear, sentry, item] = await Promise.all([connection('github'), connection('linear'), connection('sentry'),
-      ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique()]);
-    const posts = claim.checks.some((check) => check.name === 'reno.posted') ? (await ctx.db.query('actions')
-      .withIndex('by_user_workspace_session_at', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('sessionId', claim.sessionId))
-      .order('desc').take(300)).flatMap((row) => row.result !== 'ok' || !['slack', 'linear', 'github'].includes(row.app) ? [] : [{
-      app: row.app, title: row.title, at: row.at, url: row.refs.url,
-      places: [row.destination, row.refs.issue, row.refs.channel, row.slackNames?.channel, row.refs.pr ? `#${row.refs.pr}` : undefined]
-        .filter((place): place is string => Boolean(place)),
-    }]) : undefined;
-    return { claim, posts, slackPeople: item && item.workspaceId === claim.workspaceId ? item.slackNames?.people : undefined, github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp }, linear: linear?.encryptedToken, sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken } };
+    return { claim, ...await loadCheckAccess(ctx, claim) };
   },
 });
 
@@ -42,21 +24,7 @@ export const run = internalAction({
   handler: async (ctx, { claimId, generation }): Promise<void> => {
     const data = await ctx.runQuery(internal.claims.checking.runContext, { claimId });
     if (!data || data.claim.generation !== generation || data.claim.closedAt) return;
-    const connections: Connections = { slackPeople: data.slackPeople, posts: data.posts };
-    try {
-      if (data.github) {
-        // One read-only token per repository per run, however many checks need it.
-        const github = data.github;
-        const tokens = new Map<string, Promise<string>>();
-        connections.github = (repo) => {
-          const key = repo.toLowerCase();
-          if (!tokens.has(key)) tokens.set(key, githubAccess(github, repo, 'read'));
-          return tokens.get(key)!;
-        };
-      }
-      if (data.linear) connections.linear = await decrypt(data.linear);
-      if (data.sentry) connections.sentry = { connection: data.sentry.connection, token: await decrypt(data.sentry.token) };
-    } catch { /* A credential that can't be read counts as not connected. */ }
+    const connections = await openConnections(data);
     const now = Date.now();
     const due = data.claim.checks.flatMap((check, index) => !check.done && (check.nextAt ?? 0) <= now + 5_000 ? [{ check, index }] : []);
     const results = await Promise.all(due.map(async ({ check, index }) => ({
@@ -81,6 +49,13 @@ export const record = internalMutation({
       checks[index] = { ...applied.check, nextAt: applied.nextAt };
     }
     const { state, verified } = combine(checks as ClaimCheck[], { state: claim.state, verified: claim.verified });
+    const found = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique();
+    const item = found && found.workspaceId === claim.workspaceId ? found : null;
+    // "As said" stays; whether it is still a problem follows the later looks (true now, holding again). A claim in a
+    // message that is already gone (the agent deleted it) needs no attention.
+    const gone = item?.live?.state === 'deleted' ? item.live : undefined;
+    const resolved: ClaimResolution | undefined = claimResolution({ state, checks: checks as ClaimCheck[], resolved: claim.resolved })
+      ?? (claimAlarm(state) && gone ? { at: now, reason: 'message_gone', since: gone.at } : undefined);
     const next = generation + 1;
     const job = await schedule(ctx, claimId, checks, next);
     const history = state === claim.state ? claim.history : [...claim.history, { at: now, state }].slice(-20);
@@ -88,21 +63,21 @@ export const record = internalMutation({
     const fromWorkflow = claim.recheckedBy === 'workflow';
     const settled = state !== 'checking';
     await ctx.db.patch('statements', claimId, {
-      checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now,
+      checks, state, verified, history, generation: next, job, closedAt: job ? undefined : now, resolved,
       ...(fromWorkflow && settled && { recheckedBy: undefined }),
     });
 
-    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique();
-    if (!item || item.workspaceId !== claim.workspaceId) return;
+    if (!item) return;
     const settings = await loadSettings(ctx, { userId: claim.userId, workspaceId: claim.workspaceId });
-    const raised = claimAlarm(state) && state !== claim.state;
+    // An alarm that is already resolved (its message is gone) isn't a new problem: nothing to look at or act on.
+    const raised = claimAlarm(state) && state !== claim.state && !resolved;
     // A new problem needs a fresh look, even if the item was reviewed or snoozed before.
     if (raised && (item.reviewed || item.snoozed)) {
       await cancelSnooze(ctx, item);
       await ctx.db.patch('actions', item._id, { reviewed: false, snoozed: undefined });
     }
     await refreshAction(ctx, item, settings);
-    if (settled && state !== claim.state) {
+    if (settled && state !== claim.state && !(claimAlarm(state) && resolved)) {
       await queueWorkflowEvent(ctx, { userId: claim.userId, workspaceId: claim.workspaceId }, {
         type: 'claim', actionId: claim.actionId, claimId: claim.id, state, topic: claim.shareKey,
       }, { origin: fromWorkflow ? 'workflow' : 'agent' });

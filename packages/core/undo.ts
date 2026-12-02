@@ -1,17 +1,40 @@
 // Undo: reverse something the agent did, with the workspace's own connection. One click, always confirmed.
-import type { Action } from './index';
-import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation, linearReviewComment } from './comments';
+import type { Action, LiveState } from './index';
+import { clockTime, type ReaderTime } from './claims';
+import { commentOperation, githubCommentLocation, linearCommentId, linearCommentLocation, linearIssueKey, linearIssueKeyFromUrl, linearReviewComment } from './comments';
 import { slackMessageTarget } from './slack';
 
 export type UndoKind = 'github_comment' | 'github_review_comment' | 'github_pr' | 'linear_comment' | 'linear_issue' | 'slack_message';
 export type UndoPlan =
-  | { ok: true; kind: UndoKind; provider: 'github' | 'linear' | 'slack'; label: string; confirm: string; done: string }
+  | {
+    ok: true; kind: UndoKind; provider: 'github' | 'linear' | 'slack'; label: string; confirm: string; done: string;
+    /** For a Linear issue: its key, such as ENG-12. */
+    issue?: string;
+  }
   | { ok: false; reason: string };
 
-const issueKey = /^[A-Z][A-Z0-9]*-\d+$/i;
+/**
+ * Why Undo can't run on a message that is already gone: "The agent already deleted this at 3:02 PM." Deleted outside
+ * Reno, Reno knows only when it saw it gone: "Already deleted (seen at 3:10 PM)."
+ */
+function alreadyDeleted(live: LiveState, time?: ReaderTime) {
+  if (live.by === 'someone') return `Already deleted (seen at ${clockTime(live.at, time)}).`;
+  const who = live.by === 'agent' ? 'The agent already deleted this' : live.by === 'reno' ? 'Reno already deleted this' : 'This was already deleted';
+  return `${who} at ${clockTime(live.at, time)}.`;
+}
 
-/** What Undo would do for this action, or why it can't. Undefined when there is nothing to undo. */
-export function undoPlan(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'destination'>): UndoPlan | undefined {
+/**
+ * What Undo would do for this action, or why it can't. Undefined when there is nothing to undo. `time` is how the reader
+ * sees times, for reasons that name one.
+ */
+export function undoPlan(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'destination' | 'live'>, time?: ReaderTime): UndoPlan | undefined {
+  const plan = planFor(item);
+  // Gone already, by the agent's own delete for example: nothing is left to undo.
+  if (plan?.ok && item.live?.state === 'deleted') return { ok: false, reason: alreadyDeleted(item.live, time) };
+  return plan;
+}
+
+function planFor(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'destination'>): UndoPlan | undefined {
   if (item.result !== 'ok') return undefined;
   const operation = commentOperation(item);
 
@@ -45,10 +68,12 @@ export function undoPlan(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' |
     };
   }
   if (item.app === 'linear' && item.type === 'issue_create') {
-    if (!item.refs.issue || !issueKey.test(item.refs.issue)) return { ok: false, reason: 'Reno didn’t capture the new issue’s ID. Delete it in Linear.' };
+    // Older collectors didn't read the key from Linear's reply, which often has it only in the issue's link.
+    const issue = item.refs.issue && linearIssueKey.test(item.refs.issue) ? item.refs.issue.toUpperCase() : linearIssueKeyFromUrl(item.refs.url);
+    if (!issue) return { ok: false, reason: 'Reno didn’t capture the new issue’s ID. Delete it in Linear.' };
     return {
-      ok: true, provider: 'linear', kind: 'linear_issue', label: 'Delete issue', done: 'Moved to Linear’s trash',
-      confirm: `Move ${item.refs.issue.toUpperCase()} to Linear’s trash? You can restore it from the trash in Linear.`,
+      ok: true, provider: 'linear', kind: 'linear_issue', label: 'Delete issue', done: 'Moved to Linear’s trash', issue,
+      confirm: `Move ${issue} to Linear’s trash? You can restore it from the trash in Linear.`,
     };
   }
   // The agent sent it as you, so deleting it needs your own Slack account (a user token), not Reno's bot.

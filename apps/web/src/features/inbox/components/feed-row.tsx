@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
 import { ActivityRow, Chip, Hint, Icon } from '@reno/ui';
-import { displayTitle, glyph, serviceOf, type Action, type Session } from '@reno/core';
+import { serviceOf, type Action } from '@reno/core';
 import { activityTime } from '@/lib/format';
 import { useClaimPreview } from '../hooks/use-claim-preview';
 import { snoozeText } from '../hooks/use-snooze';
-import { previewOf, rowStatus } from '../lib/row-status';
+import { rowPreview, rowStatus, rowTitle } from '../lib/row-status';
 
 /** Pointing at a row's claim chip shows why the statement didn't hold, without opening the item. */
 function ClaimEvidence({ item, children }: { item: Action; children: ReactElement }) {
@@ -30,14 +30,14 @@ export function ActionStatus({ item, limit = 2, evidence = false }: { item: Acti
 /** A note's first line with text, for the list's note mark. */
 const firstLine = (text: string) => text.split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, 140);
 
-export function FeedRow({ item, session, active, selected, onOpen, onSelect }: {
-  item: Action; session?: Session; active: boolean; selected: boolean; onOpen: () => void;
+export function FeedRow({ item, active, selected, onOpen, onSelect }: {
+  item: Action; active: boolean; selected: boolean; onOpen: () => void;
   /** Ctrl+click (⌘+click on a Mac) picks the row for a bulk action, like X. */
   onSelect: () => void;
 }) {
-  return <ActivityRow id={`feed-${item.id}`} active={active} selected={selected} service={serviceOf(item)} title={displayTitle(item)}
+  return <ActivityRow id={`feed-${item.id}`} active={active} selected={selected} service={serviceOf(item)} title={rowTitle(item)}
     onClick={(event) => event.ctrlKey || event.metaKey ? onSelect() : onOpen()}
-    unread={!item.reviewed} time={activityTime(item.at)} initial={glyph(session)}
-    preview={previewOf(item)}
+    unread={!item.reviewed} time={activityTime(item.at)}
+    preview={rowPreview(item)}
     note={item.note && firstLine(item.note.text)} snoozed={item.snoozed && `Snoozed ${snoozeText(item.snoozed)}`} status={<ActionStatus item={item} evidence/>}/>;
 }

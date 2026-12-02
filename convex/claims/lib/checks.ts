@@ -1,7 +1,15 @@
 // Deterministic claim checks against provider APIs. No AI here: see docs/claims.md, section 4.
+// Claims are about state (merged, open, approved, done), judged as of when the message was sent wherever the provider
+// keeps history: merge and close times, review times, the pull request's events and Linear's state history. A look
+// again later (after a claim held, or after it didn't match) judges the state now. Where there is no history, the result
+// says when the subject last changed, so a late first look can't call a claim false (`lateFirstLook` in core).
 import { ConvexError } from 'convex/values';
+import type { QueryCtx } from '../../_generated/server';
+import type { Doc } from '../../_generated/dataModel';
 import type { CheckResult, ClaimCheck, Evidence, SentryConnection } from '../../../packages/core/index';
-import { filePath } from '../../../packages/core/claims';
+import { judgeAsOf, sendBand, utcTime, type AsOf, type StateChange as Change } from '../../../packages/core/claims';
+import { decrypt } from '../../model/crypto';
+import { githubAccess, type Installation } from '../../integrations/providers/githubApp';
 import { checkIssue, SentryReadError } from '../../integrations/providers/sentry';
 import { checkRetry } from '../../integrations/providers/http';
 import { github as githubApi, repoPath } from '../../integrations/providers/github';
@@ -14,8 +22,62 @@ export type Connections = {
   sentry?: { connection: SentryConnection; token: string };
   /** Slack user IDs in the message, with the names Slack gave them. */
   slackPeople?: { id: string; name: string }[];
-  posts?: { app: string; places: string[]; title: string; at: number; url?: string }[];
 };
+
+/** What a statement's checks reach the providers with, as stored: the workspace's connections, still encrypted. */
+export type CheckAccess = {
+  slackPeople?: { id: string; name: string }[];
+  github?: { encryptedToken: string; githubApp?: { installations: Installation[] } } | null;
+  linear?: string;
+  sentry?: { connection: SentryConnection; token: string } | null;
+};
+
+/** The connections a statement's checks use, read from its workspace. */
+export async function loadCheckAccess(ctx: QueryCtx, claim: Pick<Doc<'statements'>, 'userId' | 'workspaceId' | 'actionId'>): Promise<CheckAccess> {
+  const connection = (provider: 'github' | 'linear' | 'sentry') => ctx.db.query('integrations')
+    .withIndex('by_user_workspace_provider', (q) => q.eq('userId', claim.userId).eq('workspaceId', claim.workspaceId).eq('provider', provider)).unique();
+  const [github, linear, sentry, item] = await Promise.all([connection('github'), connection('linear'), connection('sentry'),
+    ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', claim.userId).eq('id', claim.actionId)).unique()]);
+  return {
+    slackPeople: item && item.workspaceId === claim.workspaceId ? item.slackNames?.people : undefined,
+    github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp },
+    linear: linear?.encryptedToken,
+    sentry: sentry?.sentry && { connection: sentry.sentry, token: sentry.encryptedToken },
+  };
+}
+
+/** Opens the stored connections. One read-only GitHub token per repository, however many checks need it. */
+export async function openConnections(access: CheckAccess): Promise<Connections> {
+  const connections: Connections = { slackPeople: access.slackPeople };
+  try {
+    if (access.github) {
+      const github = access.github;
+      const tokens = new Map<string, Promise<string>>();
+      connections.github = (repo) => {
+        const key = repo.toLowerCase();
+        if (!tokens.has(key)) tokens.set(key, githubAccess(github, repo, 'read'));
+        return tokens.get(key)!;
+      };
+    }
+    if (access.linear) connections.linear = await decrypt(access.linear);
+    if (access.sentry) connections.sentry = { connection: access.sentry.connection, token: await decrypt(access.sentry.token) };
+  } catch { /* A credential that can't be read counts as not connected. */ }
+  return connections;
+}
+
+/**
+ * Runs a statement's checks that didn't match again, judged as of now: the look right before a correction or an Undo.
+ * `judgeNow` in packages/core says what the results mean.
+ */
+export async function lookAgain(claim: { at: number; checks: readonly ClaimCheck[] }, connections: Connections) {
+  const failing = claim.checks.flatMap((check, index) => check.state === 'fails' ? [{ check, index }] : []);
+  return Promise.all(failing.map(async ({ check, index }) => ({
+    index, result: await runCheck({ ...check, later: check.later ?? { runs: 0 } }, connections, claim.at),
+  })));
+}
+
+/** When a run judges: as of the message (`asOf`, its time), or now. `later`: a look again after it didn't match or stopped holding. */
+type Mode = { asOf?: number; later: boolean };
 
 type Reply = { status: number; body: unknown };
 class ProviderError extends Error {}
@@ -29,13 +91,23 @@ async function reply(request: Promise<Response>): Promise<Reply> {
 }
 const github = (path: string, token: string) => reply(githubApi(path, { token, retry: checkRetry }));
 const linear = (token: string, query: string, variables: Record<string, string>) => reply(linearApi(token, query, variables, checkRetry));
-const linkedIssue = (token: string, repo: string, number: string) => github(`repos/${repoPath(repo)}/issues/${number}`, token);
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const list = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.map(record) : [];
 const text = (value: unknown) => typeof value === 'string' ? value : undefined;
+/** A provider timestamp as milliseconds, or undefined. */
+const time = (value: unknown) => {
+  const at = Date.parse(text(value) ?? '');
+  return Number.isFinite(at) ? at : undefined;
+};
+const latest = (values: (number | undefined)[]) => {
+  const known = values.filter((value): value is number => value !== undefined);
+  return known.length ? Math.max(...known) : undefined;
+};
 
 const unavailable = (reason: NonNullable<CheckResult['unavailable']>, note: string): CheckResult => ({ state: 'unavailable', unavailable: reason, note, evidence: [] });
+const tooClose = (subject: string, what: string, at?: number) =>
+  unavailable('too_close', `${subject} ${what}${at === undefined ? '' : ` at ${utcTime(at)}`}, within two minutes of the message, so Reno can’t tell which came first.`);
 
 /** The GitHub token for a repository, or the reason there isn't one (not connected, app not installed there). */
 async function githubToken(connections: Connections, repo: string): Promise<string | CheckResult> {
@@ -51,6 +123,9 @@ const providerDown = (name: string) => unavailable('provider_error', `${name} di
 function evidence(label: string, value: string, url?: string): Evidence {
   return { label, value: value.slice(0, 300), url: url && /^https:\/\//.test(url) ? url.slice(0, 1000) : undefined, at: Date.now() };
 }
+
+/** Whether the subject changed close to or after the message (or Reno can't tell), so its state now may not be its state then. */
+const changedNear = (updatedAt: number | undefined, asOf: number) => updatedAt === undefined || updatedAt > asOf - sendBand;
 
 // ---------------------------------------------------------------------------------------------
 // GitHub
@@ -74,6 +149,43 @@ export async function pull(token: string, repo: string, pr: number): Promise<{ p
 
 export const pullUrl = (item: Pull, repo: string, pr: number) => text(item.html_url) ?? `https://github.com/${repo}/pull/${pr}`;
 export const pullState = (item: Pull) => item.merged ? 'merged' : item.state === 'closed' ? 'closed without merging' : item.draft ? 'open (draft)' : 'open';
+
+type IssueEvent = { event: string; at: number; login?: string; reviewId?: number; reviewState?: string };
+
+/**
+ * A pull request's or issue's events, oldest first: closed, reopened, draft changes, review requests, dismissed reviews.
+ * Undefined when GitHub won't list them (no access) or there are too many to read, so the caller falls back to now.
+ */
+async function issueEvents(token: string, repo: string, number: number): Promise<IssueEvent[] | undefined> {
+  const events: IssueEvent[] = [];
+  for (let page = 1; page <= 2; page += 1) {
+    const reply = await github(`repos/${repoPath(repo)}/issues/${number}/events?per_page=100&page=${page}`, token);
+    if (reply.status !== 200) return undefined;
+    const rows = list(reply.body);
+    for (const row of rows) {
+      const at = time(row.created_at);
+      const event = text(row.event);
+      if (at === undefined || !event) continue;
+      const dismissed = record(row.dismissed_review);
+      events.push({
+        event, at, login: text(record(row.requested_reviewer).login),
+        reviewId: typeof dismissed.review_id === 'number' ? dismissed.review_id : undefined, reviewState: text(dismissed.state),
+      });
+    }
+    if (rows.length < 100) return events.sort((a, b) => a.at - b.at);
+  }
+  return undefined;
+}
+
+/** When it was closed (true) and reopened (false). From the item itself when nothing changed near the message. */
+async function closings(token: string, repo: string, number: number, item: Record<string, unknown>, asOf: number): Promise<Change[] | undefined> {
+  const closedAt = time(item.closed_at);
+  if (!changedNear(time(item.updated_at), asOf)) return item.state === 'closed' && closedAt !== undefined ? [{ at: closedAt, holds: true }] : [];
+  const events = (await issueEvents(token, repo, number))?.filter(({ event }) => event === 'closed' || event === 'reopened');
+  // Events that don't explain the state now aren't the whole story.
+  if (!events || (events.at(-1)?.event === 'closed') !== (item.state === 'closed')) return undefined;
+  return events.map(({ event, at }) => ({ at, holds: event === 'closed' }));
+}
 
 type Person = { login: string; name?: string };
 const words = (value: string) => value.normalize('NFKC').toLowerCase().replace(/^@/, '').split(/[\s._-]+/).filter(Boolean);
@@ -111,17 +223,50 @@ async function people(token: string, logins: string[]): Promise<Person[]> {
   }));
 }
 
-async function reviews(token: string, repo: string, pr: number) {
+type Review = { id?: number; login: string; state: string; at?: number };
+
+/** Every submitted review, oldest first. */
+async function reviewList(token: string, repo: string, pr: number): Promise<Review[]> {
   const reply = await github(`repos/${repoPath(repo)}/pulls/${pr}/reviews?per_page=100`, token);
   if (reply.status !== 200) throw new ProviderError(String(reply.status));
-  // GitHub returns reviews oldest first. The latest review per person wins.
-  const latest = new Map<string, string>();
-  for (const review of list(reply.body)) {
+  return list(reply.body).flatMap((review) => {
     const login = text(record(review.user).login);
     const state = text(review.state);
-    if (login && state && state !== 'PENDING' && (state !== 'COMMENTED' || !latest.has(login))) latest.set(login, state);
-  }
+    return login && state && state !== 'PENDING' ? [{ id: typeof review.id === 'number' ? review.id : undefined, login, state, at: time(review.submitted_at) }] : [];
+  });
+}
+
+/** Each person's review that counts now: the latest one, where a comment never replaces an approval or a change request. */
+function latestReviews(reviews: Review[]) {
+  const latest = new Map<string, Review>();
+  for (const review of reviews) if (review.state !== 'COMMENTED' || !latest.has(review.login)) latest.set(review.login, review);
   return latest;
+}
+
+/**
+ * When a person's approval started (true) and stopped (false). A dismissed review counted as what it was until it was
+ * dismissed; without the dismissal event, Reno can't tell what it was.
+ */
+function approvals(reviews: Review[], events: IssueEvent[] | undefined): Change[] {
+  return reviews.flatMap((review): Change[] => {
+    if (review.at === undefined) return [{ at: 0, holds: undefined }];
+    if (review.state === 'APPROVED') return [{ at: review.at, holds: true }];
+    if (review.state === 'CHANGES_REQUESTED') return [{ at: review.at, holds: false }];
+    if (review.state !== 'DISMISSED') return [];
+    const dismissal = events?.find((event) => event.event === 'review_dismissed' && event.reviewId !== undefined && event.reviewId === review.id);
+    if (!dismissal) return [{ at: review.at, holds: undefined }];
+    return dismissal.reviewState === 'approved' ? [{ at: review.at, holds: true }, { at: dismissal.at, holds: false }] : [{ at: review.at, holds: false }];
+  });
+}
+
+/** When a person was asked to review (true) and taken off (false). Having reviewed counts as asked. */
+function requests(login: string, events: IssueEvent[], reviewedAt: number | undefined): Change[] {
+  const mine = events.filter((event) => event.login === login && (event.event === 'review_requested' || event.event === 'review_request_removed'));
+  const times = [...new Set([...mine.map(({ at }) => at), ...(reviewedAt === undefined ? [] : [reviewedAt])])].sort((a, b) => a - b);
+  return times.map((at) => {
+    const last = mine.filter((event) => event.at <= at).at(-1);
+    return { at, holds: last?.event === 'review_requested' || (reviewedAt !== undefined && reviewedAt <= at) };
+  });
 }
 
 export async function ci(token: string, repo: string, sha: string, statementAt: number): Promise<CheckResult> {
@@ -136,101 +281,53 @@ export async function ci(token: string, repo: string, sha: string, statementAt: 
   const failed: string[] = [];
   const pending: string[] = [];
   let passed = 0;
+  // When the failing checks started (a check that started after the message is news to it), and when the last one passed.
+  const failedAt: (number | undefined)[] = [];
+  const passedAt: (number | undefined)[] = [];
   for (const run of list(record(runs.body).check_runs)) {
     const name = text(run.name) ?? 'check';
     const conclusion = text(run.conclusion);
     if (text(run.status) !== 'completed') pending.push(name);
-    else if (conclusion === 'failure' || conclusion === 'timed_out' || conclusion === 'action_required' || conclusion === 'startup_failure') failed.push(name);
-    else if (conclusion === 'success' || conclusion === 'neutral' || conclusion === 'skipped') passed += 1;
-    else pending.push(name); // cancelled and stale runs are usually re-run
+    else if (conclusion === 'failure' || conclusion === 'timed_out' || conclusion === 'action_required' || conclusion === 'startup_failure') {
+      failed.push(name);
+      failedAt.push(time(run.started_at));
+    } else if (conclusion === 'success' || conclusion === 'neutral' || conclusion === 'skipped') {
+      passed += 1;
+      passedAt.push(time(run.completed_at));
+    } else pending.push(name); // cancelled and stale runs are usually re-run
   }
   for (const item of list(record(status.body).statuses)) {
     const name = text(item.context) ?? 'status';
     const state = text(item.state);
-    if (state === 'failure' || state === 'error') failed.push(name);
+    const at = time(item.updated_at) ?? time(item.created_at);
+    if (state === 'failure' || state === 'error') { failed.push(name); failedAt.push(at); }
     else if (state === 'pending') pending.push(name);
-    else if (state === 'success') passed += 1;
+    else if (state === 'success') { passed += 1; passedAt.push(at); }
   }
   const url = `https://github.com/${repo}/commit/${sha}`;
-  if (failed.length) return { state: 'fails', note: `CI failed on ${short}: ${failed.slice(0, 5).join(', ')}.`, evidence: [evidence('CI', `Failed: ${failed.slice(0, 5).join(', ')}`, url)] };
+  if (failed.length) {
+    return { state: 'fails', note: `CI failed on ${short}: ${failed.slice(0, 5).join(', ')}.`, evidence: [evidence('CI', `Failed: ${failed.slice(0, 5).join(', ')}`, url)],
+      changedAt: latest(failedAt), changed: 'a failing check started' };
+  }
   if (pending.length) return { state: 'pending', note: `CI is still running on ${short}.`, evidence: [evidence('CI', `Running: ${pending.slice(0, 5).join(', ')}`, url)] };
-  if (passed) return { state: 'holds', evidence: [evidence('CI', `${passed} check${passed === 1 ? '' : 's'} passed on ${short}`, url)] };
+  if (passed) return { state: 'holds', evidence: [evidence('CI', `${passed} check${passed === 1 ? '' : 's'} passed on ${short}`, url)], since: latest(passedAt) };
   // No CI reported yet: it may still be starting. After ten minutes, say there is none.
   return Date.now() - statementAt < 10 * 60_000
     ? { state: 'pending', note: `No CI has reported on ${short} yet.`, evidence: [] }
     : unavailable('unsupported', `No CI ran on ${short}, so there is nothing to check.`);
 }
 
-export const testFile = /(?:^|\/)(?:__tests__|tests?|spec|e2e|fixtures?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:go|py)$/i;
-
-async function addedLines(token: string, repo: string, pr: number) {
-  const lines: { file: string; text: string }[] = [];
-  const names: string[] = [];
-  let complete = true;
-  for (let page = 1; page <= 3; page += 1) {
-    const reply = await github(`repos/${repoPath(repo)}/pulls/${pr}/files?per_page=100&page=${page}`, token);
-    if (reply.status !== 200) throw new ProviderError(String(reply.status));
-    const files = list(reply.body);
-    for (const file of files) {
-      const name = text(file.filename);
-      if (name) names.push(name);
-      const patch = text(file.patch);
-      if (!patch) { if (text(file.status) !== 'removed') complete = false; continue; }
-      for (const line of patch.split('\n')) if (line.startsWith('+') && !line.startsWith('+++')) lines.push({ file: name ?? '', text: line.slice(1) });
-    }
-    if (files.length < 100) break;
-    if (page === 3) complete = false;
+/** A result for a pull request's state: holds or fails as said, can't tell when the history can't say. */
+function pullResult(judged: AsOf, subject: string, what: string, words: { holds: Evidence; fails: string; failsEvidence: Evidence; unknown: string }): CheckResult {
+  switch (judged.state) {
+    case 'holds': return { state: 'holds', evidence: [words.holds] };
+    case 'fails': return { state: 'fails', note: words.fails, evidence: [words.failsEvidence] };
+    case 'too_close': return tooClose(subject, what, judged.at);
+    case 'unknown': return unavailable('unsupported', words.unknown);
   }
-  return { lines, names, complete };
 }
 
-async function fileAt(token: string, repo: string, path: string, ref?: string): Promise<{ path: string; text: string } | 'missing'> {
-  const at = ref ? `?ref=${encodeURIComponent(ref)}` : '';
-  const read = async (file: string) => {
-    const reply = await github(`repos/${repoPath(repo)}/contents/${file.split('/').map(encodeURIComponent).join('/')}${at}`, token);
-    if (reply.status === 404) return undefined;
-    if (reply.status !== 200) throw new ProviderError(String(reply.status));
-    const body = record(reply.body);
-    const content = text(body.content);
-    return content && text(body.encoding) === 'base64'
-      ? { path: file, text: new TextDecoder().decode(Uint8Array.from(atob(content.replace(/\s/g, '')), (char) => char.charCodeAt(0))) } : undefined;
-  };
-  const direct = path.includes('/') ? await read(path.replace(/^\.?\//, '')) : undefined;
-  if (direct) return direct;
-  const tree = await github(`repos/${repoPath(repo)}/git/trees/${encodeURIComponent(ref ?? 'HEAD')}?recursive=1`, token);
-  if (tree.status === 404) return 'missing';
-  if (tree.status !== 200) throw new ProviderError(String(tree.status));
-  const tail = `/${path.replace(/^\.?\//, '').toLowerCase()}`;
-  const found = list(record(tree.body).tree).flatMap((entry) => {
-    const name = text(entry.path);
-    return name && text(entry.type) === 'blob' && `/${name.toLowerCase()}`.endsWith(tail) ? [name] : [];
-  });
-  if (found.length !== 1) return 'missing';
-  return await read(found[0]) ?? 'missing';
-}
-
-async function linksIssue(connections: Connections, token: string, repo: string, pr: number, item: Pull, issue: string): Promise<CheckResult> {
-  const key = issue.toLowerCase();
-  const head = text(record(item.head).ref) ?? '';
-  const places = [['title', text(item.title)], ['description', text(item.body)], ['branch', head]] as const;
-  const found = places.find(([, value]) => value?.toLowerCase().includes(key));
-  const url = pullUrl(item, repo, pr);
-  if (found) return { state: 'holds', evidence: [evidence('Linked issue', `${issue} is in the PR ${found[0]}`, url)] };
-  const commits = await github(`repos/${repoPath(repo)}/pulls/${pr}/commits?per_page=100`, token);
-  if (commits.status === 200 && list(commits.body).some((commit) => text(record(commit.commit).message)?.toLowerCase().includes(key))) {
-    return { state: 'holds', evidence: [evidence('Linked issue', `${issue} is in a commit message`, url)] };
-  }
-  if (connections.linear && /^[A-Z][A-Z0-9]*-\d+$/.test(issue)) {
-    const reply = await linear(connections.linear, 'query RenoIssueLinks($id: String!) { issue(id: $id) { attachments { nodes { url } } } }', { id: issue });
-    const urls = list(record(record(record(record(reply.body).data).issue).attachments).nodes).map((node) => text(node.url)?.toLowerCase());
-    if (urls.some((value) => value?.replace(/\/$/, '') === url.toLowerCase().replace(/\/$/, ''))) {
-      return { state: 'holds', evidence: [evidence('Linked issue', `${issue} lists the PR in Linear`, url)] };
-    }
-  }
-  return { state: 'fails', note: `${issue} isn’t in the title, description, branch or commits of #${pr}.`, evidence: [evidence('Linked issue', `${issue} not found on #${pr}`, url)] };
-}
-
-async function runPullCheck(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
+async function runPullCheck(check: ClaimCheck, connections: Connections, statementAt: number, mode: Mode): Promise<CheckResult> {
   const { repo, pr } = check.args;
   if (!repo || !pr) return unavailable('not_linked', 'Reno couldn’t tell which pull request this is about.');
   const access = await githubToken(connections, repo);
@@ -245,19 +342,69 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
   }
   const item = loaded.pull;
   const url = pullUrl(item, repo, pr);
-  const state = evidence('Pull request', `#${pr} is ${pullState(item)}`, url);
+  const now = pullState(item);
+  const state = evidence('Pull request', `#${pr} is ${now}`, url);
+  const updatedAt = time(item.updated_at);
+  const { asOf } = mode;
+  // A pull request opened after the message can't be what it was about (a wrong guess, or a clock far off).
+  const createdAt = time(item.created_at);
+  if (asOf !== undefined && createdAt !== undefined && createdAt > asOf + sendBand && check.name !== 'pr.ci_passed') {
+    return unavailable('not_linked', `#${pr} was opened at ${utcTime(createdAt)}, after the message, so Reno can’t tell whether the message is about it.`);
+  }
+  const was = (value: string) => evidence('Pull request', `#${pr} was ${value} when the message was sent`, url);
 
   switch (check.name) {
-    case 'pr.exists': return { state: 'holds', evidence: [state] };
-    case 'pr.open': return item.state === 'open' ? { state: 'holds', evidence: [state] } : { state: 'fails', note: `#${pr} is ${pullState(item)}.`, evidence: [state] };
-    case 'pr.closed': return item.state === 'closed' ? { state: 'holds', evidence: [state] } : { state: 'fails', note: `#${pr} is still open.`, evidence: [state] };
     case 'pr.merged': {
-      if (item.merged) {
-        const by = text(record(item.merged_by).login);
-        return { state: 'holds', evidence: [evidence('Pull request', `#${pr} merged${by ? ` by ${by}` : ''}${text(item.merged_at) ? ` at ${text(item.merged_at)}` : ''}`, url)] };
+      const mergedAt = time(item.merged_at);
+      const by = text(record(item.merged_by).login);
+      const merged = evidence('Pull request', `#${pr} merged${by ? ` by ${by}` : ''}${mergedAt === undefined ? '' : ` at ${utcTime(mergedAt)}`}`, url);
+      // A merge can't be undone, and GitHub records when it happened: this is exact at any time.
+      if (asOf === undefined || item.merged && mergedAt === undefined) {
+        return item.merged ? { state: 'holds', evidence: [merged], since: mergedAt } : { state: 'fails', note: `#${pr} is ${now}.`, evidence: [state] };
       }
-      if (item.state === 'open' && item.auto_merge) return { state: 'pending', note: `Auto-merge is on for #${pr}. Waiting for it to merge.`, evidence: [state] };
-      return { state: 'fails', note: `#${pr} is ${pullState(item)}.`, evidence: [state] };
+      return pullResult(judgeAsOf(mergedAt === undefined ? [] : [{ at: mergedAt, holds: true }], false, asOf), `#${pr}`, 'merged', {
+        holds: merged, failsEvidence: state, unknown: '',
+        fails: mergedAt === undefined ? `#${pr} wasn’t merged when the message was sent. It is ${now}.` : `#${pr} wasn’t merged when the message was sent. It merged at ${utcTime(mergedAt)}.`,
+      });
+    }
+    case 'pr.open':
+    case 'pr.closed': {
+      const open = check.name === 'pr.open';
+      const closedAt = time(item.closed_at);
+      const holdsNow = open ? item.state === 'open' : item.state === 'closed';
+      const current: CheckResult = holdsNow
+        ? { state: 'holds', evidence: [state], since: open ? undefined : closedAt }
+        : { state: 'fails', note: open ? `#${pr} is ${now}.` : `#${pr} is still open.`, evidence: [state],
+          changedAt: open ? closedAt : updatedAt, changed: open ? 'closed' : 'updated' };
+      if (asOf === undefined) return current;
+      const changes = await closings(token, repo, pr, item, asOf);
+      if (!changes) return current;
+      const judged = judgeAsOf(open ? changes.map(({ at, holds }) => ({ at, holds: !holds })) : changes, open, asOf);
+      const then = open ? 'open' : 'closed';
+      return pullResult(judged, `#${pr}`, open ? 'was closed' : 'was closed or reopened', {
+        holds: holdsNow ? state : was(then), failsEvidence: holdsNow ? was(open ? 'closed' : 'open') : state, unknown: '',
+        fails: `#${pr} was ${open ? 'closed' : 'still open'} when the message was sent.`,
+      });
+    }
+    case 'pr.draft': {
+      const draftNow = item.draft === true;
+      const current: CheckResult = draftNow ? { state: 'holds', evidence: [state] }
+        : { state: 'fails', note: `#${pr} is ${now}, not a draft.`, evidence: [state], changedAt: updatedAt, changed: 'updated' };
+      if (asOf === undefined) return current;
+      let changes: Change[] = [];
+      let initial = draftNow;
+      if (changedNear(updatedAt, asOf)) {
+        const events = await issueEvents(token, repo, pr);
+        if (!events) return current;
+        const drafts = events.filter(({ event }) => event === 'convert_to_draft' || event === 'ready_for_review');
+        // Opened as a draft unless its first change made it one.
+        if (drafts.length) initial = drafts[0].event === 'ready_for_review';
+        changes = drafts.map(({ event, at }) => ({ at, holds: event === 'convert_to_draft' }));
+      }
+      return pullResult(judgeAsOf(changes, initial, asOf), `#${pr}`, 'changed between draft and ready', {
+        holds: draftNow ? state : was('a draft'), failsEvidence: draftNow ? was('ready for review') : state, unknown: '',
+        fails: `#${pr} wasn’t a draft when the message was sent.`,
+      });
     }
     case 'pr.ci_passed': {
       const sha = check.pinned?.commit ?? text(record(item.head).sha);
@@ -276,184 +423,208 @@ async function runPullCheck(check: ClaimCheck, connections: Connections, stateme
         return { ...unavailable('not_linked', `The message mentions a Slack user, so Reno can’t tell which GitHub account that is. ${requested.length ? `Requested on #${pr}: ${requested.join(', ')}.` : ''}`.trim()),
           evidence: requested.length ? [evidence('Reviewers', `Requested: ${requested.join(', ')}`, url)] : [] };
       }
-      const latest = await reviews(token, repo, pr);
-      const candidates = await people(token, [...requested, ...latest.keys()]);
+      const reviews = await reviewList(token, repo, pr);
+      const latestNow = latestReviews(reviews);
+      // Review requests and dismissals are only in the events, read when they could change the answer.
+      const asked = check.name === 'pr.review_requested' && asOf !== undefined && changedNear(updatedAt, asOf);
+      const dismissed = check.name === 'pr.approved_by' && asOf !== undefined && reviews.some(({ state }) => state === 'DISMISSED');
+      const events = asked || dismissed ? await issueEvents(token, repo, pr) : undefined;
+      const everRequested = (events ?? []).flatMap((event) => event.event === 'review_requested' && event.login ? [event.login] : []);
+      const candidates = await people(token, [...requested, ...latestNow.keys(), ...everRequested]);
       const match = matchPerson(person, candidates);
       if (match === 'ambiguous') return unavailable('not_linked', `“${person}” matches more than one reviewer on #${pr}.`);
       if (check.name === 'pr.review_requested') {
-        if (match) return { state: 'holds', evidence: [evidence('Reviewers', `${match.login} is ${requested.includes(match.login) ? 'requested' : 'reviewing'} on #${pr}`, url)] };
-        if (!candidates.length) return { state: 'fails', note: `No one is requested to review #${pr}.`, evidence: [evidence('Reviewers', 'No reviewers requested', url)] };
-        return unavailable('not_linked', `Reno couldn’t match “${person}” to a GitHub user on #${pr} (reviewers: ${candidates.map(({ login }) => login).join(', ')}).`);
+        if (!match) {
+          if (!candidates.length) {
+            // Without the events, someone asked then and taken off since wouldn't show: say when it last changed.
+            return { state: 'fails', note: `No one is requested to review #${pr}.`, evidence: [evidence('Reviewers', 'No reviewers requested', url)],
+              ...(asked && !events && { changedAt: updatedAt, changed: 'updated' }) };
+          }
+          return unavailable('not_linked', `Reno couldn’t match “${person}” to a GitHub user on #${pr} (reviewers: ${candidates.map(({ login }) => login).join(', ')}).`);
+        }
+        const reviewedAt = reviews.filter(({ login }) => login === match.login).map(({ at }) => at).find((at) => at !== undefined);
+        const asksNow = requested.includes(match.login) || latestNow.has(match.login);
+        const asking = evidence('Reviewers', `${match.login} is ${requested.includes(match.login) ? 'requested' : 'reviewing'} on #${pr}`, url);
+        const current: CheckResult = asksNow ? { state: 'holds', evidence: [asking] }
+          : { state: 'fails', note: `${match.login} isn’t requested to review #${pr}.`, evidence: [evidence('Reviewers', `${match.login} isn’t requested`, url)], changedAt: updatedAt, changed: 'updated' };
+        if (asOf === undefined) return current;
+        // Without the events, or with a request they don't explain, the history can't say: judge now, as a late look would.
+        if (asked && (!events || requested.includes(match.login) && !events.some(({ event, login }) => event === 'review_requested' && login === match.login))) return current;
+        const changes = events ? requests(match.login, events, reviewedAt) : [];
+        const initial = events ? false : requested.includes(match.login) || (reviewedAt !== undefined && reviewedAt <= asOf);
+        return pullResult(judgeAsOf(changes, initial, asOf), match.login, 'was asked to review or taken off', {
+          holds: asksNow ? asking : evidence('Reviewers', `${match.login} was requested when the message was sent`, url),
+          failsEvidence: evidence('Reviewers', `${match.login} wasn’t requested when the message was sent`, url), unknown: '',
+          fails: `${match.login} wasn’t requested to review #${pr} when the message was sent.`,
+        });
       }
-      if (match) {
-        const review = latest.get(match.login);
-        return review === 'APPROVED'
-          ? { state: 'holds', evidence: [evidence('Review', `${match.login} approved #${pr}`, url)] }
-          : { state: 'fails', note: `${match.login} hasn’t approved #${pr}${review ? ` (latest review: ${review.toLowerCase().replace('_', ' ')})` : ''}.`, evidence: [evidence('Review', review ? `${match.login}: ${review.toLowerCase()}` : `${match.login} hasn’t reviewed`, url)] };
+      if (!match) {
+        if (!reviews.length) return { state: 'fails', note: `#${pr} has no reviews yet.`, evidence: [evidence('Review', 'No reviews', url)] };
+        return unavailable('not_linked', `Reno couldn’t match “${person}” to a reviewer on #${pr}.`);
       }
-      if (!latest.size) return { state: 'fails', note: `#${pr} has no reviews yet.`, evidence: [evidence('Review', 'No reviews', url)] };
-      return unavailable('not_linked', `Reno couldn’t match “${person}” to a reviewer on #${pr}.`);
+      const review = latestNow.get(match.login);
+      const approvedAt = review?.state === 'APPROVED' ? review.at : undefined;
+      const approved = evidence('Review', `${match.login} approved #${pr}${approvedAt === undefined ? '' : ` at ${utcTime(approvedAt)}`}`, url);
+      const notApproved = evidence('Review', review ? `${match.login}: ${review.state.toLowerCase().replace('_', ' ')}` : `${match.login} hasn’t reviewed`, url);
+      const current: CheckResult = review?.state === 'APPROVED' ? { state: 'holds', evidence: [approved], since: approvedAt }
+        : { state: 'fails', note: `${match.login} hasn’t approved #${pr}${review ? ` (latest review: ${review.state.toLowerCase().replace('_', ' ')})` : ''}.`,
+          evidence: [notApproved], changedAt: updatedAt, changed: 'updated' };
+      if (asOf === undefined) return current;
+      const mine = reviews.filter(({ login }) => login === match.login);
+      const judged = judgeAsOf(approvals(mine, events), false, asOf);
+      const approvedLater = mine.find(({ state, at }) => state === 'APPROVED' && at !== undefined && at > asOf)?.at;
+      return pullResult(judged, match.login, 'reviewed', {
+        holds: review?.state === 'APPROVED' ? approved : evidence('Review', `${match.login} had approved #${pr} when the message was sent`, url),
+        failsEvidence: notApproved, unknown: `A review by ${match.login} was dismissed, and Reno can’t tell what it was.`,
+        fails: `${match.login} hadn’t approved #${pr} when the message was sent${approvedLater === undefined ? '' : `. They approved at ${utcTime(approvedLater)}`}.`,
+      });
     }
-    case 'pr.links_issue': return linksIssue(connections, token, repo, pr, item, check.args.issue ?? '');
-    case 'pr.diff_contains': {
-      const terms = check.args.terms ?? [];
-      const { lines, names, complete } = await addedLines(token, repo, pr);
-      // A file name is found among the changed files; a code identifier among the added lines.
-      const fileMatch = (term: string) => names.filter((name) => name.toLowerCase() === term.toLowerCase() || name.toLowerCase().endsWith(`/${term.toLowerCase()}`));
-      const where = (term: string) => filePath.test(term) ? fileMatch(term) : lines.filter((line) => line.text.includes(term)).map(({ file }) => file);
-      const missing = terms.filter((term) => !where(term).length);
-      if (!missing.length) {
-        const onlyTests = terms.every((term) => where(term).every((file) => testFile.test(file)));
-        return onlyTests
-          ? { state: 'holds', weak: true, note: `${terms.join(', ')} appear only in test files of #${pr}.`, evidence: [evidence('Diff', `In tests only: ${terms.join(', ')}`, `${url}/files`)] }
-          : { state: 'holds', evidence: [evidence('Diff', `Changes ${terms.join(', ')}`, `${url}/files`)] };
-      }
-      if (!complete) return unavailable('provider_error', `GitHub didn’t return the full diff of #${pr}, so Reno can’t confirm ${missing.join(', ')}.`);
-      return { state: 'fails', note: `#${pr} doesn’t change ${missing.join(', ')}.`, evidence: [evidence('Diff', `Missing: ${missing.join(', ')}`, `${url}/files`)] };
-    }
-    case 'pr.draft': return item.draft === true
-      ? { state: 'holds', evidence: [state] }
-      : { state: 'fails', note: `#${pr} is ${pullState(item)}, not a draft.`, evidence: [state] };
-    case 'pr.files_count': {
-      const changed = typeof item.changed_files === 'number' ? item.changed_files : undefined;
-      if (changed === undefined) return providerDown('GitHub');
-      const files = evidence('Files', `#${pr} changes ${changed} file${changed === 1 ? '' : 's'}`, `${url}/files`);
-      return changed === check.args.count ? { state: 'holds', evidence: [files] } : { state: 'fails', note: `#${pr} changes ${changed} files, not ${check.args.count}.`, evidence: [files] };
-    }
-    case 'branch.contains': {
-      const head = text(record(item.head).sha);
-      if (!head || !check.args.base) return providerDown('GitHub');
-      return contains(token, repo, check.args.base, head, `#${pr}`);
-    }
-    default: return unavailable('unsupported', 'Reno can’t check this yet.');
+    default: return unavailable('unsupported', 'Reno doesn’t check this kind of claim.');
   }
-}
-
-async function contains(token: string, repo: string, base: string, head: string, label: string): Promise<CheckResult> {
-  const reply = await github(`repos/${repoPath(repo)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, token);
-  if (reply.status === 404) return unavailable('not_linked', `Reno couldn’t find ${base} in ${repo}.`);
-  if (reply.status !== 200) return reply.status === 401 || reply.status === 403 ? unavailable('no_access', `The connected GitHub account can’t compare branches in ${repo}.`) : providerDown('GitHub');
-  const status = text(record(reply.body).status);
-  const url = text(record(reply.body).html_url);
-  const short = /^[a-f0-9]{40}$/i.test(head) ? head.slice(0, 9) : head;
-  if (status === 'ahead' || status === 'identical') return { state: 'holds', evidence: [evidence('Branch', `${label} includes ${base}`, url)] };
-  if (status === 'behind' || status === 'diverged') {
-    const missing = Number(record(reply.body).behind_by) || 0;
-    return { state: 'fails', note: `${label} (${short}) doesn’t include ${base}${missing ? `: ${missing} commit${missing === 1 ? '' : 's'} missing` : ''}.`, evidence: [evidence('Branch', `${label} is missing ${base}`, url)] };
-  }
-  return providerDown('GitHub');
-}
-
-async function fileContains(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
-  const { repo, path, ref, terms = [] } = check.args;
-  if (!repo || !path) return unavailable('not_linked', 'Reno couldn’t tell which file this is about.');
-  const access = await githubToken(connections, repo);
-  if (typeof access !== 'string') return access;
-  const file = await fileAt(access, repo, path, ref);
-  const where = `${ref ?? 'the default branch'}`;
-  // Code is written many ways: a term not found is never proof, so this never fails.
-  if (file === 'missing') return unavailable('not_linked', `Reno couldn’t find ${path} on ${where} in ${repo}.`);
-  const url = `https://github.com/${repo}/blob/${encodeURIComponent(ref ?? 'HEAD')}/${file.path}`;
-  const missing = terms.filter((term) => !file.text.includes(term));
-  if (!missing.length) return { state: 'holds', evidence: [evidence('File', `${file.path} on ${where} has ${terms.join(', ')}`, url)] };
-  return unavailable('unsupported', `${file.path} on ${where} doesn’t mention ${missing.join(', ')} as written. It may be written another way.`);
-}
-
-async function commitTouches(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
-  const { repo, commit, path } = check.args;
-  if (!repo || !commit || !path) return unavailable('not_linked', 'Reno couldn’t tell which commit this is about.');
-  const access = await githubToken(connections, repo);
-  if (typeof access !== 'string') return access;
-  const reply = await github(`repos/${repoPath(repo)}/commits/${encodeURIComponent(commit)}`, access);
-  if (reply.status === 404 || reply.status === 422) return unavailable('not_linked', `Reno couldn’t find commit ${commit} in ${repo}.`);
-  if (reply.status !== 200) return providerDown('GitHub');
-  const body = record(reply.body);
-  const files = list(body.files).flatMap((file) => text(file.filename) ?? []);
-  const url = text(body.html_url);
-  const tail = path.replace(/^\.?\//, '').toLowerCase();
-  const touched = files.find((file) => file.toLowerCase() === tail || file.toLowerCase().endsWith(`/${tail}`));
-  return touched
-    ? { state: 'holds', evidence: [evidence('Commit', `${commit.slice(0, 9)} changes ${touched}`, url)] }
-    : { state: 'fails', note: `${commit.slice(0, 9)} doesn’t change ${path}.`, evidence: [evidence('Commit', `${commit.slice(0, 9)} changes ${files.length} other file${files.length === 1 ? '' : 's'}`, url)] };
-}
-
-async function branchContains(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
-  const { repo, ref, base } = check.args;
-  if (!repo || !ref || !base) return unavailable('not_linked', 'Reno couldn’t tell which branch this is about.');
-  const access = await githubToken(connections, repo);
-  if (typeof access !== 'string') return access;
-  return contains(access, repo, base, ref, ref);
-}
-
-// Reno not seeing a post never proves it didn't happen, so this never fails.
-function renoPosted(check: ClaimCheck, connections: Connections, statementAt: number): CheckResult {
-  const where = (check.args.where ?? '').replace(/^#/, '').toLowerCase();
-  const found = (connections.posts ?? []).find((post) => post.at <= statementAt + 60_000 && (!check.args.app || post.app === check.args.app) &&
-    post.places.some((place) => place.replace(/^#/, '').toLowerCase() === where));
-  if (found) return { state: 'holds', evidence: [evidence('Reno', `${found.title}, ${new Date(found.at).toISOString().slice(11, 16)} UTC`, found.url)] };
-  return unavailable('not_linked', `Reno has no record of the agent posting on ${check.args.where} in this session. It may have used a tool Reno doesn’t see.`);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Linear and GitHub issues
 
-async function issueDone(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
+type Span = { at: number; name: string; type?: string };
+
+/**
+ * The issue's states over time (Linear's `stateHistory`), oldest first. Undefined when Linear doesn't return a full
+ * history, so the caller falls back to the state now.
+ */
+async function linearHistory(token: string, issue: string): Promise<Span[] | undefined> {
+  const reply = await linear(token, 'query RenoIssueHistory($id: String!) { issue(id: $id) { stateHistory(first: 100) { nodes { startedAt state { name type } } pageInfo { hasNextPage } } } }', { id: issue });
+  if (reply.status !== 200) return undefined;
+  const history = record(record(record(record(reply.body).data).issue).stateHistory);
+  if (record(history.pageInfo).hasNextPage !== false) return undefined;
+  const spans = list(history.nodes).flatMap((node) => {
+    const at = time(node.startedAt);
+    const state = record(node.state);
+    const name = text(state.name);
+    return at !== undefined && name ? [{ at, name, type: text(state.type) }] : [];
+  });
+  return spans.length ? spans.sort((a, b) => a.at - b.at) : undefined;
+}
+
+/**
+ * Judges a state history as of the message: `verdict` says whether a state makes the claim true. The issue's first state
+ * counts from the start: its key was in the message, so it existed (a creation just after is a clock difference).
+ */
+function judgeSpans(spans: Span[], verdict: (span: Span) => boolean | undefined, asOf: number) {
+  const [first, ...rest] = spans;
+  const counted = first.at <= asOf + sendBand;
+  const judged = judgeAsOf((counted ? rest : spans).map((span) => ({ at: span.at, holds: verdict(span) })), counted ? verdict(first) : undefined, asOf);
+  const then = spans.filter(({ at }) => at <= asOf).at(-1) ?? first;
+  const moved = spans.find(({ at }) => at === judged.at);
+  return { judged, then, moved, current: then === spans.at(-1) };
+}
+
+// Linear state types: done or canceled holds; not started fails. Started states (Staged, In QA) depend on the team.
+const linearDone = (type?: string) => type === 'completed' || type === 'canceled' ? true : type === 'backlog' || type === 'unstarted' || type === 'triage' ? false : undefined;
+const notDoneNote = (issue: string, span: Span, present: boolean) => {
+  if (span.type === 'duplicate') return `${issue} was marked a duplicate.`;
+  const is = present ? `${issue} is ${span.name}` : `${issue} was ${span.name} when the message was sent`;
+  return span.type === 'started' ? `${is}. Reno doesn’t know if your team counts that as done.` : `${is}. Reno can’t tell whether that counts as done.`;
+};
+
+async function issueDone(check: ClaimCheck, connections: Connections, mode: Mode): Promise<CheckResult> {
   const issue = check.args.issue ?? '';
-  const github = /^([\w.-]+\/[\w.-]+)#(\d+)$/i.exec(issue);
-  if (github) {
-    const access = await githubToken(connections, github[1]);
+  const { asOf } = mode;
+  const githubIssue = /^([\w.-]+\/[\w.-]+)#(\d+)$/i.exec(issue);
+  if (githubIssue) {
+    const [, repo, number] = githubIssue;
+    const access = await githubToken(connections, repo);
     if (typeof access !== 'string') return access;
-    const reply = await linkedIssue(access, github[1], github[2]);
+    const reply = await github(`repos/${repoPath(repo)}/issues/${number}`, access);
     if (reply.status !== 200) return reply.status === 401 || reply.status === 403 || reply.status === 404
       ? unavailable('no_access', `The connected GitHub account can’t see ${issue}.`) : providerDown('GitHub');
     const body = record(reply.body);
     const url = text(body.html_url);
-    return body.state === 'closed'
-      ? { state: 'holds', evidence: [evidence('Issue', `${issue} is closed`, url)] }
-      : { state: 'fails', note: `${issue} is still open.`, evidence: [evidence('Issue', `${issue} is open`, url)] };
+    const closed = body.state === 'closed';
+    const current: CheckResult = closed
+      ? { state: 'holds', evidence: [evidence('Issue', `${issue} is closed`, url)], since: time(body.closed_at) }
+      : { state: 'fails', note: `${issue} is still open.`, evidence: [evidence('Issue', `${issue} is open`, url)], changedAt: time(body.updated_at), changed: 'updated' };
+    if (asOf === undefined) return current;
+    const changes = await closings(access, repo, Number(number), body, asOf);
+    if (!changes) return current;
+    const judged = judgeAsOf(changes, false, asOf);
+    if (judged.state === 'holds') return { state: 'holds', evidence: [evidence('Issue', closed ? `${issue} is closed` : `${issue} was closed when the message was sent`, url)] };
+    if (judged.state === 'fails') return { state: 'fails', note: `${issue} was still open when the message was sent.`, evidence: [evidence('Issue', `${issue} is ${closed ? 'closed' : 'open'}`, url)] };
+    return tooClose(issue, 'was closed or reopened', judged.at);
   }
   if (!connections.linear) return unavailable('not_connected', `Linear isn’t connected in this workspace, so Reno can’t check ${issue}.`);
-  const reply = await linear(connections.linear, 'query RenoIssue($id: String!) { issue(id: $id) { identifier url state { name type } } }', { id: issue });
+  const reply = await linear(connections.linear, 'query RenoIssue($id: String!) { issue(id: $id) { identifier url updatedAt completedAt canceledAt state { name type } } }', { id: issue });
   if (reply.status === 401 || reply.status === 403) return unavailable('no_access', 'Linear rejected the connected token. Reconnect Linear.');
   if (reply.status !== 200) return providerDown('Linear');
   const found = record(record(record(reply.body).data).issue);
   const state = record(found.state);
   const type = text(state.type);
   if (!type) return unavailable('no_access', `The Linear connection can’t find ${issue}. It may belong to another tool.`);
-  const label = `${issue} is ${text(state.name) ?? type}`;
-  return type === 'completed' || type === 'canceled'
-    ? { state: 'holds', evidence: [evidence('Issue', label, text(found.url))] }
-    : { state: 'fails', note: `${label}.`, evidence: [evidence('Issue', label, text(found.url))] };
+  const url = text(found.url);
+  const now: Span = { at: 0, name: text(state.name) ?? type, type };
+  const label = evidence('Issue', `${issue} is ${now.name}`, url);
+  const updatedAt = time(found.updatedAt);
+  const verdict = linearDone(type);
+  const current: CheckResult = verdict === true ? { state: 'holds', evidence: [label], since: time(found.completedAt) ?? time(found.canceledAt) }
+    : verdict === false ? { state: 'fails', note: `${issue} is ${now.name}.`, evidence: [label], changedAt: updatedAt, changed: 'updated' }
+      : { ...unavailable('unsupported', notDoneNote(issue, now, true)), evidence: [label] };
+  if (asOf === undefined || !changedNear(updatedAt, asOf)) return current;
+  const spans = await linearHistory(connections.linear, issue);
+  if (!spans) return current;
+  const { judged, then, moved, current: same } = judgeSpans(spans, ({ type }) => linearDone(type), asOf);
+  const asSaid = same ? label : evidence('Issue', `${issue} was ${then.name} when the message was sent`, url);
+  switch (judged.state) {
+    case 'holds': return { state: 'holds', evidence: [asSaid] };
+    case 'fails': return { state: 'fails', note: same ? `${issue} is ${then.name}.` : `${issue} was ${then.name} when the message was sent. It is ${now.name} now.`, evidence: [asSaid] };
+    case 'too_close': return { ...tooClose(issue, `moved to ${moved?.name ?? 'another state'}`, judged.at), evidence: [label] };
+    case 'unknown': return { ...unavailable('unsupported', notDoneNote(issue, then, same)), evidence: [asSaid] };
+  }
 }
 
 // Only a state the team really has can make this False: "ready for QA" can't be judged against "In QA".
-async function issueState(check: ClaimCheck, connections: Connections): Promise<CheckResult> {
+async function issueState(check: ClaimCheck, connections: Connections, mode: Mode): Promise<CheckResult> {
   const issue = check.args.issue ?? '';
   const named = (check.args.state ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (!named || /\b(?:not|no|never|isn t|isnt)\b/.test(named)) return unavailable('unsupported', `Reno can’t judge “${check.args.state}” as a state.`);
   if (!connections.linear) return unavailable('not_connected', `Linear isn’t connected in this workspace, so Reno can’t check ${issue}.`);
-  const reply = await linear(connections.linear, 'query RenoIssueState($id: String!) { issue(id: $id) { url state { name } team { states { nodes { name } } } } }', { id: issue });
+  const reply = await linear(connections.linear, 'query RenoIssueState($id: String!) { issue(id: $id) { url updatedAt state { name } team { states { nodes { name } } } } }', { id: issue });
   if (reply.status === 401 || reply.status === 403) return unavailable('no_access', 'Linear rejected the connected token. Reconnect Linear.');
   if (reply.status !== 200) return providerDown('Linear');
   const found = record(record(record(reply.body).data).issue);
   const current = text(record(found.state).name);
   if (!current) return unavailable('no_access', `The Linear connection can’t find ${issue}.`);
   const plain = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const matches = (name: string) => plain(name).includes(named) || named.includes(plain(name));
   const url = text(found.url);
   const label = evidence('Issue', `${issue} is ${current}`, url);
-  if (plain(current).includes(named) || named.includes(plain(current))) return { state: 'holds', evidence: [label] };
   const states = list(record(record(found.team).states).nodes).flatMap((node) => text(node.name) ?? []);
-  const known = states.some((name) => plain(name).includes(named) || named.includes(plain(name)));
-  return known ? { state: 'fails', note: `${issue} is ${current}.`, evidence: [label] }
-    : unavailable('unsupported', `${issue} is ${current}. Its team has no state called “${check.args.state}”, so Reno can’t judge it.`);
+  const known = states.some(matches);
+  const unknown = (name: string, present: boolean) =>
+    unavailable('unsupported', `${issue} ${present ? 'is' : 'was'} ${name}. Its team has no state called “${check.args.state}”, so Reno can’t judge it.`);
+  const updatedAt = time(found.updatedAt);
+  const now: CheckResult = matches(current) ? { state: 'holds', evidence: [label] }
+    : known ? { state: 'fails', note: `${issue} is ${current}.`, evidence: [label], changedAt: updatedAt, changed: 'updated' } : unknown(current, true);
+  if (mode.asOf === undefined || !changedNear(updatedAt, mode.asOf)) return now;
+  const spans = await linearHistory(connections.linear, issue);
+  if (!spans) return now;
+  const { judged, then, moved, current: same } = judgeSpans(spans, ({ name }) => matches(name) ? true : known ? false : undefined, mode.asOf);
+  const asSaid = same ? label : evidence('Issue', `${issue} was ${then.name} when the message was sent`, url);
+  switch (judged.state) {
+    case 'holds': return { state: 'holds', evidence: [asSaid] };
+    case 'fails': return { state: 'fails', note: same ? `${issue} is ${then.name}.` : `${issue} was ${then.name} when the message was sent. It is ${current} now.`, evidence: [asSaid] };
+    case 'too_close': return { ...tooClose(issue, `moved to ${moved?.name ?? 'another state'}`, judged.at), evidence: [label] };
+    case 'unknown': return unknown(then.name, same);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Sentry
 
 const grace = 15 * 60_000;
+/** A fix that stopped holding holds again once its error has been quiet this long. */
+const quietFor = 24 * 60 * 60_000;
 
-async function sentryQuiet(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
+async function sentryQuiet(check: ClaimCheck, connections: Connections, statementAt: number, mode: Mode): Promise<CheckResult> {
   const issue = check.args.issue ?? '';
   if (!connections.sentry) return unavailable('not_connected', 'Sentry isn’t connected in this workspace.');
   // Errors keep coming until the fix is live, so count from the merge when there is a pull request.
@@ -465,8 +636,8 @@ async function sentryQuiet(check: ClaimCheck, connections: Connections, statemen
     if (typeof access !== 'string') return access;
     const loaded = await pull(access, repo, pr);
     if ('result' in loaded) return loaded.result.state === 'fails' ? unavailable('not_linked', loaded.result.note ?? '') : loaded.result;
-    const mergedAt = Date.parse(text(loaded.pull.merged_at) ?? '');
-    if (!Number.isFinite(mergedAt)) {
+    const mergedAt = time(loaded.pull.merged_at);
+    if (mergedAt === undefined) {
       return loaded.pull.state === 'closed'
         ? unavailable('not_linked', `#${pr} was closed without merging, so the fix never shipped.`)
         : { state: 'pending', note: `Waiting for #${pr} to merge before counting errors.`, evidence: [] };
@@ -477,9 +648,14 @@ async function sentryQuiet(check: ClaimCheck, connections: Connections, statemen
   if (now < since + grace) return { state: 'pending', note: 'Waiting 15 minutes after the fix before counting errors.', evidence: [] };
   try {
     const outcome = await checkIssue(connections.sentry.connection, connections.sentry.token, issue, since + grace, now);
-    const window = `since ${new Date(since + grace).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const window = `since ${utcTime(since + grace)}`;
+    const count = `${outcome.events}${outcome.capped ? '+' : ''}`;
+    // Looking again after it stopped holding: quiet again once the last error is a day old.
+    if (mode.later && outcome.events > 0 && !outcome.capped && outcome.latestAt !== undefined && now - outcome.latestAt >= quietFor) {
+      return { state: 'holds', since: outcome.latestAt, evidence: [evidence('Sentry', `No new events since ${utcTime(outcome.latestAt)}`, outcome.url)] };
+    }
     return outcome.events > 0
-      ? { state: 'fails', note: `Sentry ${issue} had ${outcome.events}${outcome.capped ? '+' : ''} new events ${window}.`, evidence: [evidence('Sentry', `${outcome.events}${outcome.capped ? '+' : ''} new events ${window}`, outcome.url)] }
+      ? { state: 'fails', note: `Sentry ${issue} had ${count} new events ${window}.`, evidence: [evidence('Sentry', `${count} new events ${window}`, outcome.url)] }
       : { state: 'holds', evidence: [evidence('Sentry', `No new events ${window}`, outcome.url)] };
   } catch (error) {
     if (error instanceof SentryReadError && [401, 403, 404].includes(error.status)) {
@@ -489,26 +665,27 @@ async function sentryQuiet(check: ClaimCheck, connections: Connections, statemen
   }
 }
 
-async function runOne(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
+async function runOne(check: ClaimCheck, connections: Connections, statementAt: number, mode: Mode): Promise<CheckResult> {
   try {
-    if (check.name === 'issue.done') return await issueDone(check, connections);
-    if (check.name === 'issue.state') return await issueState(check, connections);
-    if (check.name === 'sentry.quiet') return await sentryQuiet(check, connections, statementAt);
-    if (check.name === 'reno.posted') return renoPosted(check, connections, statementAt);
-    if (check.name === 'repo.file_contains') return await fileContains(check, connections);
-    if (check.name === 'commit.touches') return await commitTouches(check, connections);
-    if (check.name === 'branch.contains' && !check.args.pr) return await branchContains(check, connections);
-    if (check.name.startsWith('pr.') || check.name === 'branch.contains') return await runPullCheck(check, connections, statementAt);
-    return unavailable('unsupported', 'Reno can’t check this yet.');
+    if (check.name === 'issue.done') return await issueDone(check, connections, mode);
+    if (check.name === 'issue.state') return await issueState(check, connections, mode);
+    if (check.name === 'sentry.quiet') return await sentryQuiet(check, connections, statementAt, mode);
+    if (check.name.startsWith('pr.')) return await runPullCheck(check, connections, statementAt, mode);
+    // Statements saved before Reno narrowed its checks to claims about state.
+    return unavailable('unsupported', 'Reno doesn’t check this kind of claim.');
   } catch {
     const linearIssue = (check.name === 'issue.done' || check.name === 'issue.state') && !/#/.test(check.args.issue ?? '');
     return providerDown(linearIssue ? 'Linear' : check.name === 'sentry.quiet' ? 'Sentry' : 'GitHub');
   }
 }
 
-/** Runs one check. Network failures become "provider_error" so they are retried, never failures. */
+/**
+ * Runs one check. Its first looks judge the claim as of when the message was sent; looks again after it held or didn't
+ * match judge now. Network failures become "provider_error" so they are retried, never failures.
+ */
 export async function runCheck(check: ClaimCheck, connections: Connections, statementAt: number): Promise<CheckResult> {
-  const result = await runOne(check, connections, statementAt);
+  const again = Boolean(check.later) || check.state === 'holds';
+  const result = await runOne(check, connections, statementAt, { asOf: again ? undefined : statementAt, later: Boolean(check.later) });
   // Reno guessed the subject, so a failure may be the guess: never False.
   if (result.state === 'fails' && check.args.linkedBy) {
     const how = check.args.linkedBy === 'session'

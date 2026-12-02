@@ -56,15 +56,34 @@
   @apply rounded-(--radius-input);
   @apply [padding:1px_var(--space-2)];
 }
+/* A code block: on a tint, without a frame, as Slack and GitHub show one. Copy shows when you point at it. */
+.markdown .mdCode {
+  @apply relative;
+}
 .markdown pre {
   @apply m-0;
   @apply overflow-x-auto;
-  @apply bg-panel-2;
-  @apply [border:1px_solid_var(--line)];
+  @apply bg-mute-bg;
   @apply rounded-(--radius-frame);
-  @apply p-(--space-4);
-  @apply [font:var(--text-sm)/1.5_var(--mono)];
+  @apply [padding:var(--space-5)_var(--space-6)];
+  @apply [font:var(--text-sm)/1.6_var(--mono)];
   @apply [overflow-wrap:normal];
+}
+.mdCodeCopy.uiIconButton {
+  @apply absolute;
+  @apply top-(--space-2);
+  @apply right-(--space-2);
+  @apply bg-mute-bg;
+  @apply opacity-0;
+  @apply [transition:opacity_120ms_ease];
+}
+.mdCode:hover .mdCodeCopy.uiIconButton, .mdCodeCopy.uiIconButton:focus-visible {
+  @apply opacity-100;
+}
+@media (hover: none) {
+  .mdCodeCopy.uiIconButton {
+    @apply opacity-100;
+  }
 }
 .markdown pre code {
   @apply [font:inherit];
@@ -109,6 +128,10 @@
   @apply text-[length:var(--text-xl)];
   @apply mt-(--space-1);
 }
+/* 15px on 22px lines, like Slack and GitHub. The smaller original keeps the same rhythm. */
+.messageText .markdown {
+  @apply [line-height:1.47];
+}
 .messageText p {
   @apply whitespace-normal;
   @apply mt-0;
@@ -117,10 +140,25 @@
 .messageText .markdown > * + * {
   @apply mt-(--space-3);
 }
+/* An earlier version of a message (the original captured text): the same layout, one step smaller and quieter. */
+.messageTextSmall {
+  @apply text-[length:var(--text-md)];
+  @apply text-ink-2;
+}
+.messageTextSmall .markdown {
+  @apply text-ink-2;
+}
 
 /* Editing a comment in place: the text keeps the message's size, and focus shows once, on the whole message. */
 .commentEditor {
   @apply min-w-0;
+}
+/* A quiet line under the toolbar when saving may tidy the comment's formatting. */
+.commentEditorNote {
+  @apply text-[length:var(--text-sm)];
+  @apply text-ink-3;
+  @apply px-(--space-6);
+  @apply pt-(--space-2);
 }
 .commentEditorBar {
   @apply flex;
@@ -136,6 +174,21 @@
   @apply [padding:var(--space-5)_var(--space-6)];
   @apply text-[length:var(--text-xl)];
   @apply outline-none;
+}
+/* In the editor, paragraphs and lists keep the space they have in the comment view. */
+.markdown.commentEditorText > * + * {
+  @apply mt-(--space-3);
+}
+/* A screenshot in the comment: its name, like the comment view's link to it. Selected, it shows a ring. */
+.commentEditorText .mdImage {
+  @apply text-brand;
+  @apply underline;
+  @apply [text-decoration-style:dotted];
+  @apply [text-underline-offset:2px];
+}
+.commentEditorText .mdImage.ProseMirror-selectednode {
+  @apply rounded-sm;
+  @apply [outline:2px_solid_var(--brand-soft)];
 }
 .commentEditorText :is(h1, h2, h3, h4, h5, h6) {
   @apply font-semibold;

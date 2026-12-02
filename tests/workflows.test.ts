@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
@@ -13,8 +13,13 @@ import {
 } from '../packages/core/index';
 import { registerWorkflow } from './support/workflow-test';
 import { playbooks } from './support/workflow-playbooks';
+import { loadModules } from './support/convex-modules';
 import { mockModel } from '@convex-dev/agent';
 import { builderModel } from '../convex/workflows/builder';
+
+// The first test used to time out under the full suite's load: it paid for loading the whole backend.
+const modules = import.meta.glob('../convex/**/*.ts');
+beforeAll(() => loadModules(modules), 60_000);
 
 const repo = 'acme/web';
 const sha = 'a'.repeat(40);
@@ -29,7 +34,10 @@ function providers() {
   const slackDeletes: { token: string; body: Record<string, unknown> }[] = [];
   const emails: Record<string, unknown>[] = [];
   const github: Request[] = [];
-  const state = { slackLimited: 0, ts: 0, ci: 'success' as 'success' | 'failure' | 'in_progress', pull: { state: 'open', merged: false }, sentryEvents: 3 };
+  const state = {
+    slackLimited: 0, ts: 0, ci: 'success' as 'success' | 'failure' | 'in_progress', pull: { state: 'open', merged: false } as Record<string, unknown>, sentryEvents: 3,
+    commentEditedAt: undefined as string | undefined, commentGone: false, repoHidden: false, slackThreadGone: false,
+  };
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
     // Slack's form methods (conversations.open) send fields; everything else sends JSON.
@@ -44,6 +52,7 @@ function providers() {
       }
       if (url.pathname === '/api/chat.postMessage') {
         if (state.slackLimited > 0) { state.slackLimited -= 1; return new Response(null, { status: 429, headers: { 'Retry-After': '3' } }); }
+        if (state.slackThreadGone && body?.thread_ts) return Response.json({ ok: false, error: 'thread_not_found' });
         slack.push(body!);
         state.ts += 1;
         return Response.json({ ok: true, ts: `1790000000.00000${state.ts}` });
@@ -67,13 +76,19 @@ function providers() {
         if (method === 'PATCH') return Response.json({ ...state.pull, ...body });
         return Response.json({ ...state.pull, html_url: `https://github.com/${repo}/pull/42`, head: { sha, ref: 'fix' } });
       }
-      if (url.pathname === `/repos/${repo}/issues/comments/1001` && method === 'DELETE') return new Response(null, { status: 204 });
+      if (url.pathname === `/repos/${repo}/issues/comments/1001`) {
+        if (state.commentGone) return new Response(null, { status: 404 });
+        if (method === 'DELETE') return new Response(null, { status: 204 });
+        // Undo reads the comment first: unchanged since the agent posted it, unless a test edits it.
+        const created = '2026-11-18T11:00:00Z';
+        return Response.json({ id: 1001, html_url: commentUrl, created_at: created, updated_at: state.commentEditedAt ?? created });
+      }
       if (url.pathname.endsWith('/check-runs')) {
         return Response.json({ check_runs: [{ name: 'test', status: state.ci === 'in_progress' ? 'in_progress' : 'completed', conclusion: state.ci === 'in_progress' ? null : state.ci }] });
       }
       if (url.pathname.endsWith('/status')) return Response.json({ statuses: [] });
       if (url.pathname === `/repos/${repo}/issues/42/comments`) return Response.json({ html_url: `${commentUrl.replace('1001', '2002')}` }, { status: 201 });
-      if (url.pathname === `/repos/${repo}`) return Response.json({ full_name: repo, default_branch: 'main' });
+      if (url.pathname === `/repos/${repo}`) return state.repoHidden ? new Response(null, { status: 404 }) : Response.json({ full_name: repo, default_branch: 'main' });
       if (url.pathname === `/repos/${repo}/compare/main...fix-login`) return Response.json({ status: 'ahead', ahead_by: 2 });
       if (url.pathname === `/repos/${repo}/compare/main...gone`) return new Response(null, { status: 404 });
     }
@@ -109,7 +124,7 @@ async function setup() {
   vi.stubEnv('AUTH_RESEND_KEY', 're_fixture');
   vi.stubEnv('RENO_AUTH_FROM', 'Reno <reno@example.com>');
   const fake = providers();
-  const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
+  const t = convexTest(schema, modules);
   retrier.register(t);
   limiter.register(t);
   workpool.register(t, 'claimChecks');
@@ -344,7 +359,9 @@ describe('steps', () => {
     await settle(30);
     expect(fake.slack).toHaveLength(2);
     expect(fake.slack[1]).toMatchObject({ channel: 'C0FIXTURE1', thread_ts: '1790000000.000001' });
-    expect(String(fake.slack[1].text)).toContain('Suggested correction: Correction: #42 isn’t merged yet.');
+    // The workspace has a time zone (set with its quiet hours), so the correction says when the message was posted, on
+    // the person's 24-hour clock.
+    expect(String(fake.slack[1].text)).toContain('Suggested correction: Correction: #42 wasn’t merged when this was posted (12:00).');
   });
 
   it('emails the account owner, and fails clearly when Slack isn’t connected', async () => {
@@ -512,11 +529,116 @@ describe('safety rules', () => {
     expect(fake.github.some(({ method }) => method === 'DELETE')).toBe(false);
     await runAll();
     expect(fake.github.filter(({ method }) => method === 'DELETE').map(({ path }) => path)).toEqual([`/repos/${repo}/issues/comments/1001`]);
-    expect((await item('wrong'))?.undone).toBeDefined();
+    // It looked at #42 and at the comment before deleting, and the record says a workflow did it.
+    expect(fake.github.filter(({ method }) => method === 'GET').map(({ path }) => path)).toEqual(expect.arrayContaining([`/repos/${repo}/pulls/42`, `/repos/${repo}/issues/comments/1001`]));
+    expect((await item('wrong'))?.undone).toMatchObject({ at: expect.any(Number), by: 'workflow', runId: run.id });
+    expect((await item('wrong'))?.undoLease).toBeUndefined();
     expect(String(fake.slack.at(-1)?.text)).toContain('What Reno did: Comment deleted: Commented on a pull request · PR #42');
     const detail = await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id });
     expect(detail?.run.changes).toMatchObject([{ kind: 'undo', restore: { kind: 'copy', text: '#42 is merged and live.' } }]);
     expect(await account.query(api.workflows.runs.pending, { workspaceId })).toEqual([]);
+  });
+
+  it('leaves a comment in place when someone edited it since, or when GitHub can’t show where it was', async () => {
+    const { workflow, connect, action, falseClaim, settle, runAll, fake, item, runs, account, workspaceId } = await setup();
+    await connect('github');
+    const id = await workflow(line([node('t', 'trigger.claim_false', { alsoWhenItBreaks: false }), node('u', 'act.undo', { optIn: true, cancelMinutes: 10 })]));
+    const steps = async (actionId: string) => {
+      const run = (await runs(id)).find((row) => row.actionId === actionId)!;
+      return (await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id }))!.steps.map(({ status, summary }) => [status, summary]);
+    };
+    await action('edited');
+    await falseClaim('edited');
+    await settle(60);
+    // A teammate edits the comment during the cancel window: deleting it would delete their edit too.
+    fake.state.commentEditedAt = '2026-11-18T12:05:00Z';
+    await runAll();
+    expect(fake.github.some(({ method }) => method === 'DELETE')).toBe(false);
+    expect(await steps('edited')).toEqual([['skipped', 'Someone edited this comment after the agent posted it (12:05 UTC), so Reno left it in place.']]);
+    expect((await item('edited'))?.undone).toBeUndefined();
+
+    // Not found, in a repository the connection can't see any more: that's no proof it was deleted.
+    fake.state.commentGone = true;
+    fake.state.repoHidden = true;
+    await action('hidden');
+    await falseClaim('hidden', { share: 'share-hidden' });
+    await runAll();
+    expect(await steps('hidden')).toEqual([['failed', 'The GitHub connection can’t see acme/web anymore, so nothing was deleted. Reconnect GitHub.']]);
+    expect((await item('hidden'))?.undone).toBeUndefined();
+  });
+
+  it('checks the claim at GitHub again when the window ends, and leaves one that holds now alone', async () => {
+    const { workflow, connect, action, falseClaim, settle, runAll, fake, item, runs, account, workspaceId, t, user } = await setup();
+    await connect('github');
+    const id = await workflow(line([node('t', 'trigger.claim_false'), node('c', 'act.correction', { optIn: true, cancelMinutes: 2 })]));
+    await action('merged');
+    await falseClaim('merged');
+    await settle(60);
+    // #42 merges during the cancel window. Reno's own record still says it didn't match: only GitHub knows. Time moves
+    // only to the end of the window, well before the claim engine's own later look an hour on.
+    fake.state.pull = { state: 'closed', merged: true, merged_at: '2026-11-18T12:01:30Z', merged_by: { login: 'dev' } };
+    await settle(120);
+    expect(fake.github.filter(({ method }) => method === 'POST')).toEqual([]);
+    const [run] = await runs(id);
+    expect((await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id }))!.steps.map(({ status, summary }) => [status, summary]))
+      .toEqual([['skipped', 'It’s true now (#42 merged at 12:01 UTC). Reno left it alone.']]);
+    // It resolved: out of Needs attention, with the "as said" result kept.
+    expect(await item('merged')).toMatchObject({ claimState: 'false', claimResolved: { reason: 'true_now' } });
+    expect((await item('merged'))?.claimAttention).toBeUndefined();
+    const claim = await t.run((ctx) => ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', 'merged#0')).unique());
+    expect(claim).toMatchObject({ state: 'false', resolved: { reason: 'true_now', since: Date.parse('2026-11-18T12:01:30Z') } });
+    await runAll();
+    expect(fake.github.filter(({ method }) => method === 'POST')).toEqual([]);
+  });
+
+  it('leaves the claim alone when it can’t check it again, and skips a claim that already resolved', async () => {
+    const { workflow, connect, action, falseClaim, settle, runAll, fake, runs, account, workspaceId, t, user } = await setup();
+    await connect('slack');
+    const github = await connect('github');
+    const id = await workflow(line([node('t', 'trigger.claim_false'), node('c', 'act.correction', { optIn: true, cancelMinutes: 5 })]));
+    const steps = async (actionId: string) => {
+      const run = (await runs(id)).find((row) => row.actionId === actionId)!;
+      return (await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id }))!.steps.map(({ status, summary }) => [status, summary]);
+    };
+    const sent = { app: 'slack', type: 'message', title: 'Sent a Slack message', destination: '#eng', tool: 'mcp__slack__send_message',
+      refs: { channel: 'C0FIXTURE2', messageId: '1790000000.000100' }, content: '#42 is merged.' };
+    await action('unchecked', sent);
+    await falseClaim('unchecked');
+    await settle(60);
+    // GitHub is disconnected during the window: the correction goes in Slack, but the claim is about GitHub.
+    await t.run((ctx) => ctx.db.delete('integrations', github));
+    await runAll();
+    expect(fake.slack).toEqual([]);
+    expect(await steps('unchecked')).toEqual([['skipped', 'Reno couldn’t check the claim again, so it left it alone. GitHub isn’t connected in this workspace.']]);
+
+    // Resolved before the window ends (here, the agent deleted the message): nothing to correct.
+    await connect('github');
+    await action('resolved', { ...sent, refs: { channel: 'C0FIXTURE2', messageId: '1790000000.000200' } });
+    await falseClaim('resolved', { share: 'share-resolved' });
+    await settle(60);
+    const claim = await t.run((ctx) => ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', 'resolved#0')).unique());
+    await t.run((ctx) => ctx.db.patch('statements', claim!._id, { resolved: { at: Date.now(), reason: 'message_gone' } }));
+    await runAll();
+    expect(fake.slack).toEqual([]);
+    expect(await steps('resolved')).toEqual([['skipped', 'The message was already deleted, so Reno left it alone.']]);
+  });
+
+  it('cancels a correction still in its window when you say Reno was wrong', async () => {
+    const { workflow, connect, action, falseClaim, settle, runAll, fake, runs, account, workspaceId } = await setup();
+    await connect('github');
+    const id = await workflow(line([node('t', 'trigger.claim_false'), node('c', 'act.correction', { optIn: true, cancelMinutes: 10 })]));
+    await action('wrong');
+    await falseClaim('wrong');
+    await settle(60);
+    expect(await account.query(api.workflows.runs.pending, { workspaceId, actionId: 'wrong' })).toHaveLength(1);
+    await expect(account.mutation(api.claims.feedback.rate, { workspaceId, id: 'wrong#0', right: false, reason: 'too_late' }))
+      .resolves.toEqual({ canceled: ['Post the correction: Commented on a pull request · PR #42'] });
+    expect(await account.query(api.workflows.runs.pending, { workspaceId, actionId: 'wrong' })).toEqual([]);
+    await runAll();
+    expect(fake.github.filter(({ method }) => method === 'POST')).toEqual([]);
+    const [run] = await runs(id);
+    expect((await account.query(api.workflows.runs.detail, { workspaceId, runId: run.id }))!.steps.map(({ status, summary }) => [status, summary]))
+      .toEqual([['skipped', 'Canceled before it ran.']]);
   });
 
   it('deletes a wrong Slack message with your own Slack account, after the cancel window', async () => {
@@ -531,6 +653,8 @@ describe('safety rules', () => {
     } }));
     await addAccount();
     await account.mutation(api.workflows.manage.setEnabled, { workspaceId, id, enabled: true });
+    // The claim is about #42 on GitHub: Reno checks it there again before deleting anything.
+    await connect('github');
     const sent = (messageId: string) => ({ app: 'slack', type: 'message', title: 'Sent a message in #eng', destination: '#eng',
       tool: 'mcp__claude_ai_Slack__slack_send_message', refs: { repo, channel: 'C0ACMEENG1', messageId } });
     await action('with', sent('1795000000.000200'));
@@ -575,7 +699,7 @@ describe('safety rules', () => {
     await connect('slack');
     const unsure = await workflow(line([node('t', 'trigger.claim_unsure'), node('u', 'act.undo', { optIn: true })]), { enabled: false });
     await expect(account.mutation(api.workflows.manage.setEnabled, { workspaceId, id: unsure, enabled: true }))
-      .rejects.toThrow('This step only runs on claims Reno confirmed are false.');
+      .rejects.toThrow('This step only runs on claims that didn’t match when sent.');
     const id = await workflow(undoFlow());
     await action('reviewed');
     await falseClaim('reviewed');
@@ -621,7 +745,8 @@ describe('safety rules', () => {
     await setState('waiting');
     await runAll();
     expect(posts()).toHaveLength(1);
-    expect(posts()[0].body).toEqual({ body: 'Correction: #42 isn’t merged yet. I’ll update you when it is.' });
+    // Only facts, and no time: the workspace has no time zone to say it in.
+    expect(posts()[0].body).toEqual({ body: 'Correction: #42 wasn’t merged when this was posted.' });
     const claim = await t.run((ctx) => ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', 'wrong#0')).unique());
     expect(claim?.correction).toMatchObject({ url: commentUrl.replace('1001', '2002') });
     const summaries = await Promise.all([first, second].map(async (id) => {
@@ -659,6 +784,84 @@ describe('safety rules', () => {
     // The false result reached this run (it messaged), and started no other workflow.
     expect(fake.slack.map(({ text }) => String(text).split('\n')[0])).toEqual(['The result changed']);
     expect(await runs(alerts)).toHaveLength(0);
+  });
+});
+
+describe('follow-ups in Reno’s alert threads', () => {
+  const dm = { kind: 'dm' as const, id: 'U0FIXTURE1', name: 'Sample Person', team: 'T0FIXTURE' };
+  /** A later look at the claim finds #42 merged at 12:30: it's true now. */
+  async function holdsNow(t: Awaited<ReturnType<typeof setup>>['t'], user: string, actionId: string) {
+    const claim = (await t.run((ctx) => ctx.db.query('statements').withIndex('by_user_id', (q) => q.eq('userId', user).eq('id', `${actionId}#0`)).unique()))!;
+    await t.mutation(internal.claims.checking.record, { claimId: claim._id, generation: claim.generation, results: [
+      { index: 0, runs: claim.checks[0].runs, result: { state: 'holds', since: Date.parse('2026-11-18T12:30:00Z'), evidence: [] } },
+    ] });
+  }
+  const alerts = (workflow: Awaited<ReturnType<typeof setup>>['workflow']) => Promise.all([
+    workflow(line([node('t', 'trigger.claim_false'), node('s', 'act.slack', { to: channel, quietHours: 'send' })]), { name: 'Channel' }),
+    workflow(line([node('t', 'trigger.claim_false'), node('s', 'act.slack', { to: dm, quietHours: 'send' })]), { name: 'DM' }),
+  ]);
+
+  it('replies once in each thread Reno started about the item when it resolves, and never twice', async () => {
+    const { t, user, workspaceId, workflow, connect, action, falseClaim, settle, fake } = await setup();
+    await connect('slack');
+    await alerts(workflow);
+    await action('comment');
+    await falseClaim('comment');
+    await settle(30);
+    expect(fake.slack.map(({ channel: where, thread_ts }) => [where, thread_ts])).toEqual(expect.arrayContaining([['C0FIXTURE1', undefined], ['D0FIXTURE1', undefined]]));
+    const roots = new Map(fake.slack.map(({ channel: where }, index) => [where, `1790000000.00000${index + 1}`]));
+
+    vi.setSystemTime(Date.parse('2026-11-18T13:00:00Z'));
+    await holdsNow(t, user, 'comment');
+    await settle(10);
+    const replies = fake.slack.filter(({ thread_ts }) => thread_ts);
+    expect(replies.map(({ channel: where, thread_ts, text }) => [where, thread_ts, text]).sort()).toEqual([
+      ['C0FIXTURE1', roots.get('C0FIXTURE1'), 'Update: #42 merged at 12:30 UTC, so this is true now.'],
+      ['D0FIXTURE1', roots.get('D0FIXTURE1'), 'Update: #42 merged at 12:30 UTC, so this is true now.'],
+    ]);
+    // Asked again (a retry, or the item resolving again), it says nothing more.
+    await t.action(internal.notifications.delivery.followUp, { userId: user, workspaceId, actionId: 'comment', attempt: 0 });
+    expect(fake.slack.filter(({ thread_ts }) => thread_ts)).toHaveLength(2);
+  });
+
+  it('says nothing without Slack, when the thread is gone, while workflows are paused, and waits out quiet hours', async () => {
+    const { t, user, workspaceId, workflow, connect, action, falseClaim, settle, fake, account } = await setup();
+    const slack = await connect('slack');
+    await alerts(workflow);
+    const replies = () => fake.slack.filter(({ thread_ts }) => thread_ts);
+    const resolve = async (actionId: string) => {
+      await holdsNow(t, user, actionId);
+      await settle(10);
+    };
+    for (const actionId of ['no-slack', 'thread-gone', 'paused', 'quiet']) {
+      await action(actionId);
+      await falseClaim(actionId, { share: `share-${actionId}` });
+    }
+    await settle(30);
+    vi.setSystemTime(Date.parse('2026-11-18T13:00:00Z'));
+
+    await t.run((ctx) => ctx.db.delete('integrations', slack));
+    await resolve('no-slack');
+    expect(replies()).toEqual([]);
+    await connect('slack');
+
+    fake.state.slackThreadGone = true;
+    await resolve('thread-gone');
+    expect(replies()).toEqual([]);
+    fake.state.slackThreadGone = false;
+
+    await account.mutation(api.workspaces.settings.updateWorkflows, { workspaceId, value: { workflowsPaused: true } });
+    await resolve('paused');
+    expect(replies()).toEqual([]);
+    await account.mutation(api.workspaces.settings.updateWorkflows, { workspaceId, value: { workflowsPaused: false } });
+
+    await account.mutation(api.workspaces.settings.update, { workspaceId, value: { quietStart: '12:30', quietEnd: '14:00', timeZone: 'UTC' } });
+    await resolve('quiet');
+    expect(replies()).toEqual([]);
+    // Quiet hours end at 14:00, an hour on.
+    vi.advanceTimersByTime(60 * 60_000);
+    await settle(10);
+    expect(replies().map(({ text }) => text)).toEqual(['Update: #42 merged at 12:30, so this is true now.', 'Update: #42 merged at 12:30, so this is true now.']);
   });
 });
 
@@ -758,7 +961,7 @@ describe('templates, end to end', () => {
     await action('at-night');
     await falseClaim('at-night');
     await runAll();
-    expect(fake.emails).toMatchObject([{ subject: 'Acme · A claim isn’t true' }]);
+    expect(fake.emails).toMatchObject([{ subject: 'Acme · A claim didn’t match when sent' }]);
     expect(fake.slack).toHaveLength(0);
     vi.setSystemTime(Date.parse('2026-11-19T15:00:00Z'));
     await action('by-day');
@@ -922,7 +1125,7 @@ describe('templates, end to end', () => {
     await falseClaim('on-github');
     await runAll();
     expect(fake.slack.filter(({ channel: where }) => where === 'C0FIXTURE2'))
-      .toMatchObject([{ thread_ts: '1790000000.000100', text: 'Correction: #42 isn’t merged yet. I’ll update you when it is.' }]);
+      .toMatchObject([{ thread_ts: '1790000000.000100', text: 'Correction: #42 wasn’t merged when this was posted.' }]);
     expect(fake.github.filter(({ method }) => method === 'DELETE').map(({ path }) => path)).toEqual([`/repos/${repo}/issues/comments/1001`]);
     const told = texts(fake.slack, 'D0FIXTURE1');
     expect(told).toHaveLength(2);
@@ -1225,11 +1428,11 @@ describe('testing a workflow', () => {
       { id: 'c', source: 'if', sourceHandle: 'false', target: 'm' }, { id: 'd', source: 's', sourceHandle: 'main', target: 'u' },
     ] };
     const candidates = await account.query(api.workflows.test.candidates, { workspaceId, trigger: definition.nodes[0] });
-    expect(candidates[0]).toMatchObject({ title: '“#42 is merged”', detail: 'Not true', matches: true });
+    expect(candidates[0]).toMatchObject({ title: '“#42 is merged”', detail: 'Didn’t match', matches: true });
     const result = await account.action(api.workflows.test.run, { workspaceId, workflowId: id, workflowName: 'Fixture', definition, event: candidates[0].event, answer: 'approved' });
     expect(result.steps.map(({ nodeId, status }) => [nodeId, status])).toEqual([['if', 'done'], ['s', 'done'], ['u', 'skipped']]);
     expect(result.steps[0].summary).toBe('It matches, so the run would take Yes.');
-    expect(result.steps[1].preview).toMatch(/^Check #42 is merged\nAcme · A claim isn’t true\nIn Commented on a pull request · PR #42\n“#42 is merged”/);
+    expect(result.steps[1].preview).toMatch(/^Check #42 is merged\nAcme · A claim didn’t match when sent\nIn Commented on a pull request · PR #42\n“#42 is merged”/);
     expect(result.steps[2].summary).toBe('Would skip: Connect GitHub so Reno can do this.');
     // Nothing was sent, saved or changed.
     expect(fake.slack).toEqual([]);

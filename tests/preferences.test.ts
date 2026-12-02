@@ -6,7 +6,7 @@ import workpool from '@convex-dev/workpool/test';
 import { registerWorkflow } from './support/workflow-test';
 import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
-import { applyFormats, dateOf, fullWhenOf, timeOf, whenOf } from '../apps/web/src/lib/format';
+import { applyFormats, dateOf, dayTitle, fullWhenOf, timeOf, whenOf } from '../apps/web/src/lib/format';
 import { defaultPreferences } from '../packages/core/index';
 
 afterEach(() => { vi.unstubAllEnvs(); applyFormats(defaultPreferences); });
@@ -91,5 +91,14 @@ describe('dates and times follow the preferences', () => {
     expect(dateOf(moment)).toBe('2026-11-23');
     expect(fullWhenOf(moment)).toBe('2026-11-23, 14:05');
     expect(whenOf(moment, moment + 2 * 86_400_000)).toBe('2026-11-23, 14:05');
+  });
+
+  it('heads the inbox’s days as Today, Yesterday, then the weekday and date, never a bare number after a date', () => {
+    applyFormats({ ...defaultPreferences, dateFormat: 'day' });
+    expect(dayTitle(moment, moment + 60_000)).toBe('Today');
+    expect(dayTitle(moment, moment + 86_400_000)).toBe('Yesterday');
+    expect(dayTitle(moment, moment + 2 * 86_400_000)).toBe('Mon, 23 Nov');
+    applyFormats({ ...defaultPreferences, dateFormat: 'month' });
+    expect(dayTitle(moment, moment + 3 * 86_400_000)).toBe('Mon, Nov 23');
   });
 });

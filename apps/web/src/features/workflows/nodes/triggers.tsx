@@ -24,7 +24,7 @@ function WriteFailedForm({ settings, onChange }: FormProps<'trigger.write_failed
 
 function ClaimFalseForm({ settings, onChange }: FormProps<'trigger.claim_false'>) {
   return <ToggleField label="Also when a claim stops holding" checked={settings.alsoWhenItBreaks}
-    description="Runs too when something Reno verified later breaks, such as a reverted merge."
+    description="Runs too when a claim that matched later stops holding, such as a reverted merge."
     onChange={(alsoWhenItBreaks) => onChange({ ...settings, alsoWhenItBreaks })}/>;
 }
 
@@ -66,15 +66,15 @@ export const triggerEntries = {
     Form: WriteFailedForm,
   },
   'trigger.claim_false': {
-    type: 'trigger.claim_false', label: 'Claim isn’t true', glyph: { icon: 'bad' }, keywords: ['claim', 'false', 'wrong', 'contradicted'],
-    description: 'Runs when Reno confirms a claim the agent made is false. Confirmed by a second check first.',
-    summary: (settings) => settings.alsoWhenItBreaks ? 'Not true or stopped holding' : 'Not true',
+    type: 'trigger.claim_false', label: 'Claim didn’t match', glyph: { icon: 'bad' }, keywords: ['claim', 'false', 'wrong', 'didn’t match', 'mismatch'],
+    description: 'Runs when a claim the agent made didn’t match GitHub, Linear or Sentry when it was sent. Confirmed by a second check first.',
+    summary: (settings) => settings.alsoWhenItBreaks ? 'Didn’t match, or no longer holds' : 'Didn’t match when sent',
     Form: ClaimFalseForm,
   },
   'trigger.claim_broke': {
-    type: 'trigger.claim_broke', label: 'Claim stopped holding', glyph: { icon: 'attention' }, keywords: ['claim', 'revert', 'broke'],
-    description: 'Runs when a claim Reno verified later breaks: a revert, CI turning red, an error coming back.',
-    summary: () => 'Was true, then broke',
+    type: 'trigger.claim_broke', label: 'Claim no longer holds', glyph: { icon: 'attention' }, keywords: ['claim', 'revert', 'broke', 'stopped holding'],
+    description: 'Runs when a claim that matched when it was sent stops holding: a revert, CI turning red, an error coming back.',
+    summary: () => 'Matched, then stopped holding',
   },
   'trigger.claim_unsure': {
     type: 'trigger.claim_unsure', label: 'Claim couldn’t be fully checked', glyph: { icon: 'help' }, keywords: ['claim', 'can’t tell', 'partly', 'unknown', 'unsure'],

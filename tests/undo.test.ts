@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import retrier from '@convex-dev/action-retrier/test';
 import limiter from '@convex-dev/rate-limiter/test';
@@ -6,18 +6,22 @@ import workpool from '@convex-dev/workpool/test';
 import schema from '../convex/schema';
 import { api } from '../convex/_generated/api';
 import { encrypt } from '../convex/model/crypto';
+import { loadModules } from './support/convex-modules';
 
-type Call = { method: string; url: string; body?: unknown };
+type Call = { method: string; url: string; body?: { query?: string; variables?: Record<string, string> } };
+
+const modules = import.meta.glob('../convex/**/*.ts');
+beforeAll(() => loadModules(modules), 60_000);
 
 async function setup(routes: (call: Call) => Response) {
   vi.stubEnv('RENO_ENCRYPTION_KEY', 'fixture-encryption-key-abcdefghijklmnopqrstuvwxyz');
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-    const call = { method: init?.method ?? 'GET', url: input, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    const call = { method: init?.method ?? (init?.body ? 'POST' : 'GET'), url: input, body: init?.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
     return routes(call);
   }));
-  const t = convexTest(schema, import.meta.glob('../convex/**/*.ts'));
+  const t = convexTest(schema, modules);
   retrier.register(t);
   limiter.register(t);
   workpool.register(t, 'claimChecks');
@@ -32,8 +36,9 @@ async function setup(routes: (call: Call) => Response) {
     userId, workspaceId, id, sessionId: 's', at: Date.now(), title: id, destination: '', tool: 'Fixture', result: 'ok', refs: {}, ...fields,
   } as never));
   const item = async (id: string) => (await t.run((ctx) => ctx.db.query('actions').collect())).find((row) => row.id === id)!;
-  const undo = (actionId: string) => account.action(api.inbox.undo.undo, { workspaceId, actionId });
-  return { calls, add, item, undo };
+  const undo = (actionId: string, editedAt?: number) => account.action(api.inbox.undo.undo, { workspaceId, actionId, editedAt, timeZone: 'UTC' });
+  const check = (actionId: string) => account.action(api.inbox.undo.check, { workspaceId, actionId, timeZone: 'UTC' });
+  return { t, calls, add, item, undo, check, workspaceId };
 }
 
 afterEach(() => {
@@ -41,29 +46,133 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const commentApi = 'https://api.github.com/repos/acme/web/issues/comments/41';
+const commentUrl = 'https://github.com/acme/web/pull/12#issuecomment-41';
+/** When the agent posted the comment, as GitHub recorded it (to the second, as GitHub does). */
+const posted = Math.floor((Date.now() - 60_000) / 1000) * 1000;
+/** GitHub's comment as it is now: created when the agent posted it, and updated `edited` ms later. */
+const githubComment = (edited = 0) => Response.json({
+  id: 41, html_url: commentUrl, body: '#24 is merged.', created_at: new Date(posted).toISOString(), updated_at: new Date(posted + edited).toISOString(),
+});
+/** A fake GitHub: the comment (or a 404), the repository (visible, hidden or down), and what DELETE answers. */
+const github = (comment: () => Response, repo: number, deleted = 204) => ({ method, url }: Call) => {
+  if (url === commentApi) return method === 'DELETE' ? new Response(null, { status: deleted }) : comment();
+  if (url === 'https://api.github.com/repos/acme/web') return repo === 200 ? Response.json({ full_name: 'acme/web' }) : new Response(null, { status: repo });
+  throw new Error(`Unexpected ${method} ${url}`);
+};
+const missing = () => new Response(null, { status: 404 });
+const deletes = (calls: Call[]) => calls.filter(({ method }) => method === 'DELETE');
+
 describe('undo', () => {
-  it('deletes the agent’s GitHub comment once, marks it undone and reviewed', async () => {
-    const { calls, add, item, undo } = await setup(() => new Response(null, { status: 204 }));
-    await add('comment', { app: 'github', type: 'comment', refs: { url: 'https://github.com/acme/web/pull/12#issuecomment-41' } });
+  it('reads the agent’s GitHub comment, deletes it once, and records that you undid it', async () => {
+    const { calls, add, item, undo } = await setup(github(() => githubComment(), 200));
+    await add('comment', { app: 'github', type: 'comment', refs: { url: commentUrl } });
     await expect(undo('comment')).resolves.toEqual({});
-    expect(calls).toEqual([{ method: 'DELETE', url: 'https://api.github.com/repos/acme/web/issues/comments/41', body: undefined }]);
-    expect(await item('comment')).toMatchObject({ undone: { at: expect.any(Number) }, reviewed: true });
+    expect(calls.map(({ method, url }) => [method, url])).toEqual([['GET', commentApi], ['DELETE', commentApi]]);
+    expect(await item('comment')).toMatchObject({ undone: { at: expect.any(Number), by: 'you' }, reviewed: true });
+    expect((await item('comment')).undoLease).toBeUndefined();
     await expect(undo('comment')).rejects.toThrow('already undone');
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 
-  it('treats a comment that is already gone as undone, and says so', async () => {
-    const { add, item, undo } = await setup(() => new Response(null, { status: 404 }));
-    await add('gone', { app: 'github', type: 'comment', refs: { url: 'https://github.com/acme/web/pull/12#discussion_r77' } });
-    await expect(undo('gone')).resolves.toEqual({ note: 'It was already deleted.' });
-    expect((await item('gone')).undone?.note).toBe('It was already deleted.');
+  it('calls a comment deleted only when the repository is still visible', async () => {
+    const visible = await setup(github(missing, 200));
+    await visible.add('gone', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(visible.undo('gone')).resolves.toEqual({ note: 'It was already deleted.' });
+    expect((await visible.item('gone')).undone?.note).toBe('It was already deleted.');
+    expect(deletes(visible.calls)).toEqual([]);
+    vi.unstubAllGlobals();
+
+    // GitHub answers 404 for a repository the token can't see, too: that is never "deleted".
+    const hidden = await setup(github(missing, 404));
+    await hidden.add('hidden', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(hidden.undo('hidden')).rejects.toThrow('The GitHub connection can’t see acme/web anymore, so nothing was deleted. Reconnect GitHub.');
+    expect((await hidden.item('hidden')).undone).toBeUndefined();
+    expect((await hidden.item('hidden')).undoLease).toBeUndefined();
+    vi.unstubAllGlobals();
+
+    const down = await setup(github(missing, 503));
+    await down.add('down', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(down.undo('down')).rejects.toThrow('GitHub didn’t respond, so nothing was changed.');
+    expect((await down.item('down')).undone).toBeUndefined();
+  });
+
+  it('applies the same rule when the delete itself finds nothing', async () => {
+    const visible = await setup(github(() => githubComment(), 200, 404));
+    await visible.add('raced', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(visible.undo('raced')).resolves.toEqual({ note: 'It was already deleted.' });
+    vi.unstubAllGlobals();
+
+    const hidden = await setup(github(() => githubComment(), 404, 404));
+    await hidden.add('lost', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(hidden.undo('lost')).rejects.toThrow('can’t see acme/web anymore');
+    expect((await hidden.item('lost')).undone).toBeUndefined();
   });
 
   it('changes nothing and explains when the token can’t write', async () => {
-    const { add, item, undo } = await setup(() => new Response(null, { status: 403 }));
-    await add('denied', { app: 'github', type: 'comment', refs: { url: 'https://github.com/acme/web/pull/12#issuecomment-41' } });
+    const { add, item, undo } = await setup(github(() => githubComment(), 200, 403));
+    await add('denied', { app: 'github', type: 'comment', refs: { url: commentUrl } });
     await expect(undo('denied')).rejects.toThrow('isn’t allowed');
     expect((await item('denied')).undone).toBeUndefined();
+  });
+
+  it('says when someone edited the comment since the agent posted it, and deletes only once you confirm that edit', async () => {
+    const { calls, add, item, undo, check } = await setup(github(() => githubComment(10 * 60_000), 200));
+    await add('edited', { app: 'github', type: 'comment', at: Date.now() - 60_000, refs: { url: commentUrl } });
+    const look = await check('edited');
+    expect(look).toMatchObject({ state: 'edited', editedAt: expect.any(Number) });
+    expect(look.note).toMatch(/^This comment was edited after the agent posted it \(\d{1,2}:\d{2} [AP]M\)\. Deleting it removes that edit too\.$/);
+    await expect(undo('edited')).rejects.toThrow('This comment was edited after the agent posted it');
+    expect(deletes(calls)).toEqual([]);
+    // An older edit than the one GitHub has now isn't the edit you confirmed.
+    await expect(undo('edited', look.editedAt! - 1)).rejects.toThrow('edited after the agent posted it');
+    await expect(undo('edited', look.editedAt)).resolves.toEqual({});
+    expect(deletes(calls)).toHaveLength(1);
+    expect((await item('edited')).undone).toMatchObject({ by: 'you' });
+  });
+
+  it('doesn’t count the agent’s own edit, or one made in Reno, as someone else’s', async () => {
+    const { add, check } = await setup(github(() => githubComment(10 * 60_000), 200));
+    await add('own', { app: 'github', type: 'comment', at: Date.now() - 60_000, refs: { url: commentUrl },
+      agentEdit: { at: Date.now() - 60_000 + 10 * 60_000, tool: 'Fixture', sessionId: 's' } });
+    await expect(check('own')).resolves.toEqual({ state: 'ready' });
+    await add('reno', { app: 'github', type: 'comment', at: Date.now() - 60_000, refs: { url: commentUrl },
+      commentEdit: { at: Date.now() - 60_000 + 10 * 60_000, body: 'Fixed.' } });
+    await expect(check('reno')).resolves.toEqual({ state: 'ready' });
+  });
+
+  it('looks without changing anything, for the confirm', async () => {
+    const ready = await setup(github(() => githubComment(), 200));
+    await ready.add('ready', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(ready.check('ready')).resolves.toEqual({ state: 'ready' });
+    expect(deletes(ready.calls)).toEqual([]);
+    vi.unstubAllGlobals();
+    const hidden = await setup(github(missing, 404));
+    await hidden.add('hidden', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(hidden.check('hidden')).resolves.toMatchObject({ state: 'no_access', note: expect.stringContaining('Reconnect GitHub') });
+    vi.unstubAllGlobals();
+    const gone = await setup(github(missing, 200));
+    await gone.add('gone', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(gone.check('gone')).resolves.toEqual({ state: 'gone', note: 'It was already deleted.' });
+    expect((await gone.item('gone')).undone).toBeUndefined();
+    vi.unstubAllGlobals();
+    const down = await setup(github(() => new Response(null, { status: 502 }), 200));
+    await down.add('down', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    await expect(down.check('down')).resolves.toMatchObject({ state: 'unknown' });
+  });
+
+  it('undoes one item once at a time, whoever asks', async () => {
+    const { t, calls, add, item, undo } = await setup(github(() => githubComment(), 200));
+    await add('twice', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    const results = await Promise.allSettled([undo('twice'), undo('twice')]);
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    expect(deletes(calls)).toHaveLength(1);
+    // A workflow holds the lease: a click waits for it.
+    await add('held', { app: 'github', type: 'comment', refs: { url: commentUrl } });
+    const held = await item('held');
+    await t.run((ctx) => ctx.db.patch('actions', held._id, { undoLease: { id: 'workflow:fixture', until: Date.now() + 60_000 } }));
+    await expect(undo('held')).rejects.toThrow('Reno is already undoing this');
+    expect(deletes(calls)).toHaveLength(1);
   });
 
   it('closes an open pull request, but refuses one that is already merged', async () => {
@@ -79,33 +188,13 @@ describe('undo', () => {
     expect(calls.filter(({ method }) => method === 'PATCH')).toHaveLength(1);
   });
 
-  it('moves only the exact Linear issue the agent created to the trash', async () => {
-    const { calls, add, undo } = await setup(({ body }) => {
-      const query = (body as { query: string }).query;
-      if (query.includes('issue(id')) return Response.json({ data: { issue: { id: 'uuid-1463', identifier: 'ENG-1463', trashed: false } } });
-      return Response.json({ data: { issueDelete: { success: true } } });
-    });
-    await add('ticket', { app: 'linear', type: 'issue_create', refs: { issue: 'ENG-1463' } });
-    await undo('ticket');
-    expect(calls).toHaveLength(2);
-    expect(calls[1].body).toMatchObject({ variables: { id: 'uuid-1463' } });
-    expect(String((calls[1].body as { query: string }).query)).toContain('issueDelete');
-  });
-
-  it('deletes a Linear comment, and never claims success when Linear refuses', async () => {
-    let refuse = false;
-    const { add, item, undo } = await setup(({ body }) => {
-      const query = (body as { query: string }).query;
-      if (query.includes('commentDelete')) return Response.json(refuse ? { data: { commentDelete: null }, errors: [{ message: 'Entity not found' }] } : { data: { commentDelete: { success: true } } });
-      return Response.json({ data: { comment: { id: 'still-here' } } });
-    });
-    await add('note', { app: 'linear', type: 'save_comment', refs: { commentId: '0f5c1b2a-1111-4222-8333-444455556666', issue: 'ENG-1387' } });
-    await undo('note');
-    expect((await item('note')).undone).toBeDefined();
-    refuse = true;
-    await add('stuck', { app: 'linear', type: 'save_comment', refs: { commentId: '1f5c1b2a-1111-4222-8333-444455556666', issue: 'ENG-1387' } });
-    await expect(undo('stuck')).rejects.toThrow('didn’t delete');
-    expect((await item('stuck')).undone).toBeUndefined();
+  it('refuses a comment the agent already deleted, and says when', async () => {
+    const { calls, add, undo } = await setup(github(() => githubComment(), 200));
+    await add('removed', { app: 'github', type: 'comment', refs: { url: commentUrl },
+      live: { state: 'deleted', by: 'agent', at: Date.parse('2026-11-18T15:02:00Z'), actionId: 'delete' } });
+    // In the browser's time zone (UTC here).
+    await expect(undo('removed')).rejects.toThrow('The agent already deleted this at 3:02 PM.');
+    expect(calls).toEqual([]);
   });
 
   it('explains what it can’t undo without calling anything', async () => {
@@ -118,5 +207,81 @@ describe('undo', () => {
     await add('updated', { app: 'linear', type: 'issue_update', refs: { issue: 'ENG-1449' } });
     await expect(undo('updated')).rejects.toThrow('nothing to undo');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('undo in Linear', () => {
+  const commentId = '0f5c1b2a-1111-4222-8333-444455556666';
+  type Linear = { comment?: boolean; edited?: string; issue?: boolean; team?: boolean; refuse?: boolean; trashed?: boolean };
+  /** A fake Linear: whether the comment, its issue and its team are visible, and whether a delete works. */
+  const linear = (state: Linear) => ({ body }: Call) => {
+    const query = body?.query ?? '';
+    const notFound = Response.json({ data: null, errors: [{ message: 'Entity not found' }] });
+    if (query.includes('commentDelete')) {
+      return Response.json(state.refuse ? { data: { commentDelete: null }, errors: [{ message: 'Entity not found' }] } : { data: { commentDelete: { success: true } } });
+    }
+    if (query.includes('issueDelete')) return Response.json({ data: { issueDelete: { success: true } } });
+    if (query.includes('RenoUndoComment')) {
+      return state.comment ? Response.json({ data: { comment: { id: body!.variables!.id, editedAt: state.edited ?? null, issue: { identifier: 'ENG-12' } } } }) : notFound;
+    }
+    if (query.includes('RenoUndoParent')) return state.issue ? Response.json({ data: { issue: { id: 'issue-uuid', identifier: 'ENG-12' } } }) : notFound;
+    if (query.includes('RenoIssue(')) {
+      return state.issue ? Response.json({ data: { issue: { id: 'issue-uuid', identifier: 'ENG-12', trashed: Boolean(state.trashed) } } }) : notFound;
+    }
+    if (query.includes('RenoUndoTeam')) return Response.json({ data: { teams: { nodes: state.team ? [{ id: 'team-uuid', key: 'ENG' }] : [] } } });
+    throw new Error(`Unexpected Linear query ${query}`);
+  };
+  const comment = { app: 'linear', type: 'save_comment', refs: { commentId, issue: 'ENG-12' } };
+
+  it('deletes a Linear comment it read first, and never claims success when Linear refuses', async () => {
+    const ok = await setup(linear({ comment: true, issue: true }));
+    await ok.add('note', comment);
+    await ok.undo('note');
+    expect((await ok.item('note')).undone).toBeDefined();
+    vi.unstubAllGlobals();
+    const refused = await setup(linear({ comment: true, issue: true, refuse: true }));
+    await refused.add('stuck', comment);
+    await expect(refused.undo('stuck')).rejects.toThrow('didn’t delete');
+    expect((await refused.item('stuck')).undone).toBeUndefined();
+  });
+
+  it('calls a comment deleted only when its issue, or else its team, is still visible', async () => {
+    const issueVisible = await setup(linear({ issue: true }));
+    await issueVisible.add('gone', comment);
+    await expect(issueVisible.undo('gone')).resolves.toEqual({ note: 'It was already deleted.' });
+    vi.unstubAllGlobals();
+    const teamVisible = await setup(linear({ team: true }));
+    await teamVisible.add('issue-gone', comment);
+    await expect(teamVisible.undo('issue-gone')).resolves.toEqual({ note: 'It was already deleted.' });
+    vi.unstubAllGlobals();
+    const hidden = await setup(linear({}));
+    await hidden.add('hidden', comment);
+    await expect(hidden.undo('hidden')).rejects.toThrow('The Linear connection can’t see ENG-12 anymore, so nothing was deleted. Reconnect Linear.');
+    expect((await hidden.item('hidden')).undone).toBeUndefined();
+  });
+
+  it('says when someone edited the Linear comment since', async () => {
+    const { add, check, undo } = await setup(linear({ comment: true, issue: true, edited: new Date(Date.now() + 10 * 60_000).toISOString() }));
+    await add('edited', comment);
+    await expect(check('edited')).resolves.toMatchObject({ state: 'edited' });
+    await expect(undo('edited')).rejects.toThrow('edited after the agent posted it');
+  });
+
+  it('moves only the exact Linear issue the agent created to the trash, and tells “gone” from “can’t see”', async () => {
+    const { calls, add, undo } = await setup(linear({ issue: true }));
+    await add('ticket', { app: 'linear', type: 'issue_create', refs: { issue: 'ENG-12' } });
+    await undo('ticket');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].body).toMatchObject({ variables: { id: 'issue-uuid' } });
+    expect(String(calls[1].body?.query)).toContain('issueDelete');
+    vi.unstubAllGlobals();
+    const deleted = await setup(linear({ team: true }));
+    await deleted.add('deleted', { app: 'linear', type: 'issue_create', refs: { issue: 'ENG-12' } });
+    await expect(deleted.undo('deleted')).resolves.toEqual({ note: 'It was already deleted.' });
+    vi.unstubAllGlobals();
+    const hidden = await setup(linear({}));
+    await hidden.add('hidden', { app: 'linear', type: 'issue_create', refs: { issue: 'ENG-12' } });
+    await expect(hidden.undo('hidden')).rejects.toThrow('can’t see ENG-12 anymore');
+    expect((await hidden.item('hidden')).undone).toBeUndefined();
   });
 });

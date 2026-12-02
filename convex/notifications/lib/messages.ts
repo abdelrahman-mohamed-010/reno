@@ -1,7 +1,8 @@
 // What Reno's messages say. A message is plain text with captured actions in it; delivery (deliver.ts) turns each
 // action into its title and a link before a channel sends it. Never AI-written.
 import type { Doc } from '../../_generated/dataModel';
-import { attentionReason, checkLabel, claimStateLabels, correction, type Action, type ClaimCheck } from '../../../packages/core/index';
+import { attentionReason, checkLabel, claimStateLabels, type Action, type ClaimCheck, type ReaderTime } from '../../../packages/core/index';
+import { correctionFor } from '../../claims/lib/correction';
 
 export type MessagePart = string | Action;
 /** A message about something: its parts, a one-line `short` version, and the page in Reno it opens. */
@@ -20,20 +21,23 @@ export function itemMessage(name: string, item: Action): Message {
   };
 }
 
-/** A claim that isn't true or stopped holding: the quote, what failed, what wasn't checked and the correction. */
-export function claimMessage(name: string, claim: Doc<'statements'>, item: Action): Message {
+/**
+ * A claim that isn't true or stopped holding: the quote, what failed, what wasn't checked and the correction (none once
+ * the claim resolved). `time`: how the person reads times, so the correction names when the message was posted.
+ */
+export function claimMessage(name: string, claim: Doc<'statements'>, item: Action, time?: ReaderTime): Message {
   const heading = claim.state === 'broke_later' ? 'A claim stopped holding'
-    : claim.state === 'false' ? 'A claim isn’t true' : `A claim was checked: ${claimStateLabels[claim.state]}`;
+    : claim.state === 'false' ? 'A claim didn’t match when sent' : `A claim was checked: ${claimStateLabels[claim.state]}`;
   const failed = claim.checks.filter((check) => check.state === 'fails').map((check) => `• ${check.note ?? checkLabel(check as ClaimCheck)}`);
   const unchecked = claim.checks.filter((check) => check.state === 'unavailable').length;
-  const fix = correction(claim.checks as ClaimCheck[]);
+  const fix = correctionFor(claim, time);
   return {
     subject: `${name} · ${heading}`,
     parts: [
       `${name} · ${heading}\nIn `, item,
       ['', `“${claim.quote}”`, ...failed,
         ...(unchecked ? [`${unchecked} other part${unchecked === 1 ? '' : 's'} couldn’t be checked.`] : []),
-        ...(fix && (claim.state === 'false' || claim.state === 'broke_later') ? [`Suggested correction: ${fix}`] : []),
+        ...(fix ? [`Suggested correction: ${fix}`] : []),
       ].join('\n'),
     ],
     short: [`${name} · ${heading}: “${claim.quote}” in `, item],
@@ -67,8 +71,8 @@ export function digestMessage(name: string, actions: Action[], period: string, p
   lines.push(attention.length ? `\n${attention.length}${more} need${attention.length === 1 ? 's' : ''} attention:` : '\nNothing needs attention.');
   for (const item of attention.slice(0, 5)) lines.push('\n• ', item);
   if (attention.length > 5) lines.push(`\n…and ${attention.length - 5} more.`);
-  if (falseClaims.length) lines.push(`\n${falseClaims.length} message${falseClaims.length === 1 ? '' : 's'} had a claim that wasn’t true.`);
+  if (falseClaims.length) lines.push(`\n${falseClaims.length} message${falseClaims.length === 1 ? '' : 's'} had a claim that didn’t match when sent.`);
   const short = `${name} · Digest for ${period}: ${total}${more} action${total === 1 ? '' : 's'}, ${attention.length}${more} need${attention.length === 1 ? 's' : ''} attention`
-    + `${falseClaims.length ? `, ${falseClaims.length} with a false claim` : ''}.`;
+    + `${falseClaims.length ? `, ${falseClaims.length} with a claim that didn’t match` : ''}.`;
   return { subject: `${name} · Digest for ${period}`, parts: lines, short: [short], path: '/inbox' };
 }

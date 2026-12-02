@@ -27,6 +27,27 @@ export const removeWaiting = (ctx: MutationCtx, runId: Id<'workflowRuns'>, nodeI
 
 export const waitingFor = (run: Pick<Doc<'workflowRuns'>, 'waiting'>, nodeId: string) => run.waiting?.find((entry) => entry.nodeId === nodeId);
 
+/**
+ * Cancels the changes (an Undo, a correction) that runs started by one claim are waiting to make, while still in their
+ * cancel window. One already running isn't stopped; its own check finds the claim resolved. Returns what was canceled,
+ * in the words of the run history.
+ */
+export async function cancelClaimChanges(ctx: MutationCtx, scope: { userId: string; workspaceId?: Id<'workspaces'> }, claim: { id: string; actionId: string }) {
+  const runs = await ctx.db.query('workflowRuns').withIndex('by_user_workspace_pending', (q) =>
+    q.eq('userId', scope.userId).eq('workspaceId', scope.workspaceId).eq('pendingAction', claim.actionId)).take(50);
+  const canceled: string[] = [];
+  for (const run of runs) {
+    if (run.status !== 'running' || run.event.type !== 'claim' || run.event.claimId !== claim.id) continue;
+    for (const entry of run.waiting ?? []) {
+      if ((entry.kind === 'undo' || entry.kind === 'correction') && entry.state === 'waiting' && entry.actionId === claim.actionId) {
+        await removeWaiting(ctx, run._id, entry.nodeId);
+        canceled.push(entry.label);
+      }
+    }
+  }
+  return canceled;
+}
+
 /** Records how a run ended, and clears what it was still waiting on. */
 export async function finishRun(ctx: MutationCtx, runId: Id<'workflowRuns'>, { status, note }: { status: RunStatus; note?: string }) {
   const run = await ctx.db.get('workflowRuns', runId);

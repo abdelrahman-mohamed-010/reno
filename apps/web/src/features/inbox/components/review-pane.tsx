@@ -1,55 +1,94 @@
 import { Link } from 'react-router';
 import {
-  ActivityCard, ActivityDetail, ActivitySection, Button, Callout, Chip, Code, DataList, Empty, Hint, Icon, IconButton, IconLink, IdentityTag, ItemNote,
-  MessageBody, MessageSurface,
+  ActivityByline, ActivityCard, ActivityDetail, Blank, Button, Callout, Chip, IconButton, IconLink, IdentityTag, ItemNote,
 } from '@reno/ui';
-import { agentName, displayTitle, flagLabel, flagReasons, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
+import { displayTitle, noteLimit, serviceOf, type Action, type Session } from '@reno/core';
 import { PendingChanges } from '@/features/workflows';
+import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useActionMenu } from '../hooks/use-action-menu';
+import { useClaims } from '../hooks/use-claims';
 import { useItemCommands } from '../hooks/use-item-commands';
+import { useMessage } from '../hooks/use-message';
 import { useRecentItem } from '../hooks/use-recent-item';
 import { useItemNote } from '../hooks/use-item-note';
+import { useMarkOnView } from '../hooks/use-review-actions';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { snoozeText, useSnooze } from '../hooks/use-snooze';
 import { useUndo } from '../hooks/use-undo';
 import { SnoozeMenu } from './snooze-menu';
 import { SessionTimelineSection, type OpenItem } from './session-timeline';
-import { CommentCard } from './comment-card';
-import { SlackMessage } from './slack-message';
 import { ActivityActionsMenu } from './action-menu';
 import { SentryCheck } from './sentry-check';
-import { ClaimsSection } from './claims-section';
+import { ClaimsSection, CorrectionConfirm } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
-import { UndoButton } from './undo-button';
+import { DetailsSection } from './details-section';
+import { NeedsYou } from './needs-you';
+import { Record } from './record';
+import { UndoTool } from './undo-tool';
 import { ActivitySkeleton } from './skeletons';
 
-const authorOf = (item: Action) => ({ name: agentName(item), service: item.agent ?? 'claude' });
+type Review = NonNullable<ReturnType<typeof useReviewPane>>;
 
-function CapturedAction({ item, undone, place, failed, slackLookup }: {
-  item: Action; undone?: string; place: string; failed: boolean; slackLookup?: { message?: string; retry?: () => void };
-}) {
-  return <ActivitySection title="Captured action">
-    <DataList items={[
-      { label: 'Tool', value: <Code>{item.tool}</Code> },
-      { label: 'Destination', value: <>
-        {place}
-        {slackLookup?.message && <p className="mt-1 text-ink-3" role="status">{slackLookup.message}</p>}
-        {slackLookup?.retry && <Button className="mt-2" size="sm" onClick={slackLookup.retry}>Retry lookup</Button>}
-      </> },
-      ...(item.refs.environment ? [{ label: 'Environment', value: item.refs.environment === 'production' ? 'Production' : 'Staging' }] : []),
-      { label: 'Result', value: failed ? 'Failed' : 'Succeeded' },
-      ...(undone ? [{ label: 'Undo', value: undone }] : []),
-    ]}/>
-  </ActivitySection>;
+/**
+ * A chip in the header only when something happened to the item since the agent did it (undone, deleted, edited) or
+ * it's a risky database change. An ordinary posted item, a failure ("What needs you" says it) and "can't tell" get none.
+ */
+function changeChip(item: Action, status: Review['status']) {
+  if (item.result !== 'ok' || status.tone === 'ok' || status.icon === 'help') return undefined;
+  const label = status.icon === 'undo' ? 'Undone'
+    : status.icon === 'trash' ? item.live?.by === 'agent' ? 'Deleted by the agent' : 'Deleted'
+      : status.icon === 'edit' ? 'Edited after posting'
+        : item.app === 'database' ? item.refs.destructive ? 'Deletes data' : 'Production' : undefined;
+  // Red only for a change that deleted data; other changes are amber or quiet.
+  const tone = label === 'Deletes data' ? 'bad' as const : status.tone === 'warn' ? 'warn' as const : 'mute' as const;
+  return label && { label, tone, detail: status.text };
 }
 
-/** Why the item is in Needs attention: Reno's own rules, your capture rules, or a workflow. */
-function FlagReasons({ item }: { item: Action }) {
-  const reasons = flagReasons(item);
-  if (!reasons.length) return null;
-  return <div className="mt-(--space-7) flex flex-wrap gap-(--space-3)" aria-label="Why it needs attention">
-    {reasons.map((reason) => <Chip key={flagLabel(reason)} tone="warn" icon="flag">{flagLabel(reason)}</Chip>)}
-  </div>;
+/**
+ * One item, in the order a reviewer reads it: what happened (once), what needs you now, the record as it was sent and
+ * what happened to it since, what it said about PRs and tickets, the session around it, and the details, folded away.
+ * The actions stay in a bar at the bottom.
+ */
+function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem, note, menu, snooze, claims }: {
+  item: Action; session?: Session; review: Review; sessionHref?: string; onSessionLink?: () => void; openItem: OpenItem;
+  note: ReturnType<typeof useItemNote>; menu: ReturnType<typeof useActionMenu>;
+  snooze: ReturnType<typeof useSnooze>; claims: ReturnType<typeof useClaims>;
+}) {
+  const message = useMessage(item, review.content, review.workspaceId);
+  const { status } = review;
+  const statusLink = status.link && openItem(status.link.actionId);
+  const change = changeChip(item, status);
+  // The most useful action for what needs you: post the correction for what didn't match, or ask the agent to fix a failure.
+  const correctable = review.needs?.lines.some(({ key }) => key === 'false')
+    ? claims.claims?.find((claim) => claim.state === 'false' && !claim.resolved && claims.correction(claim).ready) : undefined;
+  const action = correctable ? { label: 'Post the correction…', icon: 'send' as const, run: () => claims.askToPost(correctable.id) }
+    : review.failed && review.needs && menu.copyPrompt ? { label: 'Copy a prompt to fix it', icon: 'terminal' as const, run: menu.copyPrompt } : undefined;
+  return <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination} facts={review.facts}
+    byline={<ActivityByline agent={review.agent} date={review.date} time={review.time}
+      identity={sessionHref
+        ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}><span>{review.session.label}</span></Link></IdentityTag>
+        : <IdentityTag {...review.session}/>}
+      chips={<>
+        {/* Reviewed or not shows in the list (the dot); the ⋯ menu and E change it. */}
+        {change &&<span title={change.detail}><Chip tone={change.tone}>{change.label}</Chip></span>}
+        {statusLink && <Link className="inlineLink text-[length:var(--text-xs)]" to={statusLink.href} onClick={statusLink.onOpen}>{status.link!.label}</Link>}
+      </>}/>}>
+    {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
+      onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
+    {item.snoozed && <Callout tone="info" icon="snooze" title="Snoozed" className="mt-(--space-7)">
+      <span className="flex flex-wrap items-center justify-between gap-(--space-4)">Out of Needs attention {snoozeText(item.snoozed)}.
+        <Button size="sm" onClick={snooze.wake}>Wake it now</Button></span>
+    </Callout>}
+    <NeedsYou needs={review.needs} resolved={review.resolved} action={action} rulesHref={workspaceHref(settingsRoutes.rules, review.workspaceId)}/>
+    <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
+    <Record item={item} review={review} message={message} openItem={openItem}/>
+    {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
+    <ClaimsSection state={claims} posted={correctable?.id}/>
+    <SessionTimelineSection item={item} session={session} workspaceId={review.workspaceId} openItem={openItem} sessionHref={sessionHref}/>
+    <DetailsSection details={review.details}/>
+    <ConnectNudge item={item}/>
+    <CorrectionConfirm state={claims}/>
+  </ActivityCard>;
 }
 
 type ReviewProps = {
@@ -65,8 +104,10 @@ type ReviewProps = {
   onSessionLink?: () => void;
   /** Opens another item of the same session from its timeline. */
   openItem: OpenItem;
-  /** E (and the button) also opens the next item to review, as in the inbox. */
+  /** E (and Mark reviewed in the menu) also opens the next item to review, as in the inbox. */
   advance?: boolean;
+  /** Mark the item reviewed once it has been open a moment: only one the person opened, not one shown on its own. */
+  markOnView?: boolean;
   onBack: () => void;
   onReview: () => void;
   /** Brings the pane into view on a phone, for a shortcut that acts on it. */
@@ -75,72 +116,35 @@ type ReviewProps = {
   onSnoozed?: (item: Action) => (() => void) | undefined;
 };
 
-export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, pager, sessionHref, onSessionLink, openItem, advance, onBack, onReview, onShow, onSnoozed }: ReviewProps) {
+export function ReviewPane({ item, session, loading, expanded, onExpand, viewTitle, pager, sessionHref, onSessionLink, openItem, advance, markOnView = true, onBack, onReview, onShow, onSnoozed }: ReviewProps) {
   const review = useReviewPane(item, session);
   const note = useItemNote(item);
   const undo = useUndo(item, review?.workspaceId);
   const menu = useActionMenu(item, review?.claims, review?.source?.href);
   const snooze = useSnooze(item, review?.claims, onSnoozed);
+  const claims = useClaims(item, review?.claims, review?.workspaceId);
   useRecentItem(item);
+  useMarkOnView(markOnView ? item : undefined);
   useItemCommands({ item, advance, onReview, onMove: pager?.onMove, onShow, note, undo, menu, snooze, source: review?.source });
   const body = item && review
-    ? <ActivityCard key={item.id} service={review.service} title={review.title} destination={review.destination}
-      author={authorOf(item)} facts={review.facts} date={review.date} time={review.time}
-      identity={sessionHref
-        ? <IdentityTag {...review.session} asChild><Link to={sessionHref} onClick={onSessionLink}>{review.session.label}</Link></IdentityTag>
-        : <IdentityTag {...review.session}/>}
-      status={<Chip tone={item.reviewed ? 'ok' : 'mute'}>
-        {item.reviewed ? 'Reviewed' : 'Pending review'}
-      </Chip>}
-      actions={<>
-        <Hint label={item.reviewed ? 'Unmark reviewed' : advance ? 'Mark reviewed and open the next' : 'Mark reviewed'} keys="e">
-          <Button size="sm" variant={item.reviewed ? 'default' : 'primary'} onClick={onReview}>
-            <Icon name={item.reviewed ? 'check' : 'good'} size={14}/>{item.reviewed ? 'Unmark reviewed' : 'Mark reviewed'}
-          </Button>
-        </Hint>
-        <UndoButton undo={undo}/>
-      </>}>
-      {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
-        onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
-      {item.snoozed && <Callout tone="info" icon="snooze" title="Snoozed" className="mt-(--space-7)">
-        <span className="flex flex-wrap items-center justify-between gap-(--space-4)">Out of Needs attention {snoozeText(item.snoozed)}.
-          <Button size="sm" onClick={snooze.wake}>Wake it now</Button></span>
-      </Callout>}
-      {review.failed && <Callout tone="bad" icon="alert" title="Failed" className="mt-(--space-7)">{item.error ?? 'The tool reported an error.'}</Callout>}
-      <FlagReasons item={item}/>
-      <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
-      <ClaimsSection item={item} workspaceId={review.workspaceId} claims={review.claims}/>
-      {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
-      {item.app === 'database' && item.content ? <ActivitySection title="Statement" detail={item.tool}><pre className="command">{item.content}</pre></ActivitySection>
-        : review.isComment
-        ? <CommentCard item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>
-        : item.app === 'slack' && item.type === 'message' && (item.content || item.agentEdit || item.commentEdit)
-        ? <SlackMessage item={item} workspaceId={review.workspaceId} title={review.contentTitle} place={review.place} badge={review.contentBadge}
-          author={item.refs.author ?? 'You'} via={authorOf(item).name} service={authorOf(item).service} time={review.time}
-          content={review.content} href={review.source?.href}/>
-        : (item.content || item.agentEdit) && <ActivitySection title={review.contentTitle} detail={item.tool}>
-          <MessageSurface service={item.app} destination={review.place} badge={review.contentBadge}>
-            <MessageBody service={authorOf(item).service} author={item.refs.author ?? 'You'} via={authorOf(item).name} time={review.time}>
-              {review.content === undefined ? 'Edited message text was unavailable.' : review.content || 'Empty message body'}
-            </MessageBody>
-          </MessageSurface>
-        </ActivitySection>}
-      <SessionTimelineSection item={item} session={session} workspaceId={review.workspaceId} openItem={openItem} sessionHref={sessionHref}/>
-      <CapturedAction item={item} undone={undo.undone || undefined} place={review.place} failed={review.failed} slackLookup={review.slackLookup}/>
-      <ConnectNudge item={item}/>
-    </ActivityCard>
+    ? <ItemBody key={item.id} item={item} session={session} review={review} sessionHref={sessionHref} onSessionLink={onSessionLink} openItem={openItem}
+      note={note} menu={menu} snooze={snooze} claims={claims}/>
     : loading ? <ActivitySkeleton/>
-      : <Empty icon="inbox" title="No item selected">Select an action to see its details.</Empty>;
+      : <Blank icon="inbox" label="No item selected"/>;
 
   return <ActivityDetail title={viewTitle} current={item && { service: serviceOf(item), title: displayTitle(item) }}
     pagination={item && pager} onBack={onBack} toolbar={(item || expanded) && <>
-      {item && review?.source && <IconLink icon="arrow" label={review.source.label} href={review.source.href} keys="o"/>}
+      {/* Every tool keeps its place from item to item: one that can't run here stays, off, and says why. */}
+      {item && (review?.source ? <IconLink icon="arrow" label={review.source.label} href={review.source.href} keys="o"/>
+        : <IconButton icon="arrow" label={review?.noSource ?? 'Open'} aria-disabled="true"/>)}
+      {item && <UndoTool undo={undo}/>}
       {item && <SnoozeMenu snooze={snooze}/>}
       {item && <IconButton icon="note" label={note.text ? 'Edit your note' : 'Add a note'} keys="n" className="noteToggle"
         aria-pressed={note.editing} data-has-note={note.text ? '' : undefined} onClick={note.toggle}/>}
       {onExpand && (item || expanded) && <IconButton icon={expanded ? 'minimize' : 'maximize'}
         label={expanded ? 'Show sidebar' : 'Expand review'} aria-pressed={Boolean(expanded)} onClick={onExpand}/>}
-      {item && <ActivityActionsMenu menu={menu} source={review?.source} service={serviceOf(item)}/>}
+      {item && <ActivityActionsMenu menu={menu} source={review?.source} service={serviceOf(item)}
+        review={{ reviewed: Boolean(item.reviewed), toggle: onReview }}/>}
     </>}>
     {body}
   </ActivityDetail>;

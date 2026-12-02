@@ -1,41 +1,68 @@
 import { useState } from 'react';
 import { useAction } from 'convex/react';
 import { useMutation } from '@tanstack/react-query';
-import { providerNames, undoPlan, type Action } from '@reno/core';
+import { undoPlan, type Action } from '@reno/core';
 import { api, type Id } from '@/lib/convex';
 import { readableError } from '@/lib/feedback';
-import { timeOf } from '@/lib/format';
+import { browserTimeZone, readerTime } from '@/lib/format';
 import { useWorkspace } from '@/lib/workspace';
+import { canRun, useCapabilities } from './use-capabilities';
 
+/**
+ * Undo, always confirmed, and it looks first: opening the confirm asks the provider what Undo would find (still there,
+ * edited by someone since, already gone, or out of sight) and the confirm says so before anything is deleted. When Undo
+ * can't run, the button stays, disabled, with why (`capability`).
+ */
 export function useUndo(item: Action | undefined, workspaceId?: Id<'workspaces'>) {
-  const { snapshot, toast } = useWorkspace();
+  const { toast } = useWorkspace();
+  const capabilities = useCapabilities();
+  const check = useAction(api.inbox.undo.check);
   const run = useAction(api.inbox.undo.undo);
-  // The item the confirmation is for: the pane stays open while the item shown changes under it.
+  // The item the confirm is for: the pane stays open while the item shown changes under it.
   const [confirming, setConfirming] = useState<string>();
-  const plan = item && undoPlan(item);
-  // Slack messages were sent as you, so Undo needs your own Slack account, not only the Reno app.
-  const connected = plan?.ok && snapshot.integrations.some(({ provider, connected, slackAccount }) =>
-    provider === plan.provider && connected && (provider !== 'slack' || Boolean(slackAccount && !slackAccount.error)));
-  const { mutate, isPending, variables } = useMutation({
-    mutationFn: ({ id }: { id: string; done: string }) => run({ workspaceId, actionId: id }),
-    onSuccess: ({ note }, { done }) => toast(note ?? done),
-    onError: (error) => toast(readableError(error, 'Reno couldn’t undo this. Nothing was changed.')),
+  const can = item ? capabilities.of(item, 'undo') : undefined;
+  const found = item && undoPlan(item, readerTime());
+  const plan = canRun(can) && found?.ok ? found : undefined;
+  const look = useMutation({ mutationFn: (id: string) => check({ workspaceId, actionId: id, timeZone: browserTimeZone() }) });
+  const undo = useMutation({
+    mutationFn: ({ id, editedAt }: { id: string; editedAt?: number; done: string }) => run({ workspaceId, actionId: id, editedAt, timeZone: browserTimeZone() }),
+    onSuccess: ({ note }, { done }) => { toast(note ?? done); setConfirming(undefined); },
   });
-  const ready = plan?.ok && connected && !item?.undone ? plan : undefined;
+  const open = Boolean(item && confirming === item.id);
+  const seen = open && look.variables === item?.id ? look.data : undefined;
+  function close() {
+    setConfirming(undefined);
+    look.reset();
+    undo.reset();
+  }
   return {
-    plan: ready,
-    undone: item?.undone && `Undone by you at ${timeOf(item.undone.at)}${item.undone.note ? `. ${item.undone.note}` : ''}`,
-    pending: isPending && variables?.id === item?.id,
-    undo: () => { if (item && ready) mutate({ id: item.id, done: ready.done }); },
-    confirming: Boolean(item && confirming === item.id),
-    setConfirming: (open: boolean) => setConfirming(open ? item?.id : undefined),
-    /** The U shortcut: asks to confirm when Undo can run, or says why it can't. */
+    capability: can,
+    plan,
+    fixHref: can?.fix && capabilities.fixHref(can.fix),
+    open,
+    /** What Reno found when it looked, for the confirm. */
+    look: seen,
+    looking: open && look.isPending,
+    lookError: open && look.error ? readableError(look.error, 'Reno couldn’t look at it just now, so nothing was changed. Try again.') : undefined,
+    pending: undo.isPending && undo.variables?.id === item?.id,
+    error: open && undo.error ? readableError(undo.error, 'Reno couldn’t undo this. Nothing was changed.') : undefined,
+    setOpen: (value: boolean) => { if (!value) close(); },
+    /** The button and the U key: look first and ask to confirm when Undo can run, or say why it can't. */
     ask() {
-      if (ready) setConfirming(item?.id);
-      else if (item?.undone) toast('This action was already undone.');
-      else if (!plan) toast('There’s nothing for Reno to undo on this action.');
-      else if (!plan.ok) toast(plan.reason);
-      else toast(plan.provider === 'slack' ? 'Add your own Slack account in Integrations to undo this.' : `Connect ${providerNames[plan.provider]} in Integrations to undo this.`);
+      if (!item) return;
+      if (plan) {
+        undo.reset();
+        setConfirming(item.id);
+        look.mutate(item.id);
+      // Something to fix first (connect an app, add your Slack account): a small dialog says why, with the fix.
+      } else if (can?.reason && (can.status === 'setup' || can.status === 'capture' || can.status === 'provider_limit')) setConfirming(item.id);
+      else toast(can?.reason ?? 'There’s nothing for Reno to undo on this action.');
+    },
+    confirm() {
+      if (!item || !plan || !seen || undo.isPending) return;
+      if (seen.state !== 'ready' && seen.state !== 'edited') return;
+      // An edit someone made since: the confirm named it, so Undo deletes that version and no newer one.
+      undo.mutate({ id: item.id, editedAt: seen.state === 'edited' ? seen.editedAt : undefined, done: plan.done });
     },
   };
 }

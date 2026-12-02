@@ -17,10 +17,13 @@ export function useSlackNames(item: Action | undefined, connection: Integration 
     retry: false,
   });
   const failure = data?.error ?? (error ? readableError(error, 'Reno couldn’t look up this conversation in Slack.') : undefined);
+  // Trying again helps only when the request failed or Slack didn't answer; not when the app can't see the
+  // conversation (a direct message it isn't in) or lacks a scope, which only a change in Slack fixes.
+  const retryable = Boolean(error) || /Try the lookup again|couldn’t look up this conversation/.test(data?.error ?? '');
   return {
     channel: data?.channel,
-    message: isFetching ? 'Looking up the Slack destination…' : failure,
-    retry: id && failure && !isFetching ? () => void refetch() : undefined,
+    message: isFetching ? 'Looking up the Slack conversation…' : failure,
+    retry: id && failure && retryable && !isFetching ? () => void refetch() : undefined,
   };
 }
 
@@ -55,7 +58,7 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
   const body = captured ?? source?.body;
   const heading = item.result === 'error' ? 'Attempted comment'
     : operation === 'draft' ? 'Draft comment'
-    : !captured && source ? `Current comment on ${app}` : 'Captured comment';
+    : !captured && source ? `Current comment on ${app}` : 'As sent';
   // Sent as the account the agent used. When that wasn't captured, it was the connected person: "You".
   const author = item.refs.author ?? source?.author ?? 'You';
   const placeholder = operation === 'delete' && item.result === 'ok'
@@ -67,7 +70,6 @@ export function useCommentSource(item: Action, connected: boolean, workspaceId?:
     error: error && !captured ? readableError(error, `Reno couldn’t load this comment from ${app}.`) : undefined,
     sourceUrl: review ? item.refs.review : source?.url ?? location.url,
     sourceLabel: review ? 'Open review in Linear' : `Open comment in ${app}`,
-    destination: source?.destination || item.destination || app,
     time: captured !== undefined ? activityTime(item.at) : undefined,
     connectHref: workspaceHref(settingsRoutes.integrations, workspaceId),
   };

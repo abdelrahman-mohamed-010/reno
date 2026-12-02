@@ -5,7 +5,7 @@ import type { Action, Session } from '../../packages/core/index';
 import { assertWorkspace } from './auth';
 import { sessionsWithDevices } from './sessions';
 
-export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, commentEditLease: _editLease, snoozed, ...row }: Doc<'actions'>): Action {
+export function toAction({ _id, _creationTime, userId: _user, workspaceId: _workspace, commentEditLease: _editLease, undoLease: _undoLease, liveWatch: _liveWatch, snoozed, ...row }: Doc<'actions'>): Action {
   return { ...row, ...snoozed && { snoozed: { until: snoozed.until, untilChecks: snoozed.untilChecks } } };
 }
 

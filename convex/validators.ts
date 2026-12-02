@@ -48,15 +48,43 @@ export const legacyClaim = v.object({
 });
 
 export const claimState = v.union(v.literal('checking'), v.literal('true'), v.literal('partly'), v.literal('false'), v.literal('broke_later'), v.literal('cant_tell'));
+/** Why a claim that didn't match stopped being a problem (`resolvedReasons` in packages/core/claims.ts). */
+export const resolvedReason = v.union(v.literal('true_now'), v.literal('holding_again'), v.literal('fixed_in_edit'), v.literal('message_gone'), v.literal('marked_wrong'));
+/**
+ * The message as it is now, when Reno knows: still there, edited or deleted, by whom and when (`LiveState` in
+ * packages/core). `actionId`: the captured action that changed it, such as the agent's own delete. `checkedAt`: when
+ * Reno last looked at the provider. `note`: why Reno can't tell.
+ */
+export const liveState = v.object({
+  state: v.union(v.literal('present'), v.literal('edited'), v.literal('deleted'), v.literal('unknown')),
+  by: v.optional(v.union(v.literal('agent'), v.literal('reno'), v.literal('someone'))),
+  at: v.number(), checkedAt: v.optional(v.number()), actionId: v.optional(v.string()), note: v.optional(v.string()),
+});
+/**
+ * What one look at the provider found (inbox/lib/live.ts): still there, edited by someone since Reno last knew it (at
+ * `editedAt`, with its text now), deleted, or "can't tell" and why. Never stored as is: it becomes the item's `live`.
+ */
+export const messageLook = v.union(
+  v.object({ state: v.literal('present') }),
+  v.object({ state: v.literal('edited'), editedAt: v.number(), text: v.optional(v.string()) }),
+  v.object({ state: v.literal('deleted') }),
+  v.object({ state: v.literal('unknown'), note: v.string() }),
+);
 export const action = v.object({
   id: v.string(), sessionId: v.string(), at: v.number(), app: v.union(provider, v.literal('database'), v.literal('other')),
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
+  // Every claim alarm on the item resolved (true now, holding again, …): `claimState` keeps the "as said" verdict as history.
+  claimResolved: v.optional(v.object({ at: v.number(), reason: resolvedReason })),
   // The AI was busy or unreachable: when the read is tried again, and why ("Google Gemini is busy right now").
   claimRetry: v.optional(v.object({ at: v.number(), reason: v.string() })),
   slackNames: v.optional(v.object({ channel: text, people: v.array(v.object({ id: v.string(), name: v.string() })) })),
-  undone: v.optional(v.object({ at: v.number(), note: text })),
+  // Who undid it: you from the inbox, or a workflow's Undo step (`runId`). Rows from before this was recorded have neither.
+  undone: v.optional(v.object({ at: v.number(), note: text, by: v.optional(v.union(v.literal('you'), v.literal('workflow'))), runId: text })),
+  live: v.optional(liveState),
+  // On the agent's own delete of a comment Reno captured: the item it deleted. That item's `live` points back here.
+  deletes: v.optional(v.object({ actionId: v.string() })),
   commentEdit: v.optional(v.object({ at: v.number(), body: v.string() })),
   agentEdit: v.optional(v.object({ revision: text, at: v.number(), tool: v.string(), sessionId: v.string(), original: text })),
   agent: v.optional(v.literal('cursor')),
@@ -76,12 +104,21 @@ export const claimCheck = v.object({
   }),
   state: v.union(v.literal('pending'), v.literal('holds'), v.literal('fails'), v.literal('unavailable')),
   unavailable: v.optional(v.union(v.literal('not_connected'), v.literal('no_access'), v.literal('unsupported'), v.literal('not_linked'),
-    v.literal('provider_error'), v.literal('timeout'), v.literal('limit'))),
+    v.literal('provider_error'), v.literal('timeout'), v.literal('limit'), v.literal('late'), v.literal('too_close'))),
   note: text, evidence: v.array(v.object({ label: v.string(), value: v.string(), url: text, at: v.number() })),
   runs: v.number(), strike: v.optional(v.boolean()), done: v.boolean(), nextAt: v.optional(v.number()),
-  weak: v.optional(v.boolean()), later: v.optional(v.object({ runs: v.number(), heldAt: v.optional(v.number()) })),
+  weak: v.optional(v.boolean()), firstLookAt: v.optional(v.number()),
+  later: v.optional(v.object({ runs: v.number(), heldAt: v.optional(v.number()), since: v.optional(v.number()), from: v.optional(v.number()) })),
   pinned: v.optional(v.object({ commit: text })),
 });
+/** One run's result for a check, as `runCheck` returns it (`CheckResult` in packages/core/claims.ts). */
+export const checkResult = v.object({
+  state: v.union(v.literal('pending'), v.literal('holds'), v.literal('fails'), v.literal('unavailable')),
+  unavailable: claimCheck.fields.unavailable, note: v.optional(v.string()), evidence: claimCheck.fields.evidence, pinned: claimCheck.fields.pinned,
+  weak: v.optional(v.boolean()), changedAt: v.optional(v.number()), changed: v.optional(v.string()), since: v.optional(v.number()),
+});
+// `by: 'someone'`: edited or deleted outside Reno and the agent (`ClaimResolution` in packages/core/claims.ts).
+export const statementResolution = v.object({ at: v.number(), reason: resolvedReason, since: v.optional(v.number()), by: v.optional(v.literal('someone')) });
 export const claimFields = {
   id: v.string(), actionId: v.string(), sessionId: v.string(), at: v.number(),
   archivedAt: v.optional(v.number()),
@@ -93,7 +130,11 @@ export const claimFields = {
   correction: v.optional(v.object({ at: v.number(), url: text })),
   // A workflow asked Reno to check again. The result goes back to that workflow and starts no other workflow.
   recheckedBy: v.optional(v.literal('workflow')),
+  // A statement that didn't match and no longer needs attention, and why. `state` stays the "as said" verdict.
+  resolved: v.optional(statementResolution),
 };
+/** "Was Reno right?" on a claim that didn't match. No message text: the check, the verdict and the answer. */
+export const feedbackReason = v.union(v.literal('too_late'), v.literal('wrong_subject'), v.literal('not_a_claim'), v.literal('was_true'));
 /** A Slack DM or channel a workflow sends to (`slackTarget` in packages/core/workflows/nodes.ts checks the details). */
 export const slackDestination = v.object({ kind: v.union(v.literal('dm'), v.literal('channel')), id: v.string(), name: v.string(), team: v.optional(v.string()) });
 export const preferences = {

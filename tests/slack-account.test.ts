@@ -33,6 +33,8 @@ function fakeSlack() {
     new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json', ...(scopes && { 'x-oauth-scopes': scopes }) } });
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
+    // A correction checks its claim at GitHub again right before posting: #42 is still open.
+    if (url.hostname === 'api.github.com' && url.pathname === '/repos/acme/web/pulls/42') return Response.json({ state: 'open', merged: false });
     const method = url.pathname.replace('/api/', '');
     const token = String(new Headers(init?.headers).get('Authorization')).replace('Bearer ', '');
     const raw = init?.body === undefined ? url.search.slice(1) : String(init.body);
@@ -179,6 +181,7 @@ describe('your Slack account', () => {
       return `${actionId}#0`;
     };
     await connect('xoxp-fixture-maya');
+    await t.run(async (ctx) => ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'github', encryptedToken: await encrypt('github-fixture-token') }));
     await account.action(api.claims.review.postCorrection, { workspaceId, id: await falseStatement('first') });
     expect(slack.of('chat.postMessage').map(({ token, body }) => [token, body.thread_ts])).toEqual([['xoxp-fixture-maya', ts]]);
 

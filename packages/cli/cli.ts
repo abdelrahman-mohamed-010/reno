@@ -12,6 +12,7 @@ import { captureSchema } from '../core/capture-schema';
 import { folderRoute } from '../core/folders';
 import { credential } from './credential';
 import { cursorHookNames, enrich, hookNames, isCursorPayload, normalizeAll, normalizeCursorAll } from './hooks';
+import { deliver } from './ingest';
 import { configuredClaudeProfiles } from './editor-profiles';
 import { inspectFolders, resolveFolder } from './folder-routing';
 
@@ -327,9 +328,10 @@ async function flush() {
         const folderLinkId = record.at >= (routes.removedAt ?? 0) && resolveFolder(routes.folders, cwd, record.at);
         if (!folderLinkId) { unlinkSync(path); continue; }
         try {
-          const res = await post(url, '/ingest', token, { folderLinkId, folderRevision: routes.revision, capture: enrich(record, cwd, { dir, dirUnknown }) });
-          if (res.ok || res.status === 400 || res.status === 409 || res.status === 413) { unlinkSync(path); continue; }
-          if (res.status === 401) return;
+          const capture = enrich(record, cwd, { dir, dirUnknown });
+          const sent = await deliver((attempt) => post(url, '/ingest', token, { folderLinkId, folderRevision: routes.revision, capture: attempt }), capture);
+          if (sent === 'done') { unlinkSync(path); continue; }
+          if (sent === 'revoked') return;
         } catch { /* Keep the queue for a later attempt. */ }
         retry = true;
         break;

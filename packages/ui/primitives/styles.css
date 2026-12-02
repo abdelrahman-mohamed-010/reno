@@ -18,7 +18,8 @@ button,input,select,textarea {
 button {
   @apply cursor-pointer;
 }
-button:disabled {
+/* Off. aria-disabled is for a control that stays focusable so its tooltip can say why it's off. */
+button:disabled, .uiButton[aria-disabled="true"] {
   @apply cursor-default;
   @apply [opacity:.52];
 }
@@ -94,7 +95,7 @@ svg {
   @apply font-medium;
   @apply whitespace-nowrap;
 }
-.uiButton:hover:not(:disabled), .uiSelect:hover {
+.uiButton:hover:not(:disabled, [aria-disabled="true"]), .uiSelect:hover {
   @apply [border-color:var(--ink-4)];
 }
 .uiButton.sm {
@@ -120,7 +121,7 @@ svg {
   @apply bg-transparent;
   @apply [border-color:transparent];
 }
-.uiButton.ghost:hover:not(:disabled) {
+.uiButton.ghost:hover:not(:disabled, [aria-disabled="true"]) {
   @apply bg-hover;
   @apply [border-color:transparent];
   @apply text-ink;
@@ -386,6 +387,10 @@ textarea.uiInput {
 }
 .uiEmpty p {
   @apply [max-width:34ch];
+}
+.uiBlank {
+  @apply m-auto;
+  @apply text-ink-4;
 }
 .emptyIcon {
   @apply w-[40px];

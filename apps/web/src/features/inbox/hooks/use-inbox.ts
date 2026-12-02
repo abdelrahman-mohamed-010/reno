@@ -183,7 +183,7 @@ export function useInbox(attention: boolean) {
   function openSelected() {
     if (!selected) return;
     selectItem(selected.item);
-    document.querySelector<HTMLElement>('.reviewFooter button')?.focus();
+    document.querySelector<HTMLElement>('.detailTools button')?.focus();
   }
 
   const unreviewed = feed.results.filter(({ item }) => !item.reviewed).map(({ item }) => item.id);
@@ -198,7 +198,7 @@ export function useInbox(attention: boolean) {
       label: selection.length ? `Mark ${selection.length} selected reviewed` : groupLabel, run: reviewMany } satisfies Command] : [],
     ...selection.length ? [{ id: 'inbox.clearSelection', group: 'Inbox', label: 'Clear the selection', icon: 'x', keys: 'escape',
       run: clearSelection } satisfies Command] : [],
-    ...unreviewed.length ? [{ id: 'inbox.reviewLoaded', group: 'Inbox', label: exhausted ? 'Mark all reviewed' : 'Mark loaded reviewed', icon: 'checks',
+    ...unreviewed.length ? [{ id: 'inbox.reviewLoaded', group: 'Inbox', label: exhausted ? 'Mark all reviewed' : 'Mark these reviewed', icon: 'checks',
       run: markLoadedReviewed } satisfies Command] : [],
     ...filtered ? [{ id: 'inbox.clearFilters', group: 'Inbox', label: 'Clear filters', icon: 'filters', run: () => changeFilters() } satisfies Command] : [],
     ...groupings.filter(({ value }) => value !== groupBy).map(({ value, label, icon }): Command => ({
@@ -207,7 +207,10 @@ export function useInbox(attention: boolean) {
   ]);
 
   return {
-    feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected, pageIndex, shown: visible.length, loadingSelection, selectItem, openItem, move,
+    feed, filterKey, apps, sessions, search, advanced, date, filtered, changeFilters, changeDate, clearAdvancedFilters, selected,
+    /** The person opened this item (a click, J or K, a link), rather than the pane showing the first item on its own. */
+    chosen: Boolean(selectedKey) && selected?.item.id === selectedKey,
+    pageIndex, shown: visible.length, loadingSelection, selectItem, openItem, move,
     view, afterSnooze, reviewAndNext, toggleReviewed: (item: Action) => void mark([item.id], !item.reviewed), selection, toggleSelect, clearSelection, reviewMany, groups, groupBy, setGroupBy, isCollapsed, toggleGroup, reviewGroup, showItem: showDetail, showShortcuts: () => showOverlay('shortcuts'),
     hasUnreviewed: unreviewed.length > 0, markLoadedReviewed, advance, shortcuts: snapshot.preferences.shortcuts, density: snapshot.preferences.density,
   };

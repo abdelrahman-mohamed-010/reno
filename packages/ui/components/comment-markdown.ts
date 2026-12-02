@@ -1,9 +1,37 @@
-import type { Editor, JSONContent } from '@tiptap/react';
+import { Node, type Editor, type JSONContent } from '@tiptap/react';
 import { Markdown } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
 
+/**
+ * Images in a comment (screenshots the agent attached), kept exactly: shown in the editor as their name, the way the
+ * comment view shows them, and saved back as the same Markdown. Their address is often private (an upload that needs a
+ * sign-in), so the editor doesn't load them.
+ */
+const CommentImage = Node.create({
+  name: 'image',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { src: { default: null }, alt: { default: null }, title: { default: null } };
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-image-src]', getAttrs: (element: HTMLElement) => ({ src: element.dataset.imageSrc, alt: element.textContent }) }];
+  },
+  renderHTML({ node }) {
+    return ['span', { class: 'mdImage', 'data-image-src': node.attrs.src ?? '', title: node.attrs.src ?? '' }, node.attrs.alt || 'Image'];
+  },
+  parseMarkdown: (token, helpers) => helpers.createNode('image', { src: token.href ?? null, alt: token.text || null, title: token.title || null }),
+  renderMarkdown: (node) => {
+    const { src = '', alt = '', title } = node.attrs ?? {};
+    return `![${alt ?? ''}](${src ?? ''}${title ? ` "${title}"` : ''})`;
+  },
+});
+
 export const commentMarkdownExtensions = [
   StarterKit.configure({ link: { openOnClick: false }, horizontalRule: false, underline: false, trailingNode: false }),
+  CommentImage,
   Markdown,
 ];
 
@@ -36,6 +64,20 @@ export function preservesCommentMarkdown(editor: Editor, source: string) {
   const options = { async: false, gfm: true, breaks: true } as const;
   const render = (value: string) => markdown.parse(value, options).replace(/<(p|li)>[ \t]+/g, '<$1>');
   return render(serialized) === render(source);
+}
+
+const urlsIn = (text: string) => [...text.matchAll(/https?:\/\/[^\s)<>\]"]+/g)].map(([url]) => url);
+const wordsIn = (text: string) => text.replace(/https?:\/\/[^\s)<>\]"]+/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether saving from the editor keeps everything the comment says: every word, and every link and image address. Only
+ * formatting may change (line breaks, list markers). False means something would be dropped, such as a table.
+ */
+export function keepsCommentContent(editor: Editor, source: string) {
+  const saved = serializeCommentMarkdown(editor);
+  const kept = new Set(urlsIn(saved));
+  if (urlsIn(source).some((url) => !kept.has(url))) return false;
+  return wordsIn(source).join(' ') === wordsIn(saved).join(' ');
 }
 
 export type CommentFormat = 'bold' | 'italic' | 'strike' | 'code' | 'blockquote' | 'bulletList' | 'orderedList' | 'paragraph' | `h${1 | 2 | 3 | 4 | 5 | 6}`;

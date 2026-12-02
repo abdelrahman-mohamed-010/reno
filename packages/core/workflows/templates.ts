@@ -15,8 +15,8 @@ export type WorkflowTemplate = {
 const templates: WorkflowTemplate[] = [
   // Alerts
   {
-    id: 'claim-false-dm', group: 'Alerts', name: 'Ping me when a claim is false',
-    description: 'A Slack message with the evidence and the suggested correction, as soon as Reno confirms a claim is false, or a claim it verified stops holding.',
+    id: 'claim-false-dm', group: 'Alerts', name: 'Ping me when a claim didn’t match',
+    description: 'A Slack message with the evidence and the suggested correction, as soon as Reno confirms a claim didn’t match when it was sent, or a claim that matched stops holding.',
     build: () => flow([
       { type: 'trigger.claim_false' },
       { type: 'act.slack', settings: { inThread: false, quietHours: 'send' } },
@@ -90,8 +90,8 @@ const templates: WorkflowTemplate[] = [
     ]),
   },
   {
-    id: 'claims-by-repo', group: 'Alerts', name: 'Route false claims by repository',
-    description: 'When a claim is false and it’s about the repositories you choose, post it in that team’s channel. Anything else comes to you as a DM.',
+    id: 'claims-by-repo', group: 'Alerts', name: 'Route claims that didn’t match by repository',
+    description: 'When a claim didn’t match and it’s about the repositories you choose, post it in that team’s channel. Anything else comes to you as a DM.',
     build: () => branches([
       { key: 'trigger', type: 'trigger.claim_false', at: [0, 0] },
       { key: 'repo', type: 'logic.if', at: [1, 0], after: ['trigger'],
@@ -125,7 +125,7 @@ const templates: WorkflowTemplate[] = [
     ]),
   },
   {
-    id: 'remind-unreviewed', group: 'Follow-ups', name: 'Remind me about false claims I haven’t reviewed',
+    id: 'remind-unreviewed', group: 'Follow-ups', name: 'Remind me about claims that didn’t match and aren’t reviewed',
     description: 'Four hours after a claim turns out false, if the item is still in Needs attention, send a reminder in Slack. Marking it reviewed stops the reminder.',
     build: () => branches([
       { key: 'trigger', type: 'trigger.claim_false', at: [0, 0] },

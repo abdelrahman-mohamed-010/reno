@@ -9,7 +9,8 @@ import { workspaceRow } from '../model/settings';
 import { followUp } from '../inbox/lib/githubComments';
 import { markChecking, queueClaims } from '../claims/lib/queue';
 import { capture } from '../validators';
-import { mergeCapturedMessage } from './lib/messageEdits';
+import { deletedBefore, linkAgentDelete, mergeCapturedMessage } from './lib/messageEdits';
+import { firstLiveLook } from '../inbox/lib/live';
 import { pullRequestTextMissing } from './pullRequests';
 
 export const pairCode = action({
@@ -133,7 +134,13 @@ export const ingest = internalMutation({
     }
     const merged = action && await mergeCapturedMessage(ctx, { userId, workspaceId }, action, settings);
     if (action && !merged) {
-      await ctx.db.insert('actions', { ...action, userId, workspaceId });
+      // The agent deleting a comment Reno captured is linked to it, in whichever order the two arrive.
+      const deletion = await deletedBefore(ctx, { userId, workspaceId }, action);
+      if (deletion) action.live = { state: 'deleted', by: 'agent', at: deletion.at, actionId: deletion.id };
+      // A message Reno can look at later, for edits and deletes made outside it (inbox/lib/live.ts).
+      const rowId = await ctx.db.insert('actions', { ...action, userId, workspaceId, liveWatch: firstLiveLook(action) });
+      if (deletion) await ctx.db.patch('actions', deletion._id, { deletes: { actionId: action.id } });
+      else await linkAgentDelete(ctx, { userId, workspaceId }, action, rowId, settings);
       const github = await ctx.db.query('integrations').withIndex('by_user_workspace_provider', (q) =>
         q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', 'github')).unique();
       const readPullRequest = Boolean(github) && pullRequestTextMissing(action);

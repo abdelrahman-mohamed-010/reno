@@ -1,4 +1,4 @@
-import { claimAlarm, needsAttention, sessionLabel, type Action, type Session } from '@reno/core';
+import { needsAttention, openClaimAlarm, sessionLabel, type Action, type Session } from '@reno/core';
 
 export const groupings = [
   { value: 'day', label: 'Day', icon: 'calendar' }, { value: 'session', label: 'Session', icon: 'session' }, { value: 'repo', label: 'Repository', icon: 'github' },
@@ -13,7 +13,7 @@ export type FeedGroup<R extends Row = Row> = {
   latest: number;
   /** Where a session worked ("acme/api"), or how many sessions touched a repository. */
   detail?: string;
-  /** What needs a look, most serious first: "1 false claim", "2 failed". */
+  /** What needs a look, most serious first: "1 didn’t match", "2 failed". */
   problems: Problem[];
   unreviewed: number;
 };
@@ -23,11 +23,11 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 
 export function problemsOf(items: Action[]): Problem[] {
   const failed = items.filter(({ result }) => result === 'error').length;
-  const untrue = items.filter(({ result, claimState }) => result !== 'error' && claimAlarm(claimState)).length;
-  const other = items.filter((item) => item.result !== 'error' && !claimAlarm(item.claimState) && needsAttention(item)).length;
+  const untrue = items.filter((item) => item.result !== 'error' && openClaimAlarm(item)).length;
+  const other = items.filter((item) => item.result !== 'error' && !openClaimAlarm(item) && needsAttention(item)).length;
   return [
-    ...untrue ? [{ label: plural(untrue, 'false claim'), tone: 'bad' as const }] : [],
-    ...failed ? [{ label: `${failed} failed`, tone: 'bad' as const }] : [],
+    ...untrue ? [{ label: `${untrue} didn’t match`, tone: 'warn' as const }] : [],
+    ...failed ? [{ label: `${failed} failed`, tone: 'warn' as const }] : [],
     ...other ? [{ label: `${other} ${other === 1 ? 'needs' : 'need'} attention`, tone: 'warn' as const }] : [],
   ];
 }

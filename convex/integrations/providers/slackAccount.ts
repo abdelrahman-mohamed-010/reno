@@ -49,7 +49,19 @@ export async function readSlackMessage(token: string, target: SlackMessageTarget
   return {
     text: typeof message.text === 'string' ? message.text : '', user: typeof message.user === 'string' ? message.user : undefined,
     edited: typeof edited === 'string' ? edited : undefined, bot: typeof message.bot_id === 'string',
+    // A deleted message that had replies stays as "This message was deleted." so its thread does.
+    tombstone: message.subtype === 'tombstone',
   };
+}
+
+/** Whether your account still sees the conversation: one message of its history, with the same history scope. */
+export async function slackConversationVisible(token: string, channel: string) {
+  try {
+    await call(slackGet('conversations.history', token, { channel, limit: '1' }, readRetry));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Replaces the message's text. Never retried: the edit may have landed. Returns the text Slack saved. */

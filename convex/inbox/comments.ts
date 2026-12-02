@@ -1,8 +1,10 @@
-// Comments the agent posted: loading their text from GitHub or Linear, and filling in a missing link or pull request after capture.
+// Comments the agent posted: loading their text from GitHub or Linear, filling in a missing link or pull request after
+// capture, and seeing whether a comment or Slack message the agent sent was edited or deleted outside Reno (lib/live.ts).
 import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery, action, internalAction } from '../_generated/server';
+import type { Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
-import { commentOperation, providerNames, redact, type CommentSource } from '../../packages/core/index';
+import { commentOperation, providerNames, redact, type CommentSource, type LiveState } from '../../packages/core/index';
 import { commentTarget, linearCommentId, linearReviewComment, linearReviewTitle } from '../../packages/core/comments';
 import { requireUser } from '../model/auth';
 import { decrypt } from '../model/crypto';
@@ -12,7 +14,8 @@ import { ProviderReadError } from '../integrations/providers/http';
 import { locatable, needsText, followUp, fetchGithubCommentText, findGithubComment, findReviewPullRequest } from './lib/githubComments';
 import { readComment } from './lib/commentSource';
 import { currentClaims, queueClaims } from '../claims/lib/queue';
-import { workspaceId } from '../validators';
+import { liveConnection, liveBatch, liveLease, livePerConnection, liveScan, liveThrottle, liveWatchPlan, lookAtMessage, lookLive, recordLive, type LiveConnection, type Recorded } from './lib/live';
+import { messageLook, workspaceId } from '../validators';
 
 const boundedText = (value?: string) => value === undefined ? undefined : redact(value).slice(0, 100);
 
@@ -167,7 +170,7 @@ export const saveReview = internalMutation({
         if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
         await ctx.db.delete('statements', row._id);
       }
-      await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined });
+      await ctx.db.patch('actions', item._id, { claimState: undefined, claimCount: undefined, claimAttention: undefined, claimResolved: undefined });
     }
     // Claims waited for the pull request. They run now either way; without it they say what couldn't be linked.
     await queueClaims(ctx, await loadSettings(ctx, { userId, workspaceId }), { userId, workspaceId, actionId, item: linked });
@@ -192,5 +195,111 @@ export const linkLinearReview = internalAction({
       return;
     }
     await ctx.runMutation(internal.inbox.comments.saveReview, { ...args, ...(typeof found === 'object' ? found : {}) });
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// The message as it is now: still there, edited or deleted outside Reno, or "can't tell" (lib/live.ts).
+
+const liveScope = { userId: v.string(), workspaceId, actionId: v.string() };
+
+/** The item and the connection its message is read with. Null when it isn't the person's in this workspace. */
+export const liveContext = internalQuery({
+  args: liveScope,
+  handler: async (ctx, { userId, workspaceId, actionId }): Promise<{ item: Doc<'actions'>; connection: LiveConnection | null } | null> => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) return null;
+    return { item, connection: await liveConnection(ctx, item) };
+  },
+});
+
+/**
+ * Records what a look found (`look`, at `checkedAt`), and resolves what it settles. `by`: who deleted it, when Reno
+ * knows. `watched`: a scheduled look, which moves the item on to its next one.
+ */
+export const saveLive = internalMutation({
+  args: { ...liveScope, look: messageLook, checkedAt: v.number(), by: v.optional(v.union(v.literal('reno'), v.literal('someone'))), watched: v.optional(v.boolean()) },
+  handler: async (ctx, { userId, workspaceId, actionId, look, checkedAt, by, watched }): Promise<Recorded | null> => {
+    const item = await ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique();
+    if (!item || item.workspaceId !== workspaceId) return null;
+    return recordLive(ctx, item, look, checkedAt, { by, watched });
+  },
+});
+
+/**
+ * Looks at the comment or Slack message the agent sent, as it is now, when you open the item: still there (`present`),
+ * edited or deleted by someone outside Reno, or `unknown` with a `note` that says why. At most once every five minutes
+ * per item; a message known to be deleted isn't looked at again. Returns the item's `live` state (null: nothing to look at).
+ */
+export const refreshLive = action({
+  args: { workspaceId, actionId: v.string() },
+  handler: async (ctx, { workspaceId, actionId }): Promise<LiveState | null> => {
+    const userId = await requireUser(ctx);
+    const found = await lookLive(ctx, { userId, workspaceId }, actionId, liveThrottle);
+    if (!found) throw new ConvexError('This action is unavailable.');
+    return found.live;
+  },
+});
+
+type LiveJob = { userId: string; workspaceId?: Id<'workspaces'>; actionId: string; item: Doc<'actions'>; connection: LiveConnection | null };
+
+/**
+ * The scheduled looks that are due: a small batch, a few per connection, each held for a while (`liveLease`) so an
+ * overlapping run doesn't take it too. Items that need no look (out of Needs attention, reviewed, already looked at, or
+ * past the window) move on to their next look, or stop being watched, without any request.
+ */
+export const takeLiveLooks = internalMutation({
+  args: { now: v.number() },
+  handler: async (ctx, { now }): Promise<LiveJob[]> => {
+    const due = await ctx.db.query('actions').withIndex('by_live_watch', (q) => q.gt('liveWatch', 0).lte('liveWatch', now)).take(liveScan);
+    const jobs: LiveJob[] = [];
+    const perConnection = new Map<string, number>();
+    for (const item of due) {
+      const plan = liveWatchPlan(item, now);
+      if (!plan.look) {
+        await ctx.db.patch('actions', item._id, { liveWatch: plan.next });
+        continue;
+      }
+      const key = `${item.userId}:${item.workspaceId ?? ''}:${item.app}`;
+      const taken = perConnection.get(key) ?? 0;
+      // The rest stay due for the next run.
+      if (jobs.length >= liveBatch || taken >= livePerConnection) continue;
+      perConnection.set(key, taken + 1);
+      await ctx.db.patch('actions', item._id, { liveWatch: now + liveLease });
+      jobs.push({ userId: item.userId, workspaceId: item.workspaceId, actionId: item.id, item, connection: await liveConnection(ctx, item) });
+    }
+    return jobs;
+  },
+});
+
+/**
+ * Every few minutes: looks again at messages in Needs attention, an hour, six hours and a day after the agent sent them.
+ * Looks with one connection run one after another and stop at the first 401, 403 or 429 (those items come back after
+ * their lease); different connections run side by side.
+ */
+export const watchLive = internalAction({
+  args: {},
+  handler: async (ctx): Promise<void> => {
+    const jobs = await ctx.runMutation(internal.inbox.comments.takeLiveLooks, { now: Date.now() });
+    const byConnection = new Map<string, LiveJob[]>();
+    for (const job of jobs) {
+      const key = `${job.userId}:${job.workspaceId ?? ''}:${job.item.app}`;
+      byConnection.set(key, [...byConnection.get(key) ?? [], job]);
+    }
+    // Well inside an action's time limit; what's left comes back after its lease.
+    const until = Date.now() + 4 * 60_000;
+    await Promise.all([...byConnection.values()].map(async (queue) => {
+      for (const job of queue) {
+        if (Date.now() > until) return;
+        const { look, stop } = await lookAtMessage(job.item, job.connection);
+        // Told to slow down: nothing was learned, so nothing is recorded.
+        if (stop !== 'limited') {
+          await ctx.runMutation(internal.inbox.comments.saveLive, {
+            userId: job.userId, workspaceId: job.workspaceId, actionId: job.actionId, look, checkedAt: Date.now(), watched: true,
+          });
+        }
+        if (stop) return;
+      }
+    }));
   },
 });

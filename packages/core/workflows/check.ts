@@ -42,7 +42,7 @@ function nodeIssues(node: WorkflowNode, provides: EventSubject[], triggerType: W
   if (missing) add(missing);
   if (spec.needs && triggerType && !provides.includes(spec.needs)) add(`This step needs ${subjects[spec.needs]}, and this workflow’s trigger doesn’t have one.`);
   if (isSensitive(node.type) && triggerType && triggerType !== 'trigger.claim_false') {
-    add('This step only runs on claims Reno confirmed are false. Start the workflow with “Claim isn’t true”.');
+    add('This step only runs on claims that didn’t match when sent. Start the workflow with “Claim didn’t match”.');
   }
   switch (node.type) {
     case 'trigger.claim_unsure':

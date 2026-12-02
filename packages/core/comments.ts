@@ -55,6 +55,18 @@ export function linearCommentLocation(value?: string) {
   return { url: url.href, parentUrl: `${url.origin}${url.pathname}`, issue: path[1].toUpperCase(), id };
 }
 
+/** A Linear issue key, such as ENG-12. */
+export const linearIssueKey = /^[A-Z][A-Z0-9]*-\d+$/i;
+
+/**
+ * The issue key in a Linear issue link (linear.app/<workspace>/issue/ENG-12/<title>), upper-cased. Linear's reply to
+ * a new issue often carries the key only there.
+ */
+export function linearIssueKeyFromUrl(value?: string) {
+  const issue = linearCommentLocation(value)?.issue;
+  return issue && linearIssueKey.test(issue) ? issue : undefined;
+}
+
 /**
  * A Linear code review page, linear.app/<workspace>/review/<title-slug>-<12 hex>. Linear mirrors a GitHub pull
  * request there, so a comment on it is a comment on that pull request.
@@ -96,8 +108,12 @@ export function commentTarget({ app, refs }: { app: ActionData['app']; refs: Ref
   }
 }
 
-/** A comment, or a Slack message the agent sent, that Reno can edit in place: the exact one, never a guess. */
-export function editableComment(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'undone'>) {
+/**
+ * A comment, or a Slack message the agent sent, that Reno can edit in place: the exact one, never a guess. Not one that
+ * is known to be deleted.
+ */
+export function editableComment(item: Pick<Action, 'app' | 'type' | 'result' | 'refs' | 'undone' | 'live'>) {
+  if (item.live?.state === 'deleted') return undefined;
   if (item.app === 'slack') {
     const target = item.type === 'message' && item.result === 'ok' && !item.undone ? slackMessageTarget(item.refs) : undefined;
     return target && { app: 'slack' as const, ...target };

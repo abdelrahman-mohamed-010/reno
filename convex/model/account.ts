@@ -39,6 +39,8 @@ export async function removeAccountBatch(ctx: MutationCtx, userId: string) {
     if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
     await ctx.db.delete('statements', row._id);
   });
+  // Your answers on claims outlive retention, but not your account.
+  await sweep(await ctx.db.query('claimFeedback').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('claimFeedback', row._id));
   await sweep(await ctx.db.query('aiUsage').withIndex('by_user_month', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('aiUsage', row._id));
   await sweep(await ctx.db.query('notifications').withIndex('by_user_key', (q) => q.eq('userId', userId)).take(deleteBatch), (row) => ctx.db.delete('notifications', row._id));
   await sweep(await ctx.db.query('workflows').withIndex('by_user_workspace', (q) => q.eq('userId', userId)).take(deleteBatch), async (row) => {
@@ -93,5 +95,7 @@ export async function removeWorkspaceBatch(ctx: MutationCtx, userId: string, wor
     if (row.job && !row.closedAt) await ctx.scheduler.cancel(row.job);
     await ctx.db.delete('statements', row._id);
   });
+  await sweep(await ctx.db.query('claimFeedback').withIndex('by_user_workspace_at', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId)).take(deleteBatch), deleteBatch,
+    (row) => ctx.db.delete('claimFeedback', row._id));
   return done;
 }

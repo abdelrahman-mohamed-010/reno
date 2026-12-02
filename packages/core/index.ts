@@ -2,7 +2,7 @@ import type { Capture, Refs } from './capture-schema';
 import { shellWrite } from './shell';
 import type { FolderStatus } from './folders';
 import type { CaptureMode, CaptureRules } from './capture-rules';
-import type { ClaimState } from './claims';
+import type { ClaimState, ResolvedReason } from './claims';
 import { commentOperation, linearReviewComment, linearReviewSubmission, linearReviewTitle } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
@@ -23,6 +23,17 @@ export * from './slack';
 export * from './ai';
 import { databaseNames, databaseType, mcpDatabase } from './database';
 
+/**
+ * A captured message as it is now: still there, edited or deleted, by whom (`agent`, `reno` or `someone`) and when.
+ * `at`: when it was edited (the provider's time) or deleted (the agent's or Reno's delete, or when Reno saw it gone);
+ * for `present` and `unknown`, when Reno looked. `actionId`: the captured action that changed it, such as the agent's
+ * delete. `checkedAt`: when Reno last looked. `note`: why Reno can't tell (`unknown`), in words that say how to fix it.
+ */
+export type LiveState = {
+  state: 'present' | 'edited' | 'deleted' | 'unknown'; by?: 'agent' | 'reno' | 'someone'; at: number; checkedAt?: number; actionId?: string;
+  note?: string;
+};
+
 export type ActionData = {
   app: Provider | 'database' | 'other';
   title: string;
@@ -34,8 +45,15 @@ export type Action = ActionData & {
   content?: string; error?: string; refs: Refs; reviewed?: boolean;
   sentryOutcome?: SentryOutcome; reviewRequested?: boolean;
   claimState?: ClaimState; claimAttention?: boolean; claimCount?: number; claimNote?: string;
+  /** Every claim alarm on the item resolved: when and why. `claimState` stays the "as said" verdict, as history. */
+  claimResolved?: { at: number; reason: ResolvedReason };
   slackNames?: { channel?: string; people: { id: string; name: string }[] };
-  undone?: { at: number; note?: string };
+  /** Who undid it and when: you from the inbox, or a workflow's Undo step (`runId`). Older rows have neither. */
+  undone?: { at: number; note?: string; by?: 'you' | 'workflow'; runId?: string };
+  /** The message as it is now, when Reno knows: deleted by the agent, for example. */
+  live?: LiveState;
+  /** On the agent's own delete of a captured comment: the item whose comment it deleted. */
+  deletes?: { actionId: string };
   commentEdit?: { at: number; body: string };
   agentEdit?: { revision?: string; at: number; tool: string; sessionId: string; original?: string };
   agent?: 'cursor';
@@ -140,7 +158,8 @@ export type Snapshot = {
   activity?: ActivitySummary;
   unread?: { total: number; attention: number; partial: boolean };
 };
-export type ActivitySummary = { total: number; attention: number; sessions: number; partial: boolean };
+/** The workspace's recent actions (up to 50): how many, how many need attention, from how many sessions, and when the last was. */
+export type ActivitySummary = { total: number; attention: number; sessions: number; partial: boolean; latest?: number };
 const redactions = [
   /-----BEGIN [^-\r\n]+ PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]+ PRIVATE KEY-----|$)/g,
   /\b(?:sk-(?:ant-|proj-)?[\w-]{12,}|gh[opurs]_[\w]{12,}|github_pat_[\w]{12,}|xox[a-z]-[\w-]{10,}|AIza[\w-]{30,}|AKIA[A-Z0-9]{16}|lin_api_[\w]{12,})\b/g,
@@ -245,7 +264,10 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
   }
   if (name === 'bash' || name === 'powershell') {
     const match = shellWrite(event.command ?? '', name);
-    if (match) return comment(match.app, match.type) ?? make(match.app, match.type, event.result === 'error' ? match.title : shellTitle(match.type, match.title, event));
+    if (match) {
+      return comment(match.app, match.type) ?? make(match.app, match.type, event.result === 'error'
+        ? match.failedTitle ?? match.title : shellTitle(match.type, match.title, event));
+    }
   } else if (name.startsWith('mcp__') || /^(slack|linear|github|vercel)[._]/.test(name)) {
     const parts = name.replace(/^mcp__/, '').split('__');
     const normalized = (parts.at(-1) ?? '').replace(/^(slack|linear|github|vercel)[._]/, '').replaceAll('.', '_');
@@ -294,3 +316,4 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
 }
 
 export const needsAttention = (item: Action) => Boolean(attentionReason(item));
+export * from './capability';

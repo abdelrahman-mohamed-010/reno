@@ -12,4 +12,8 @@ export function Kbd({ children }: { children: ReactNode }) {
 export function Empty({ icon, title, children, action }: { icon: IconName; title: string; children: ReactNode; action?: ReactNode }) {
   return <div className="uiEmpty"><span className="emptyIcon"><Icon name={icon} size={19}/></span><h2>{title}</h2><p>{children}</p>{action}</div>;
 }
+/** A pane with nothing to say, such as the detail beside an empty list: only a faint icon, so one message says it all. */
+export function Blank({ icon, label }: { icon: IconName; label: string }) {
+  return <div className="uiBlank" role="status" aria-label={label}><Icon name={icon} size={30}/></div>;
+}
 export function Code({ children }: { children: ReactNode }) { return <code className="uiCode">{children}</code>; }

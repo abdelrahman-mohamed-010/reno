@@ -8,7 +8,7 @@ const storageKey = 'reno.hiddenConnectHints';
 const gains: Partial<Record<Provider, string>> = {
   github: 'check claims against GitHub, load exact comments and undo from here',
   linear: 'check claims against Linear, load exact comments and undo from here',
-  slack: 'see names instead of IDs and get an alert when a claim isn’t true',
+  slack: 'see names instead of IDs and get an alert when a claim doesn’t match',
 };
 
 function hidden(): string[] {

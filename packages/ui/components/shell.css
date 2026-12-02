@@ -126,8 +126,9 @@
   @apply items-center;
   @apply gap-1;
 }
+/* Amber like every "needs you" mark; red is kept for what destroys data. */
 .hot .navCount {
-  @apply text-bad;
+  @apply text-warn;
   @apply font-semibold;
 }
 .navLabel {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify } from '../core/index';
+import { classify, undoPlan } from '../core/index';
 import { localPath, normalize, normalizeAll, pushResults } from './hooks';
 
 function captureShell(tool_name: string, command: string, tool_response?: unknown) {
@@ -86,6 +86,13 @@ describe('collector comment details', () => {
     expect(record).toMatchObject({ content: 'Posted in Linear', destination: 'DEMO-42', refs: {
       commentId: id, author: 'Fixture User', url: 'https://linear.app/example/issue/DEMO-42/task#comment-bab2bab2',
     } });
+  });
+
+  it('keeps the ID of a Linear comment the agent deletes, so Reno links the delete to it', () => {
+    const id = 'bab2bab2-0101-4101-8101-bab2bab2bab2';
+    const record = comment('mcp__linear__delete_comment', { id }, { content: [{ text: JSON.stringify({ success: true }) }] });
+    expect(record?.refs).toMatchObject({ commentId: id });
+    expect(record?.refs.commentEdited).toBeUndefined();
   });
 
   it('keeps attempted text for rejected comments and ignores response bodies claiming success', () => {
@@ -407,22 +414,194 @@ describe('collector: every write in a command, where it ran', () => {
     expect(classify(all('Bash', 'gh run rerun 4432 --failed')[0].record)).toMatchObject({ type: 'ci_rerun', title: 'Re-ran CI' });
   });
 
-  it('reads where each push went from git’s output', () => {
+  it('reads where each push went from git’s output, and whether its refs moved', () => {
     expect(pushResults([
-      'To github.com:acme/web.git', // not a URL git prints: ignored
+      // A remote Reno doesn't name keeps its place, so the pushes after it stay in order.
+      'To github.com:acme/web.git',
       'To https://github.com/acme/web.git',
       ' * [new branch]      feature -> feature',
       'To git@github.com:acme/api.git',
       ' + 1111111...2222222 main -> main (forced update)',
+      'To ssh://git@github.com/acme/docs.git',
+      ' - [deleted]         old-docs',
+      'Everything up-to-date',
+      'To https://github.com/acme/mobile.git',
+      '   3333333..4444444  feature -> feature',
+      ' ! [rejected]        main -> main (fetch first)',
+      ' ! [remote rejected] release -> release (protected branch hook declined)',
+      "error: failed to push some refs to 'https://github.com/acme/mobile.git'",
     ].join('\n'))).toEqual([
-      { repo: 'acme/web', branch: 'feature' },
-      { repo: 'acme/api', branch: 'main', commit: '2222222' },
+      {},
+      { repo: 'acme/web', branch: 'feature', updated: true },
+      { repo: 'acme/api', branch: 'main', commit: '2222222', updated: true },
+      { repo: 'acme/docs', updated: true },
+      { updated: true },
+      { repo: 'acme/mobile', branch: 'feature', commit: '4444444', updated: true,
+        rejected: '! [rejected]        main -> main (fetch first)\n! [remote rejected] release -> release (protected branch hook declined)' },
     ]);
+  });
+
+  it('reads nothing from lines that only look like git’s', () => {
+    expect(pushResults('To be done: ship it\n * [new branch] feature -> feature\n= [up to date] main -> main')).toEqual([]);
+    expect(pushResults('To https://github.com/acme/web.git\n = [up to date]      main -> main\n')).toEqual([{ repo: 'acme/web' }]);
   });
 
   it('keeps the comment a Linear reply answers, so Reno can find its issue', () => {
     const [reply] = all('mcp__linear__save_comment', '', { id: 'c2', body: 'Answered above' }, { parentId: 'c1', body: 'Answered above' });
     expect(reply.record.refs.parentId).toBe('c1');
+  });
+});
+
+describe('collector: a push’s own result, whatever the rest of the command did', () => {
+  // Claude Code puts a failed call's output in `error`, after "Exit code N".
+  const failed = (tool_name: string, command: string, lines: string[]) => normalizeAll({
+    hook_event_name: 'PostToolUseFailure', session_id: 'test-session', tool_name, tool_use_id: 'push-call', tool_input: { command }, error: lines.join('\n'),
+  });
+  const finished = (tool_name: string, command: string, tool_response: unknown) => normalizeAll({
+    hook_event_name: 'PostToolUse', session_id: 'test-session', tool_name, tool_use_id: 'push-call', tool_input: { command }, tool_response,
+  });
+  const newBranch = [
+    'remote: ', "remote: Create a pull request for 'feature' on GitHub by visiting:", 'remote:      https://github.com/acme/web/pull/new/feature', 'remote: ',
+    'To https://github.com/acme/web.git', ' * [new branch]      feature -> feature', "branch 'feature' set up to track 'origin/feature'.",
+  ];
+
+  it('records a push that created its branch as done when a later command failed', () => {
+    const [push, opened] = failed('Bash', 'git push -u origin feature && gh pr create --title "Login" --body "Adds login."',
+      ['Exit code 1', ...newBranch, 'pull request create failed: GraphQL: No commits between main and feature (createPullRequest)']);
+    expect(push.record).toMatchObject({ command: 'git push', result: 'ok', refs: { repo: 'acme/web', branch: 'feature' } });
+    expect(push.record.error).toBeUndefined();
+    expect(classify(push.record)?.title).toBe('Pushed feature to web');
+    expect(opened.record).toMatchObject({ command: 'gh pr create', result: 'error', error: expect.stringContaining('pull request create failed') });
+    expect(classify(opened.record)?.title).toBe('Tried to open a pull request');
+  });
+
+  it('records a rejected push as failed, with git’s reason, even when the command as a whole worked', () => {
+    const [rejected] = failed('Bash', 'git push origin main', [
+      'Exit code 1', 'To https://github.com/acme/web.git', ' ! [rejected]        main -> main (fetch first)',
+      "error: failed to push some refs to 'https://github.com/acme/web.git'", 'hint: Updates were rejected because the remote contains work that you do not',
+    ]);
+    expect(rejected.record).toMatchObject({ result: 'error', error: '! [rejected]        main -> main (fetch first)', refs: { repo: 'acme/web' } });
+    expect(classify(rejected.record)).toMatchObject({ type: 'push', title: 'Tried to push to GitHub' });
+    const [declined] = finished('Bash', 'git push origin main; echo done', {
+      stdout: 'done\n', stderr: 'To https://github.com/acme/web.git\n ! [remote rejected] main -> main (protected branch hook declined)\n',
+    });
+    expect(declined.record).toMatchObject({ result: 'error', error: '! [remote rejected] main -> main (protected branch hook declined)' });
+  });
+
+  it('counts a push as failed when any of its refs was rejected', () => {
+    const [push] = finished('Bash', 'git push origin feature main', {
+      stderr: 'To https://github.com/acme/web.git\n   1a2b3c4..5d6e7f8  feature -> feature\n ! [rejected]        main -> main (non-fast-forward)\n', exitCode: 1,
+    });
+    expect(push.record).toMatchObject({ result: 'error', refs: { branch: 'feature', commit: '5d6e7f8' } });
+    expect(classify(push.record)?.title).toBe('Tried to push to GitHub');
+  });
+
+  it('matches several pushes in one command to their own blocks', () => {
+    const records = failed('Bash', 'git push origin main && git push backup main && pnpm test', [
+      'Exit code 1',
+      'To https://github.com/acme/web.git', '   1a2b3c4..5d6e7f8  main -> main',
+      'To https://github.com/acme/web-backup.git', ' ! [remote rejected] main -> main (protected branch hook declined)',
+      "error: failed to push some refs to 'https://github.com/acme/web-backup.git'",
+    ]);
+    expect(records.map(({ record }) => [record.result, record.refs.repo, record.refs.commit])).toEqual([
+      ['ok', 'acme/web', '5d6e7f8'], ['error', 'acme/web-backup', undefined],
+    ]);
+  });
+
+  it('records a deleted branch and a force push from their own lines', () => {
+    const [deleted, forced] = failed('Bash', 'git push origin --delete old-login && git push --force origin feature && pnpm test', [
+      'Exit code 1', 'To https://github.com/acme/web.git', ' - [deleted]         old-login',
+      'To https://github.com/acme/web.git', ' + 1111111...2222222 feature -> feature (forced update)', 'FAIL  src/login.test.ts',
+    ]);
+    expect(classify(deleted.record)).toMatchObject({ type: 'branch_delete', title: 'Deleted a remote branch' });
+    expect(deleted.record.result).toBe('ok');
+    expect(forced.record).toMatchObject({ result: 'ok', refs: { branch: 'feature', commit: '2222222' } });
+    expect(classify(forced.record)?.title).toBe('Force-pushed feature in web');
+  });
+
+  it('reads git’s output from PowerShell, plain or as error records', () => {
+    const [plain] = finished('PowerShell', 'git push origin feature; gh pr create --title Login --body "Adds login."', {
+      stdout: '', stderr: 'To https://github.com/acme/web.git\r\n * [new branch]      feature -> feature\r\n', exitCode: 1,
+    });
+    expect(plain.record).toMatchObject({ result: 'ok', refs: { repo: 'acme/web', branch: 'feature' } });
+    const [wrapped, opened] = failed('PowerShell', 'git push origin feature; gh pr create --title Login --body "Adds login."', [
+      'git : To https://github.com/acme/web.git', 'At line:1 char:1', '+ git push origin feature; gh pr create --title Login --body "Adds login."',
+      '+ ~~~~~~~~~~~~~~~~~~~~~~~', '    + CategoryInfo          : NotSpecified: (To https://github.com/acme/web.git:String) [], RemoteException',
+      '    + FullyQualifiedErrorId : NativeCommandError', ' ', ' * [new branch]      feature -> feature', 'pull request create failed: GraphQL: Head sha can\'t be blank',
+    ].map((line) => `${line}\r`));
+    expect(wrapped.record).toMatchObject({ result: 'ok', refs: { repo: 'acme/web', branch: 'feature' } });
+    expect(opened.record.result).toBe('error');
+  });
+
+  it('records a push with nothing to send as done', () => {
+    const [push, opened] = failed('Bash', 'git push && gh pr create --fill', [
+      'Exit code 1', 'Everything up-to-date', 'a pull request for branch "feature" into branch "main" already exists:', 'https://github.com/acme/web/pull/24',
+    ]);
+    expect(push.record.result).toBe('ok');
+    expect(opened.record.result).toBe('error');
+    expect(finished('Bash', 'git push', { stdout: '', stderr: 'Everything up-to-date\n' })[0].record.result).toBe('ok');
+  });
+
+  it('keeps the call’s result when it can’t tell whose output is whose', () => {
+    // Porcelain output isn't read.
+    const [porcelain] = failed('Bash', 'git push --porcelain origin feature && pnpm release', [
+      'Exit code 1', 'To https://github.com/acme/web.git', '*\trefs/heads/feature:refs/heads/feature\t[new branch]', 'Done', 'ERR_PNPM_NO_SCRIPT  Missing script: release',
+    ]);
+    expect(porcelain.record).toMatchObject({ result: 'error', refs: { repo: 'acme/web' } });
+    // A quiet push prints nothing, so the one block could be either push's.
+    const both = failed('Bash', 'git push -q origin main && git push origin feature && pnpm test', ['Exit code 1', ...newBranch]);
+    expect(both.map(({ record }) => record.result)).toEqual(['error', 'error']);
+    // A push that never reached GitHub prints no block at all.
+    const [lost] = failed('Bash', 'git push', ['Exit code 128', 'fatal: The current branch feature has no upstream branch.']);
+    expect(lost.record).toMatchObject({ result: 'error', error: expect.stringContaining('no upstream branch') });
+    expect(classify(lost.record)?.title).toBe('Tried to push to GitHub');
+  });
+});
+
+describe('collector: a failed write never reads as done', () => {
+  it.each([
+    ['git push origin main', 'Tried to push to GitHub'],
+    ['git push --force-with-lease origin feature', 'Tried to force-push a branch'],
+    ['git push origin --delete feature', 'Tried to delete a remote branch'],
+    ['gh pr merge 24 --squash', 'Tried to merge a pull request'],
+    ['gh pr create --title "Login" --body "Adds login."', 'Tried to open a pull request'],
+    ['gh pr edit 24 --add-reviewer sam-rivera', 'Tried to request a review'],
+    ['gh pr review 24 --approve', 'Tried to approve a pull request'],
+    ['gh pr comment 24 --body "Done."', 'Tried to post a comment'],
+    ['gh run rerun 4432 --failed', 'Tried to re-run CI'],
+    ['npx vercel deploy --prod', 'Tried to start a deployment'],
+  ])('titles a failed %s', (command, title) => {
+    const [failure] = normalizeAll({ hook_event_name: 'PostToolUseFailure', session_id: 'test-session', tool_name: 'Bash', tool_use_id: 'failed-call',
+      tool_input: { command }, error: 'Exit code 1\nHTTP 403: Resource not accessible by integration' });
+    expect(failure.record.result).toBe('error');
+    expect(classify(failure.record)?.title).toBe(title);
+  });
+});
+
+describe('Linear issue keys from the captured link', () => {
+  // Linear's connector answers save_issue without an `identifier`: the new issue's key is only in its link.
+  const reply = [{ type: 'text', text: JSON.stringify({
+    id: '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f', title: 'Checkout retries only run for saved carts',
+    url: 'https://linear.app/acme/issue/ENG-12/checkout-retries-only-run-for-saved-carts',
+    gitBranchName: 'sam/eng-12-checkout-retries-only-run-for-saved-carts', status: 'Backlog', team: 'Engineering',
+    createdAt: '2026-11-20T14:11:36.000Z', updatedAt: '2026-11-20T14:11:36.000Z',
+  }) }];
+  const capture = (tool_name: string, tool_input: Record<string, unknown>, tool_response: unknown) => normalize({
+    hook_event_name: 'PostToolUse', session_id: 's', tool_name, tool_use_id: 'linear-call', tool_input, tool_response,
+  })!.record;
+
+  it('names a new issue from the link in the connector’s reply, so Undo can find it', () => {
+    const record = capture('mcp__claude_ai_Linear__save_issue', { team: 'ENG', title: 'Checkout retries only run for saved carts' }, reply);
+    expect(record.refs).toMatchObject({ issue: 'ENG-12', created: true, url: 'https://linear.app/acme/issue/ENG-12/checkout-retries-only-run-for-saved-carts' });
+    const action = classify(record);
+    expect(action).toMatchObject({ app: 'linear', type: 'issue_create', title: 'Created ENG-12', destination: 'Checkout retries only run for saved carts' });
+    expect(undoPlan({ ...action!, result: record.result!, refs: record.refs })).toMatchObject({ ok: true, kind: 'linear_issue', issue: 'ENG-12' });
+  });
+
+  it('prefers a key the reply names, and reads keys only from Linear tools', () => {
+    expect(capture('mcp__claude_ai_Linear__save_issue', { team: 'ENG', title: 'T' }, { structuredContent: {
+      identifier: 'ENG-1463', url: 'https://linear.app/acme/issue/ENG-12/x' } }).refs.issue).toBe('ENG-1463');
+    expect(capture('mcp__custom__create_record', { title: 'T' }, { structuredContent: { url: 'https://linear.app/acme/issue/ENG-12/x' } }).refs.issue).toBeUndefined();
   });
 });
 

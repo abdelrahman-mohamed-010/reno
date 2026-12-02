@@ -14,7 +14,7 @@ import { useEditorStore } from './use-editor';
 export const builderSuggestions = [
   'Ping me in Slack when a claim is false',
   'When an agent force-pushes, flag it and tell me in Slack, at most once an hour per repository',
-  'Ask me before deleting a GitHub comment with a false claim',
+  'Ask me before deleting a GitHub comment whose claim didn’t match',
   'When CI fails on a pull request an agent opened, put it in Needs attention',
 ];
 

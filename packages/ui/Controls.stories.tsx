@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Suspense, useState } from 'react';
 import {
-  ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, DateRangeCalendar, Empty, Field, Form,
+  ActivityByline, ActivityCard, ActivitySection, Avatar, Button, Callout, CheckboxOption, Chip, Code, Confirm, DataList, DateRangeCalendar, Empty, Field, Form,
   FormActions, Icon, IconButton, IdentityTag, Input, Kbd, Logo, MarkdownEditor, MessageBody, MessageSkeleton, MessageSurface, Modal, Select, SlackTextEditor,
   SettingRow, SettingsGroup, Skeleton, Switch,
 } from './index';
@@ -20,9 +20,9 @@ export const Buttons: Story = {
 
 export const Status: Story = {
   render: () => <div className="flex flex-wrap items-center gap-3">
-    <Chip tone="ok" icon="good">Verified</Chip><Chip tone="warn" icon="alert">Not verified</Chip>
-    <Chip tone="bad" icon="search">Never happened</Chip><Chip tone="bad" icon="bad">Failed</Chip>
-    <Chip tone="bad" icon="bad">Contradicted</Chip><Chip tone="warn" icon="help">Can’t tell</Chip><Chip tone="info" icon="clock">Checking</Chip>
+    <Chip tone="ok" icon="good">Matches</Chip><Chip tone="warn" icon="alert">Partly matches</Chip>
+    <Chip tone="bad" icon="search">Never happened</Chip><Chip tone="warn" icon="bad">Failed</Chip>
+    <Chip tone="warn" icon="bad">Didn’t match</Chip><Chip tone="mute" icon="good">Resolved</Chip><Chip tone="mute" icon="help">Can’t tell</Chip><Chip tone="info" icon="clock">Checking</Chip>
     <Chip tone="outline">Captured</Chip><Chip tone="merge" icon="pr">Merged</Chip>
     <Chip tone="brand">Demo</Chip>
   </div>,
@@ -71,7 +71,7 @@ export const Dialogs: Story = { render: () => <DialogControls/> };
 export const Content: Story = { render: () => <div className="grid gap-4">
   <div className="flex items-center gap-4">{['claude', 'slack', 'github', 'linear', 'vercel'].map((name) => <Logo key={name} name={name} size={22}/>)}</div>
   <p>Inspect <Code>git push</Code> and press <Kbd>E</Kbd> to review.</p>
-  <Empty icon="inbox" title="You’re caught up">Items that need a closer look will appear here.</Empty>
+  <Empty icon="inbox" title="Nothing needs you">Anything that needs a closer look appears here.</Empty>
 </div> };
 
 export const SettingsAndActivity: Story = { render: () => <div className="grid max-w-md gap-3">
@@ -89,20 +89,19 @@ export const Avatars: Story = { render: () => <div className="flex items-center 
 </div> };
 
 const capturedTime = { text: '14:05', dateTime: '2026-01-10T14:05:00Z' };
-export const ReviewCard: Story = { render: () => <ActivityCard service="slack" title="Post to Slack" destination="#design" date="Jan 10"
-  time={capturedTime} author={{ name: 'Claude Code', service: 'claude' }}
-  identity={<IdentityTag label="feat/design" initial="D"/>} status={<Chip icon="clock">Pending review</Chip>}
-  facts={[{ icon: 'check', label: 'Tool call succeeded' }]}
+export const ReviewCard: Story = { render: () => <div className="detail h-[560px]"><ActivityCard service="slack" title="Sent a Slack message" destination="#design"
+  byline={<ActivityByline agent={{ name: 'Claude Code', service: 'claude' }} identity={<IdentityTag label="feat/design" initial="D"/>}
+    date="Jan 10" time={capturedTime}/>}
   actions={<Button variant="primary">Mark reviewed</Button>}>
-  <ActivitySection title="Message as sent" detail="Post message">
-    <MessageSurface service="slack" destination="#design">
-      <MessageBody service="claude" author="Claude Code" time={capturedTime}>The component preview is ready for review.</MessageBody>
+  <ActivitySection title="As sent">
+    <MessageSurface>
+      <MessageBody service="claude" author="You" time={capturedTime}>The component preview is ready for review.</MessageBody>
     </MessageSurface>
   </ActivitySection>
-  <ActivitySection title="Captured action">
-    <DataList items={[{ label: 'Tool', value: <Code>Post message</Code> }, { label: 'Destination', value: '#design' }, { label: 'Result', value: 'Succeeded' }]}/>
+  <ActivitySection title="Details">
+    <DataList layout="rows" items={[{ label: 'Tool', value: <Code>Post message</Code> }, { label: 'Destination', value: '#design' }]}/>
   </ActivitySection>
-</ActivityCard> };
+</ActivityCard></div> };
 
 function CalendarControls() {
   const [range, setRange] = useState<{ from?: Date; to?: Date } | undefined>({ from: new Date(2026, 10, 10), to: new Date(2026, 10, 14) });
@@ -116,10 +115,10 @@ const comment = 'The retry fix is merged in **#418**. Checkout calls now time ou
 function CommentEditing() {
   const [draft, setDraft] = useState(comment);
   return <div className="grid max-w-xl gap-4">
-    <MessageSurface service="github" destination="acme/storefront#418">
+    <MessageSurface>
       <MessageBody service="claude" author="Maya Chen" via="Claude Code" time={{ text: '09:42', dateTime: '2026-11-20T09:42:00Z' }}>{comment}</MessageBody>
     </MessageSurface>
-    <MessageSurface service="github" destination="acme/storefront#418" badge="Editing">
+    <MessageSurface>
       <Form className="gap-0" onSubmit={(event) => event.preventDefault()}>
         <Suspense fallback={<MessageSkeleton label="Loading the editor"/>}><MarkdownEditor value={draft} onChange={setDraft}/></Suspense>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">
@@ -134,7 +133,7 @@ export const CommentEditor: Story = { render: () => <CommentEditing/> };
 function SlackEditing() {
   const [draft, setDraft] = useState('@Sam Rivera *#42 is merged* and CI is green. Release notes: <https://acme.dev/notes|here>.');
   return <div className="grid max-w-xl gap-4">
-    <MessageSurface service="slack" destination="#eng" badge="Editing">
+    <MessageSurface>
       <Form className="gap-0" onSubmit={(event) => event.preventDefault()}>
         <SlackTextEditor value={draft} onChange={setDraft}/>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-3 py-2">

@@ -42,6 +42,9 @@ async function setup() {
     await t.run(async (ctx) => {
       await ctx.db.insert('statements', { userId: user, workspaceId, id: `${action.id}#0`, actionId: action.id, sessionId: action.sessionId, at: Date.now(),
         quote: '#42 is merged', meaning: '#42 is merged', checks: [], state: 'cant_tell', shareKey: id, history: [], generation: 0 });
+      // Your answer on a claim outlives retention, but not the workspace.
+      await ctx.db.insert('claimFeedback', { userId: user, workspaceId, actionId: action.id, statementId: `${action.id}#0`, shareKey: id,
+        check: 'pr.merged', verdict: 'false', lagMs: 0, right: false, at: Date.now() });
       await ctx.db.insert('integrations', { userId: user, workspaceId, provider: 'github', encryptedToken: 'fixture' });
     });
     await account.mutation(api.workflows.manage.create, { workspaceId });
@@ -49,7 +52,7 @@ async function setup() {
   return { t, user, machineId, account, fill };
 }
 
-const tables = ['folderLinks', 'workspace', 'integrations', 'sessions', 'events', 'actions', 'statements', 'workflows'] as const;
+const tables = ['folderLinks', 'workspace', 'integrations', 'sessions', 'events', 'actions', 'statements', 'claimFeedback', 'workflows'] as const;
 
 describe('deleting a workspace', () => {
   it('removes everything in it, keeps Personal, and stops the device sending to it', async () => {

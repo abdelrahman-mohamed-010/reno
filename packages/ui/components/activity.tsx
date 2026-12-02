@@ -19,9 +19,10 @@ export function IdentityTag({ label, initial, asChild, children }: {
   label: string; initial: string; asChild?: boolean; children?: ReactNode;
 }) {
   const Tag = asChild ? Slot.Root : 'span';
-  return <Tag className="sessionTag">
+  // The whole name shows when there's room; only a row too narrow for it shortens it, with the full name on hover.
+  return <Tag className="sessionTag" title={label}>
     <Avatar name={label} appearance="session" decorative fallback={initial}/>
-    <Slot.Slottable>{asChild ? children : label}</Slot.Slottable>
+    <Slot.Slottable>{asChild ? children : <span className="sessionLabel">{label}</span>}</Slot.Slottable>
   </Tag>;
 }
 
@@ -53,38 +54,48 @@ export function ActivityDetail({ title, current, pagination, toolbar, onBack, ch
   </section>;
 }
 
-export function ActivityCard({ service, title, destination, author, identity, status, date, time, facts, actions, children }: {
+/**
+ * One captured action. The row on top says who and how it stands (`byline`: the agent, the session, the item's chips,
+ * when), then the title says what happened and where, with `facts` under it. `actions` stay in a bar at the bottom of
+ * the pane while it scrolls.
+ */
+export function ActivityCard({ service, title, destination, byline, facts = [], actions, children }: {
   service: string; title: string; destination?: string;
-  author: { name: string; service: string }; identity?: ReactNode; status: ReactNode;
-  date: string; time: ActivityTime;
-  facts: { icon: IconName; label: string }[];
-  actions: ReactNode; children: ReactNode;
+  byline: ReactNode; facts?: { icon: IconName; label: string }[];
+  actions?: ReactNode; children: ReactNode;
 }) {
-  return <div className="detailScroll">
-    <article className="reviewCard">
-      <header className="reviewMeta">
-        <span className="agent"><Logo name={author.service} size={14}/>{author.name}</span>
-        {identity}{status}
-        <span className="reviewTime">{date}, <time dateTime={time.dateTime}>{time.text}</time></span>
-      </header>
-      <div className="reviewBody">
-        <h1 className="reviewTitle">
-          <Logo name={service} size={18}/>{title}
-          {destination && <><span className="titleDivider">·</span><span className="destination">{destination}</span></>}
-        </h1>
-        {facts.length > 0 && <div className="reviewSub">
-          {facts.map(({ icon, label }) => <span key={icon}><Icon name={icon} size={13}/>{label}</span>)}
-        </div>}
-        {children}
-      </div>
-      <footer className="reviewFooter">
-        {actions}
-      </footer>
-    </article>
-  </div>;
+  return <>
+    <div className="detailScroll">
+      <article className="reviewCard">
+        <header className="reviewMeta">{byline}</header>
+        <div className="reviewBody">
+          <h1 className="reviewTitle">
+            <Logo name={service} size={18}/>{title}
+            {destination && <><span className="titleDivider">·</span><span className="destination">{destination}</span></>}
+          </h1>
+          {facts.length > 0 && <div className="reviewSub">
+            {facts.map(({ icon, label }) => <span key={label}><Icon name={icon} size={13}/>{label}</span>)}
+          </div>}
+          {children}
+        </div>
+      </article>
+    </div>
+    {actions && <footer className="reviewBar">{actions}</footer>}
+  </>;
 }
 
-export function ActivitySection({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
+/** The row above an item's title: the agent, the session, the item's chips (review state, what changed), and when. */
+export function ActivityByline({ agent, identity, chips, date, time }: {
+  agent: { name: string; service: string }; identity?: ReactNode; chips?: ReactNode; date: string; time: ActivityTime;
+}) {
+  return <>
+    <span className="agent"><Logo name={agent.service} size={14}/>{agent.name}</span>
+    {identity}{chips}
+    <span className="reviewTime">{date}, <time dateTime={time.dateTime}>{time.text}</time></span>
+  </>;
+}
+
+export function ActivitySection({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
   return <section className="reviewSection">
     <div className="sectionLabel"><h2>{title}</h2>{detail && <span>{detail}</span>}</div>
     {children}
@@ -199,7 +210,9 @@ export function SessionTimeline({ entries, earlier, later, onEarlier, onLater }:
 }
 
 export function ActivityRow({ title, service, preview, initial, time, unread, status, active, selected, note, snoozed, ...props }: Pick<ComponentPropsWithoutRef<'button'>, 'id' | 'onClick'> & {
-  title: string; service: string; preview?: string; initial: string; time: ActivityTime;
+  title: string; service: string; preview?: string; time: ActivityTime;
+  /** A short mark before the preview, such as a session's letter. Rows leave it out when it means nothing to the reader. */
+  initial?: string;
   unread: boolean; status: ReactNode; active: boolean;
   /** Picked for a bulk action (X, or Ctrl/⌘+click). */
   selected?: boolean;
@@ -211,9 +224,11 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
   return <Button {...props} variant="ghost" className="feedRow" aria-pressed={active} data-selected={selected || undefined}>
     {selected ? <span className="rowCheck"><Icon name="check" size={15}/><span className="sr-only">Selected: </span></span>
       : <Avatar name={service} appearance="activity" decorative fallback={<Logo name={service} size={18}/>}/>}
-    <span className="rowTitle">{unread && <i className="unreadDot" aria-hidden="true"/>}<span>{title}</span></span>
+    {/* In the row's margin, so a title doesn't move when it's read. */}
+    {unread && <i className="unreadDot" aria-hidden="true"/>}
+    <span className="rowTitle"><span>{title}</span></span>
     <time dateTime={time.dateTime}>{time.text}</time>
-    <span className="rowPreview"><b>{initial}</b><span>{preview}</span></span>
+    <span className="rowPreview">{initial && <b>{initial}</b>}<span>{preview}</span></span>
     <span className="rowStatus">
       {snoozed && <Hint label={snoozed}><span className="rowSnooze" role="img" aria-label={snoozed}><Icon name="snooze" size={13}/></span></Hint>}
       {note && <Hint label={note}><span className="rowNote" role="img" aria-label={`Note: ${note}`}><Icon name="note" size={13}/></span></Hint>}
@@ -222,8 +237,9 @@ export function ActivityRow({ title, service, preview, initial, time, unread, st
   </Button>;
 }
 
+/** A day in the list. Its count shows on hover only: next to a date, a number reads like part of it ("25 Nov 20"). */
 export function ActivityGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  return <div className="feedGroup"><h2>{title} <span>{count}</span></h2>{children}</div>;
+  return <div className="feedGroup"><h2 title={`${count} ${count === 1 ? 'action' : 'actions'}`}>{title}</h2>{children}</div>;
 }
 
 /**
@@ -250,21 +266,5 @@ export function RunGroup({ id, title, detail, count, problems, expanded, onToggl
       {reviewed ? <span className="runReviewSpace" aria-hidden="true"/> : <IconButton className="runReview" icon="checks" size="sm" label={reviewLabel} onClick={onReview}/>}
     </div>
     {expanded && <div id={body} role="group" aria-label={title}>{children}</div>}
-  </div>;
-}
-
-export function ActivitySummary({ total, attention, sessions, partial }: {
-  total: number; attention: number; sessions: number; partial: boolean;
-}) {
-  return <div className="digest">
-    <strong>{attention} of {total} {partial ? 'recent ' : ''}{total === 1 ? 'action needs' : 'actions need'} attention</strong>
-    <div className="stack" aria-hidden="true">
-      {Array.from({ length: total }, (_, index) => <i key={index} className={index < attention ? 'bad' : 'ok'}/>)}
-    </div>
-    <div className="legend">
-      <span><i className="swatch bad"/>{attention} need attention</span>
-      <span><i className="swatch ok"/>{total - attention} other</span>
-      <span className="legendSessions">from {sessions} {sessions === 1 ? 'session' : 'sessions'}</span>
-    </div>
   </div>;
 }

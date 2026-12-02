@@ -1,8 +1,10 @@
-import type { Doc } from '../../_generated/dataModel';
+// What the agent does later to a message Reno captured: an edit is merged into the original item (its old claims are
+// archived and the new text is read again), and a delete of a GitHub or Linear comment is linked to it, in either order.
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
-import { commentOperation, redact, type Action, type Settings } from '../../../packages/core/index';
+import { claimAlarm, claimResolution, commentOperation, redact, type Action, type ClaimCheck, type Settings } from '../../../packages/core/index';
 import { githubCommentLocation, linearCommentId, linearReviewComment } from '../../../packages/core/comments';
-import { archiveClaims, queueClaims } from '../../claims/lib/queue';
+import { archiveClaims, currentClaims, queueClaims, refreshAction } from '../../claims/lib/queue';
 
 function messageOperation(item: Action) {
   if (item.result !== 'ok' || item.undone) return;
@@ -71,11 +73,48 @@ export async function mergeCapturedMessage(ctx: MutationCtx, scope: Pick<Doc<'ac
   await ctx.db.patch('actions', item._id, {
     agentEdit, content, commentEdit: undefined,
     ...(action.reviewRequested && { reviewRequested: true }),
-    ...(changed && { reviewed: false, claimState: undefined, claimAttention: undefined, claimCount: undefined, claimNote: undefined }),
+    ...(changed && { reviewed: false, claimState: undefined, claimAttention: undefined, claimCount: undefined, claimNote: undefined, claimResolved: undefined }),
   });
   if (changed) {
-    await archiveClaims(ctx, item);
+    // A claim that didn't match and is gone from the new text was fixed in this edit. Without the new text, Reno can't say.
+    await archiveClaims(ctx, item, content === undefined ? undefined : { at: action.at, content });
     await queueClaims(ctx, settings, { ...scope, actionId: item.id, item: { ...item, content, agentEdit } });
   }
   return { id: item.id, missingBody: content === undefined };
+}
+
+const deletable = (item: Action) => item.result === 'ok' && (item.app === 'github' || item.app === 'linear');
+
+/**
+ * The comment a post captured now was already deleted by the agent: its delete can arrive first, from another session or
+ * device. Returns that delete, so the post is saved as deleted and the two are linked.
+ */
+export async function deletedBefore(ctx: MutationCtx, scope: Pick<Doc<'actions'>, 'userId' | 'workspaceId'>, action: Action) {
+  if (!deletable(action) || commentOperation(action) !== 'post') return undefined;
+  const candidates = await sameSource(ctx, scope, action);
+  return candidates.find((row) => row.id !== action.id && row.result === 'ok' && commentOperation(row) === 'delete');
+}
+
+/**
+ * The agent deleted a GitHub or Linear comment Reno captured. The original records it (`live`: deleted by the agent),
+ * its claims that didn't match need no attention any more (resolved as `message_gone`), so Undo and corrections are
+ * off, and the delete names what it deleted. The delete stays in the record. Returns the original's id.
+ */
+export async function linkAgentDelete(ctx: MutationCtx, scope: Pick<Doc<'actions'>, 'userId' | 'workspaceId'>, action: Action, rowId: Id<'actions'>, settings: Settings) {
+  if (!deletable(action) || commentOperation(action) !== 'delete') return undefined;
+  const candidates = await sameSource(ctx, scope, action);
+  const original = candidates.find((row) => row.id !== action.id && messageOperation(row) === 'post');
+  if (!original) return undefined;
+  await ctx.db.patch('actions', original._id, { live: { state: 'deleted', by: 'agent', at: action.at, actionId: action.id } });
+  await ctx.db.patch('actions', rowId, { deletes: { actionId: original.id } });
+  const claims = await currentClaims(ctx, original.userId, original.id).take(50);
+  const now = Date.now();
+  for (const claim of claims) {
+    // Still checking or fine now: the claim engine resolves it if it turns into an alarm (claims/checking.ts).
+    if (claimAlarm(claim.state) && !claimResolution({ state: claim.state, checks: claim.checks as ClaimCheck[], resolved: claim.resolved })) {
+      await ctx.db.patch('statements', claim._id, { resolved: { at: now, reason: 'message_gone', since: action.at } });
+    }
+  }
+  if (claims.length) await refreshAction(ctx, original, settings);
+  return original.id;
 }
