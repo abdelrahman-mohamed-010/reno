@@ -13,7 +13,7 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(sent + 10_000); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 type Route = unknown | ((url: URL, body: { query?: string } | undefined) => unknown);
-/** Answers each path that ends with a route's key. A function gets the URL and the GraphQL body; undefined means 404. */
+/** Answers each path that ends with a route's key. A function gets the URL and the GraphQL body; undefined means 404; a Response is sent as is. */
 function respond(routes: Record<string, Route>) {
   const calls: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -22,7 +22,7 @@ function respond(routes: Record<string, Route>) {
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { query?: string } : undefined;
     const hit = Object.entries(routes).find(([route]) => url.pathname.endsWith(route));
     const value = hit && (typeof hit[1] === 'function' ? (hit[1] as (url: URL, body?: { query?: string }) => unknown)(url, body) : hit[1]);
-    return value === undefined ? Response.json({ message: 'Not Found' }, { status: 404 }) : Response.json(value);
+    return value === undefined ? Response.json({ message: 'Not Found' }, { status: 404 }) : value instanceof Response ? value : Response.json(value);
   }));
   return calls;
 }
@@ -190,6 +190,20 @@ describe('CI', () => {
   it('says when a failing check started, so a late first look at a re-run can’t call it false', async () => {
     respond({ '/repos/acme/web/pulls/24': pull, '/check-runs': runs([{ conclusion: 'failure', started: 40, completed: 45 }]), '/status': { statuses: [] } });
     expect(await run('pr.ci_passed', web)).toMatchObject({ state: 'fails', changedAt: sent + 40 * minute, pinned: { commit: 'a'.repeat(40) } });
+  });
+
+  it('can’t tell that CI passed when the token reads only commit statuses, or only check runs', async () => {
+    // A fine-grained token without "Checks: Read": GitHub refuses the check runs, and the statuses alone say success.
+    const refused = () => Response.json({ message: 'Resource not accessible by personal access token' }, { status: 403 });
+    const success = { state: 'success', statuses: [{ context: 'deploy/preview', state: 'success', updated_at: at(10) }] };
+    respond({ '/repos/acme/web/pulls/24': pull, '/check-runs': refused, '/status': success });
+    expect(await run('pr.ci_passed', web)).toMatchObject({ state: 'unavailable', unavailable: 'no_access',
+      note: expect.stringContaining('can’t read the check runs (GitHub Actions and other checks) on aaaaaaa, so it can’t tell whether all of CI passed') });
+    respond({ '/repos/acme/web/pulls/24': pull, '/check-runs': runs([{ conclusion: 'success', started: -5, completed: 20 }]) });
+    expect(await run('pr.ci_passed', web)).toMatchObject({ state: 'unavailable', note: expect.stringContaining('Give it read access to Commit statuses') });
+    // What it can read still shows a failure.
+    respond({ '/repos/acme/web/pulls/24': pull, '/check-runs': refused, '/status': { statuses: [{ context: 'deploy/preview', state: 'failure', updated_at: at(10) }] } });
+    expect(await run('pr.ci_passed', web)).toMatchObject({ state: 'fails', note: 'CI failed on aaaaaaa: deploy/preview.' });
   });
 
   it('says since when CI passed', async () => {
