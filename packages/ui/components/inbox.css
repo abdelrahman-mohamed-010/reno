@@ -462,6 +462,19 @@ a.sessionTag:hover {
   @apply font-semibold;
   @apply text-[length:var(--text-sm)];
 }
+/* A Linear issue the agent created or updated, under the item's header, as Linear shows it: status, priority, labels,
+   owner, team. Quiet outlined chips; colors only where Linear gives them. */
+.linearFacts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: 24px; margin-top: var(--space-7); }
+.linearFact {
+  display: inline-flex; align-items: center; gap: var(--space-3); height: 24px; padding: 0 var(--space-4);
+  border: 1px solid var(--line); border-radius: var(--radius-card); color: var(--ink); font-size: var(--text-sm); white-space: nowrap;
+}
+.linearFact[data-quiet] { color: var(--ink-3); }
+/* The assignee's picture, or their initial on a circle that shows on the pane. */
+.linearAvatar { display: inline-grid; }
+.linearAvatar > span { width: 16px; height: 16px; font-size: 9px; background: var(--panel-2); box-shadow: 0 0 0 1px var(--line); }
+.linearFactSkel { display: block; height: 24px; border-radius: var(--radius-card); background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .linearFactSkel { animation: none; } }
 .sectionLabel > span, .sectionMeta > span {
   @apply min-w-0;
   @apply max-w-full;
