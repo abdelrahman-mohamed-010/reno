@@ -55,7 +55,7 @@
     "convex": "^1.50.0",
     "convex-helpers": "^0.1.135",
     "fuse.js": "7.5.0",
-    "lucide-react": "^0.511.0",
+    "lucide-react": "^1.84.0",
     "radix-ui": "^1.4.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
