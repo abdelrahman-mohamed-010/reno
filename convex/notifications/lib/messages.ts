@@ -84,10 +84,13 @@ export function sessionMessage(
   actions: Action[],
   options?: { session?: Pick<Session, 'repo' | 'branch' | 'folder' | 'startedAt' | 'endedAt'>; time?: ReaderTime },
 ): Message | undefined {
-  if (!actions.length) return undefined;
+  // Only what went through counts as reaching shared tools; a session where every call failed sends nothing. The timeline
+  // still lists the failed calls, marked Failed.
+  const reached = actions.filter((item) => item.result === 'ok');
+  if (!reached.length) return undefined;
   const ordered = [...actions].sort((a, b) => a.at - b.at);
   const byApp = new Map<string, number>();
-  for (const item of ordered) {
+  for (const item of reached) {
     const label = appDisplayName(item);
     byApp.set(label, (byApp.get(label) ?? 0) + 1);
   }
@@ -98,7 +101,7 @@ export function sessionMessage(
   const where = [session?.repo ?? session?.folder, session?.branch && `(${session.branch})`].filter(Boolean).join(' ');
   const duration = formatSessionDuration(session?.startedAt, session?.endedAt);
   const heading = [`${name} · Session summary`, agents, where, duration].filter(Boolean).join(' · ');
-  const countLine = `${ordered.length} action${ordered.length === 1 ? '' : 's'} reached shared tools (${apps})`
+  const countLine = `${reached.length} action${reached.length === 1 ? '' : 's'} reached shared tools (${apps})`
     + `${attentionCount ? ` · ${attentionCount} need${attentionCount === 1 ? 's' : ''} attention` : ''}.`;
 
   const parts: MessagePart[] = [`${heading}\n${countLine}\n`];
