@@ -8,6 +8,7 @@ import { settingsRoutes, workspaceHref } from '@/lib/routing';
 import { useActionMenu } from '../hooks/use-action-menu';
 import { useAttentionFlag } from '../hooks/use-attention-flag';
 import { useClaims } from '../hooks/use-claims';
+import { useConnectNudge } from '../hooks/use-connect-nudge';
 import { useLinearIssue } from '../hooks/use-linear-issue';
 import { usePullRequest } from '../hooks/use-pull-request';
 import { useItemCommands } from '../hooks/use-item-commands';
@@ -16,6 +17,7 @@ import { useRecentItem } from '../hooks/use-recent-item';
 import { useItemNote } from '../hooks/use-item-note';
 import { useMarkOnView } from '../hooks/use-review-actions';
 import { operationChip } from '../lib/row-status';
+import { linearIssueKey } from '../lib/linear-issue';
 import { useReviewPane } from '../hooks/use-review-pane';
 import { snoozeText, useSnooze } from '../hooks/use-snooze';
 import { useUndo } from '../hooks/use-undo';
@@ -27,7 +29,7 @@ import { SentryCheck } from './sentry-check';
 import { ClaimsSection, CorrectionConfirm } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
 import { DetailsSection } from './details-section';
-import { LinearIssueProperties } from './linear-issue-properties';
+import { LinearIssuePreview, LinearIssueProperties } from './linear-issue-properties';
 import { NeedsYou } from './needs-you';
 import { PullStateTool, ReviewersTool } from './pull-request-popover';
 import { RepeatsConfirm } from './repeats-confirm';
@@ -69,6 +71,9 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
 }) {
   const message = useMessage(item, review.content, review.workspaceId);
   const linear = useLinearIssue(item, review.sourceConnected);
+  const nudge = useConnectNudge(item);
+  // Linear isn't connected: the issue's row keeps its place, named, and asks instead of the line at the end.
+  const unreadIssue = nudge?.provider === 'linear' ? linearIssueKey(item) : undefined;
   const { status } = review;
   const statusLink = status.link && openItem(status.link.actionId);
   const change = changeChip(item, status);
@@ -103,12 +108,13 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
     </Callout>}
     <NeedsYou needs={review.needs} resolved={review.resolved} action={action} rulesHref={workspaceHref(settingsRoutes.rules, review.workspaceId)}/>
     <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
-    <Record item={item} review={review} message={message} openItem={openItem} properties={<LinearIssueProperties linear={linear}/>}/>
+    <Record item={item} review={review} message={message} openItem={openItem} properties={unreadIssue && nudge
+      ? <LinearIssuePreview issueKey={unreadIssue} nudge={nudge}/> : <LinearIssueProperties linear={linear}/>}/>
     {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
     <ClaimsSection state={claims} posted={correctable?.id}/>
     <SessionTimelineSection item={item} session={session} workspaceId={review.workspaceId} openItem={openItem} sessionHref={sessionHref}/>
     <DetailsSection details={review.details}/>
-    <ConnectNudge item={item}/>
+    {!unreadIssue && <ConnectNudge nudge={nudge}/>}
     <CorrectionConfirm state={claims}/>
     <RepeatsConfirm repeats={repeats}/>
   </ActivityCard>;

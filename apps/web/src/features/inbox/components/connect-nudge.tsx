@@ -1,11 +1,9 @@
 import { Link } from 'react-router';
 import { Button, IconButton, Logo } from '@reno/ui';
-import type { Action } from '@reno/core';
-import { useConnectNudge } from '../hooks/use-connect-nudge';
+import type { useConnectNudge } from '../hooks/use-connect-nudge';
 
 /** One line under an item whose service isn't connected: what connecting adds, and a way to never see it again. */
-export function ConnectNudge({ item }: { item: Action }) {
-  const nudge = useConnectNudge(item);
+export function ConnectNudge({ nudge }: { nudge: ReturnType<typeof useConnectNudge> }) {
   if (!nudge) return null;
   return <div className="connectNudge" role="note">
     <Logo name={nudge.provider} size={16}/>
