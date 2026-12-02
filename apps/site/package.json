@@ -12,7 +12,7 @@
     "check": "astro check"
   },
   "dependencies": {
-    "@lucide/astro": "^1.78.0",
+    "@lucide/astro": "^1.84.0",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.4.13",
     "tailwindcss": "^4.3.5"
