@@ -475,6 +475,19 @@ a.sessionTag:hover {
 .linearAvatar > span { width: 16px; height: 16px; font-size: 9px; background: var(--panel-2); box-shadow: 0 0 0 1px var(--line); }
 .linearFactSkel { display: block; height: 24px; border-radius: var(--radius-card); background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .linearFactSkel { animation: none; } }
+/* Details: a section title that opens, the tool summed up on the right like the other sections' meta. */
+.reviewSection > .uiButton.detailsToggle {
+  flex-wrap: nowrap; width: 100%; min-height: 24px; padding: 0; border: 0; border-radius: 0; background: transparent;
+  font-weight: 400; text-align: left;
+}
+.reviewSection > .uiButton.detailsToggle.ghost:hover:not(:disabled, [aria-disabled="true"]) { background: transparent; color: var(--ink-3); }
+.detailsTitle { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); color: var(--ink); font-weight: 600; }
+.detailsChevron { display: inline-grid; color: var(--ink-3); transition: transform 120ms ease; }
+.detailsToggle:hover .detailsChevron { color: var(--ink); }
+.detailsToggle[data-state="open"] .detailsChevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .detailsChevron { transition: none; } }
+.detailsSummary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detailsToggle[data-state="open"] .detailsSummary { visibility: hidden; }
 .sectionLabel > span, .sectionMeta > span {
   @apply min-w-0;
   @apply max-w-full;
