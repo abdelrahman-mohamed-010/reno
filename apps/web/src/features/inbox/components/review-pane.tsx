@@ -27,7 +27,7 @@ import { SentryCheck } from './sentry-check';
 import { ClaimsSection, CorrectionConfirm } from './claims-section';
 import { ConnectNudge } from './connect-nudge';
 import { DetailsSection } from './details-section';
-import { LinearIssueFacts } from './linear-issue-facts';
+import { LinearIssueProperties } from './linear-issue-properties';
 import { NeedsYou } from './needs-you';
 import { PullStateTool, ReviewersTool } from './pull-request-popover';
 import { RepeatsConfirm } from './repeats-confirm';
@@ -95,7 +95,6 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
         {change && <Hint label={change.detail}><span><Chip tone={change.tone}>{change.label}</Chip></span></Hint>}
         {statusLink && <Link className="inlineLink text-[length:var(--text-xs)]" to={statusLink.href} onClick={statusLink.onOpen}>{status.link!.label}</Link>}
       </>}/>}>
-    <LinearIssueFacts linear={linear}/>
     {(note.editing || note.text) && <ItemNote text={note.text} draft={note.draft} editing={note.editing} saving={note.saving} limit={noteLimit}
       onDraft={note.change} onEdit={note.edit} onSave={note.save} onCancel={note.cancel} onDelete={note.remove}/>}
     {item.snoozed && <Callout tone="info" icon="snooze" title="Snoozed" className="mt-(--space-7)">
@@ -104,7 +103,7 @@ function ItemBody({ item, session, review, sessionHref, onSessionLink, openItem,
     </Callout>}
     <NeedsYou needs={review.needs} resolved={review.resolved} action={action} rulesHref={workspaceHref(settingsRoutes.rules, review.workspaceId)}/>
     <PendingChanges actionId={item.id} workspaceId={review.workspaceId}/>
-    <Record item={item} review={review} message={message} openItem={openItem}/>
+    <Record item={item} review={review} message={message} openItem={openItem} properties={<LinearIssueProperties linear={linear}/>}/>
     {review.showSentryCheck && <SentryCheck item={item} workspaceId={review.workspaceId} connected={review.sourceConnected}/>}
     <ClaimsSection state={claims} posted={correctable?.id}/>
     <SessionTimelineSection item={item} session={session} workspaceId={review.workspaceId} openItem={openItem} sessionHref={sessionHref}/>

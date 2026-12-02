@@ -342,6 +342,7 @@ textarea.uiInput {
 /* Another tool's own marks (a Linear status, priority or label), in its colors where it has them. */
 .uiColorDot { @apply inline-block flex-none size-2 rounded-full; background: var(--tool, var(--ink-4)); }
 .uiStatusGlyph, .uiPriorityGlyph { @apply flex-none; }
+.uiProjectGlyph { @apply inline-grid flex-none; color: var(--tool, var(--ink-3)); }
 .uiPriorityGlyph { @apply text-ink-2; }
 .uiPriorityGlyph[data-urgent] { color: var(--warn-mark); }
 .uiCheckbox:hover:not(:disabled) { @apply [border-color:var(--ink-3)]; }

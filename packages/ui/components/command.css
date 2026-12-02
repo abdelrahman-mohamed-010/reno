@@ -60,4 +60,37 @@
 .shortcutSections li:last-child { border-bottom: 0; }
 /* A menu entry's shortcut sits at its end. */
 .uiSelectItem .menuKeys { margin-left: auto; padding-left: var(--space-8); }
+/* A property picker, like Linear’s: a search box over a short list, the current choice checked. */
+.propertyPicker {
+  z-index: 50; display: flex; flex-direction: column; width: min(260px, calc(100vw - 24px));
+  max-height: min(360px, var(--radix-popover-content-available-height)); overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink);
+  box-shadow: var(--shadow); font-size: var(--text-md);
+}
+.propertyPicker [cmdk-root] { display: flex; min-height: 0; flex-direction: column; }
+.pickerSearch {
+  flex: none; width: 100%; height: 36px; padding: 0 var(--space-6); border: 0; border-bottom: 1px solid var(--line-2); outline: none;
+  background: transparent; color: var(--ink); font: var(--text-md)/1 var(--font);
+}
+.pickerSearch::placeholder { color: var(--ink-3); }
+.pickerList { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); scroll-padding: var(--space-2); }
+.pickerItem {
+  display: flex; align-items: center; gap: var(--space-4); min-height: 30px; padding: 0 var(--space-4);
+  border-radius: var(--radius-card); color: var(--ink); cursor: pointer; user-select: none;
+}
+.pickerItem[data-selected="true"] { background: var(--hover); }
+.pickerIcon { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--ink-3); }
+.pickerLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickerDetail { margin-left: var(--space-3); color: var(--ink-3); }
+.pickerMark { display: inline-grid; flex: none; color: var(--ink-2); }
+.pickerCheck { flex: none; }
+.pickerItem:not([data-checked]) .pickerCheck { opacity: 0; }
+.pickerItem[data-selected="true"] .pickerCheck, .pickerItem[data-checked] .pickerCheck { opacity: 1; }
+.pickerEmpty { padding: var(--space-6) var(--space-4); color: var(--ink-3); }
+.pickerProblem { flex: none; padding: var(--space-4) var(--space-6); border-top: 1px solid var(--line-2); color: var(--warn); font-size: var(--text-sm); }
+.pickerLoading { display: grid; gap: var(--space-1); }
+.pickerSkelRow { display: flex; align-items: center; gap: var(--space-4); min-height: 30px; padding: 0 var(--space-4); }
+.pickerSkelDot { flex: none; width: 16px; height: 16px; border-radius: 999px; background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
+.pickerSkel { display: block; height: 10px; border-radius: 999px; background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .pickerSkel, .pickerSkelDot { animation: none; } }
 }

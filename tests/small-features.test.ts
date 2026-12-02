@@ -9,6 +9,7 @@ import { encrypt } from '../convex/model/crypto';
 import { defaultNodeSettings, type WorkflowDefinition } from '../packages/core/index';
 import { githubPrTarget } from '../apps/web/src/features/inbox/lib/github-pr';
 import { buildSnoozeOptions } from '../apps/web/src/features/inbox/hooks/use-snooze';
+import { applyLinearChange, linearIssueKey, linearLabelChange } from '../apps/web/src/features/inbox/lib/linear-issue';
 import { registerWorkflow } from './support/workflow-test';
 import { loadModules } from './support/convex-modules';
 
@@ -367,14 +368,23 @@ describe('Add to Needs attention by hand', () => {
   });
 });
 
-describe('The Linear issue an item created, as it is in Linear now', () => {
+describe('The Linear issue an item created, as it is in Linear now, and changing it from the item', () => {
+  const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   const issue = {
-    identifier: 'ENG-15', title: 'Checkout retry: count retried requests', url: 'https://linear.app/acme/issue/ENG-15',
-    priority: 2, priorityLabel: 'High',
-    state: { name: 'In Progress', type: 'started', color: '#f2c94c' },
-    labels: { nodes: [{ name: 'Backend', color: '#5e6ad2' }, { name: 'Metrics', color: 'url(javascript:x)' }] },
-    assignee: { name: 'sam', displayName: 'Sam Rivera', avatarUrl: null },
-    team: { key: 'ENG', name: 'Engineering' }, project: { name: 'Checkout reliability' },
+    id: u(99), identifier: 'ENG-15', title: 'Checkout retry: count retried requests', url: 'https://linear.app/acme/issue/ENG-15',
+    priority: 2,
+    state: { id: u(1), name: 'In Progress', type: 'started', color: '#f2c94c' },
+    labels: { nodes: [{ id: u(21), name: 'Backend', color: '#5e6ad2', parent: null }, { id: u(22), name: 'Bug', color: 'url(javascript:x)', parent: { name: 'Type' } }] },
+    assignee: { id: u(11), name: 'sam', displayName: 'Sam Rivera', avatarUrl: null },
+    team: { id: u(40), key: 'ENG', name: 'Engineering' }, project: { id: u(31), name: 'Checkout reliability', color: '#f2994a' },
+  };
+  const shown = {
+    key: 'ENG-15', title: 'Checkout retry: count retried requests', url: 'https://linear.app/acme/issue/ENG-15',
+    state: { id: u(1), name: 'In Progress', type: 'started', color: '#f2c94c' },
+    priority: { level: 2, label: 'High' },
+    labels: [{ id: u(21), name: 'Backend', color: '#5e6ad2' }, { id: u(22), name: 'Bug', group: 'Type' }],
+    assignee: { id: u(11), name: 'Sam Rivera' },
+    team: { id: u(40), key: 'ENG', name: 'Engineering' }, project: { id: u(31), name: 'Checkout reliability', color: '#f2994a' },
   };
 
   async function setupIssue(connected = true) {
@@ -393,34 +403,27 @@ describe('The Linear issue an item created, as it is in Linear now', () => {
         tool: 'mcp__linear__save_comment', result: 'ok', refs: { issue: 'ENG-15' },
       });
     });
-    const asked: { id: string; auth: string | null }[] = [];
+    const asked: { id: string; auth: string | null; query: string; input?: unknown }[] = [];
     let answer: { status: number; body: unknown } = { status: 200, body: { data: { issue } } };
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       expect(String(input)).toBe('https://api.linear.app/graphql');
-      const body = JSON.parse(String(init?.body)) as { variables: { id: string } };
-      asked.push({ id: body.variables.id, auth: new Headers(init?.headers).get('authorization') });
+      const body = JSON.parse(String(init?.body)) as { query: string; variables: { id: string; input?: unknown } };
+      asked.push({ id: body.variables.id, auth: new Headers(init?.headers).get('authorization'), query: body.query, ...body.variables.input ? { input: body.variables.input } : {} });
       return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'content-type': 'application/json' } });
     }));
     return { ...setup, asked, answer: (next: typeof answer) => { answer = next; } };
   }
 
-  it('reads status, priority, labels, assignee, team and project, keeping only real colors', async () => {
+  it('reads status, priority, labels and their groups, assignee, team and project, keeping only real colors', async () => {
     const { account, workspaceId, asked } = await setupIssue();
     const read = await account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' });
-    expect(read).toEqual({
-      key: 'ENG-15', title: 'Checkout retry: count retried requests', url: 'https://linear.app/acme/issue/ENG-15',
-      state: { name: 'In Progress', type: 'started', color: '#f2c94c' },
-      priority: { level: 2, label: 'High' },
-      labels: [{ name: 'Backend', color: '#5e6ad2' }, { name: 'Metrics' }],
-      assignee: { name: 'Sam Rivera' },
-      team: { key: 'ENG', name: 'Engineering' }, project: 'Checkout reliability',
-    });
-    expect(asked).toEqual([{ id: 'ENG-15', auth: 'lin_api_fixture_token_1234567890' }]);
+    expect(read).toEqual(shown);
+    expect(asked.map(({ id, auth }) => ({ id, auth }))).toEqual([{ id: 'ENG-15', auth: 'lin_api_fixture_token_1234567890' }]);
   });
 
   it('leaves out what Linear doesn’t set', async () => {
     const { account, workspaceId, answer } = await setupIssue();
-    answer({ status: 200, body: { data: { issue: { ...issue, priority: 0, priorityLabel: 'No priority', state: { name: 'Odd', type: 'unknown' }, labels: { nodes: [] }, assignee: null, project: null } } } });
+    answer({ status: 200, body: { data: { issue: { ...issue, priority: 0, state: { id: u(1), name: 'Odd', type: 'unknown' }, labels: { nodes: [] }, assignee: null, project: null } } } });
     const read = await account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' });
     expect(read).toEqual({ key: 'ENG-15', title: issue.title, url: issue.url, labels: [], team: issue.team });
   });
@@ -440,16 +443,143 @@ describe('The Linear issue an item created, as it is in Linear now', () => {
     // A different issue back is treated as not found, never shown as this one.
     answer({ status: 200, body: { data: { issue: { ...issue, identifier: 'ENG-16' } } } });
     await expect(read()).rejects.toThrow(/Linear can’t find ENG-15/);
-    // A comment on an issue isn't the issue the agent wrote, so Linear isn't asked.
+    // A comment on an issue isn't the issue the agent wrote, so Linear isn't asked, to read it or to change it.
     const before = asked.length;
     await expect(account.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-comment-1' })).rejects.toThrow(/doesn’t name a Linear issue/);
+    await expect(account.action(api.inbox.linearIssue.update, { workspaceId, actionId: 'linear-comment-1', change: { field: 'priority', level: 1 } }))
+      .rejects.toThrow(/doesn’t name a Linear issue/);
     expect(asked.length).toBe(before);
   });
 
-  it('only reads the person’s own items', async () => {
+  it('only reads and changes the person’s own items', async () => {
     const { t, workspaceId, asked } = await setupIssue();
-    const other = await t.run((ctx) => ctx.db.insert('users', { name: 'Other Person' }));
-    await expect(t.withIdentity({ subject: other }).action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' })).rejects.toThrow();
+    const other = t.withIdentity({ subject: await t.run((ctx) => ctx.db.insert('users', { name: 'Other Person' })) });
+    await expect(other.action(api.inbox.linearIssue.read, { workspaceId, actionId: 'linear-item-1' })).rejects.toThrow();
+    await expect(other.action(api.inbox.linearIssue.options, { workspaceId, actionId: 'linear-item-1' })).rejects.toThrow();
+    await expect(other.action(api.inbox.linearIssue.update, { workspaceId, actionId: 'linear-item-1', change: { field: 'priority', level: 1 } })).rejects.toThrow();
     expect(asked).toEqual([]);
+  });
+
+  it('lists what each property can be: statuses in Linear’s order, active people with the person first, labels without groups, projects still going', async () => {
+    const { account, workspaceId, answer, asked } = await setupIssue();
+    const label = (id: number, name: string, extra: object = {}) => ({ id: u(id), name, color: '#5e6ad2', isGroup: false, parent: null, ...extra });
+    answer({ status: 200, body: { data: {
+      viewer: { id: u(13) },
+      issue: { identifier: 'ENG-15', team: {
+        states: { nodes: [
+          { id: u(5), name: 'Done', type: 'completed', color: '#5e6ad2', position: 5 }, { id: u(2), name: 'In Review', type: 'started', color: '#5e6ad2', position: 3 },
+          { id: u(1), name: 'In Progress', type: 'started', color: '#f2c94c', position: 2 }, { id: u(3), name: 'Backlog', type: 'backlog', color: '#bec2c8', position: 0 },
+          { id: u(4), name: 'Todo', type: 'unstarted', color: '#e2e2e2', position: 1 },
+        ] },
+        members: { nodes: [
+          { id: u(11), name: 'sam', displayName: 'Sam Rivera', avatarUrl: null, active: true, app: false },
+          { id: u(12), name: 'gone', displayName: 'Former Member', avatarUrl: null, active: false, app: false },
+          { id: u(13), name: 'alex', displayName: 'Alex Kim', avatarUrl: 'https://example.com/a.png', active: true, app: false },
+          { id: u(14), name: 'bot', displayName: 'Some App', avatarUrl: null, active: true, app: true },
+        ] },
+        labels: { nodes: [label(21, 'Backend'), label(30, 'Type', { isGroup: true }), label(22, 'Bug', { parent: { id: u(30), name: 'Type' } })] },
+        projects: { nodes: [
+          { id: u(31), name: 'Checkout reliability', color: '#f2994a', status: { type: 'started' } },
+          { id: u(32), name: 'Old launch', color: '#4ea7fc', status: { type: 'completed' } },
+          { id: u(33), name: 'Billing', color: 'nope', status: { type: 'planned' } },
+        ] },
+      } },
+      issueLabels: { nodes: [label(21, 'Backend'), label(25, 'Accessibility', { color: '#26b5ce' })] },
+    } } });
+    const options = await account.action(api.inbox.linearIssue.options, { workspaceId, actionId: 'linear-item-1' });
+    expect(options.states.map(({ name }) => name)).toEqual(['Backlog', 'Todo', 'In Progress', 'In Review', 'Done']);
+    expect(options.people).toEqual([
+      { id: u(13), name: 'Alex Kim', avatarUrl: 'https://example.com/a.png', me: true }, { id: u(11), name: 'Sam Rivera', me: false },
+    ]);
+    expect(options.labels).toEqual([
+      { id: u(25), name: 'Accessibility', color: '#26b5ce' }, { id: u(21), name: 'Backend', color: '#5e6ad2' },
+      { id: u(22), name: 'Bug', color: '#5e6ad2', group: 'Type', groupId: u(30) },
+    ]);
+    expect(options.projects).toEqual([{ id: u(33), name: 'Billing' }, { id: u(31), name: 'Checkout reliability', color: '#f2994a' }]);
+    expect(asked.map(({ id }) => id)).toEqual(['ENG-15']);
+  });
+
+  it('changes one property at a time, as the person, on the issue the item names, and shows it as Linear has it after', async () => {
+    const { account, workspaceId, answer, asked } = await setupIssue();
+    const update = (change: object) => account.action(api.inbox.linearIssue.update, { workspaceId, actionId: 'linear-item-1', change: change as never });
+    answer({ status: 200, body: { data: { issueUpdate: { success: true, issue: { ...issue, state: { id: u(5), name: 'Done', type: 'completed', color: '#5e6ad2' } } } } } });
+    const after = await update({ field: 'state', id: u(5) });
+    expect(after.state).toEqual({ id: u(5), name: 'Done', type: 'completed', color: '#5e6ad2' });
+    await update({ field: 'priority', level: 0 });
+    await update({ field: 'assignee', id: null });
+    await update({ field: 'project', id: u(31) });
+    await update({ field: 'labels', add: [u(23)], remove: [u(22)] });
+    expect(asked.map(({ id, input }) => ({ id, input }))).toEqual([
+      { id: 'ENG-15', input: { stateId: u(5) } },
+      { id: 'ENG-15', input: { priority: 0 } },
+      { id: 'ENG-15', input: { assigneeId: null } },
+      { id: 'ENG-15', input: { projectId: u(31) } },
+      { id: 'ENG-15', input: { addedLabelIds: [u(23)], removedLabelIds: [u(22)] } },
+    ]);
+    expect(asked.every(({ query }) => query.includes('issueUpdate(id: $id, input: $input)'))).toBe(true);
+  });
+
+  it('refuses a change Linear wouldn’t take, says why, and never sends a write twice', async () => {
+    const { account, workspaceId, answer, asked } = await setupIssue();
+    const update = (change: object) => account.action(api.inbox.linearIssue.update, { workspaceId, actionId: 'linear-item-1', change: change as never });
+    // Not one of Linear's ids, or not a priority: refused before Linear is asked.
+    await expect(update({ field: 'state', id: 'ENG-1' })).rejects.toThrow(/isn’t one of Linear’s choices/);
+    await expect(update({ field: 'priority', level: 7 })).rejects.toThrow(/No priority, Urgent, High, Medium and Low/);
+    await expect(update({ field: 'labels', add: [], remove: [] })).rejects.toThrow(/Choose the labels/);
+    expect(asked).toEqual([]);
+
+    answer({ status: 403, body: { errors: [{ message: 'Forbidden' }] } });
+    await expect(update({ field: 'priority', level: 1 })).rejects.toThrow(/key can’t change issues/);
+    answer({ status: 200, body: { data: null, errors: [{ message: 'Not allowed', extensions: { type: 'forbidden' } }] } });
+    await expect(update({ field: 'priority', level: 1 })).rejects.toThrow(/key can’t change issues/);
+    answer({ status: 200, body: { data: null, errors: [{ message: 'Argument Validation Error', extensions: { userPresentableMessage: 'Only one label from a group can be applied.' } }] } });
+    await expect(update({ field: 'labels', add: [u(23)], remove: [] })).rejects.toThrow('Linear didn’t make the change. Linear says: Only one label from a group can be applied.');
+    answer({ status: 200, body: { data: { issueUpdate: { success: false, issue: null } } } });
+    await expect(update({ field: 'priority', level: 1 })).rejects.toThrow(/Linear didn’t make the change/);
+    const before = asked.length;
+    answer({ status: 503, body: { errors: [{ message: 'Unavailable' }] } });
+    await expect(update({ field: 'priority', level: 1 })).rejects.toThrow(/Linear didn’t answer/);
+    expect(asked.length).toBe(before + 1);
+  });
+});
+
+describe('Changing a Linear issue from the item, before Linear answers', () => {
+  const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const options = {
+    states: [{ id: u(1), name: 'Todo', type: 'unstarted' as const }, { id: u(2), name: 'Done', type: 'completed' as const, color: '#5e6ad2' }],
+    people: [{ id: u(11), name: 'Sam Rivera', me: true }],
+    labels: [
+      { id: u(21), name: 'Backend' }, { id: u(22), name: 'Bug', group: 'Type', groupId: u(30) }, { id: u(23), name: 'Feature', group: 'Type', groupId: u(30) },
+    ],
+    projects: [{ id: u(31), name: 'Checkout reliability' }],
+  };
+  const issue = {
+    key: 'ENG-15', title: 'Checkout retry', url: 'https://linear.app/acme/issue/ENG-15',
+    state: { id: u(1), name: 'Todo', type: 'unstarted' as const }, priority: { level: 2 as const, label: 'High' },
+    labels: [{ id: u(21), name: 'Backend' }, { id: u(22), name: 'Bug', group: 'Type' }], assignee: { id: u(11), name: 'Sam Rivera' },
+  };
+
+  it('shows each change at once, and leaves the issue as it was for a choice it doesn’t know', () => {
+    expect(applyLinearChange(issue, { field: 'state', id: u(2) }, options).state).toEqual(options.states[1]);
+    expect(applyLinearChange(issue, { field: 'state', id: u(9) }, options)).toBe(issue);
+    expect(applyLinearChange(issue, { field: 'priority', level: 0 }, options)).not.toHaveProperty('priority');
+    expect(applyLinearChange(issue, { field: 'priority', level: 1 }, options).priority).toEqual({ level: 1, label: 'Urgent' });
+    expect(applyLinearChange(issue, { field: 'assignee', id: null }, options)).not.toHaveProperty('assignee');
+    expect(applyLinearChange(issue, { field: 'project', id: u(31) }, options).project).toEqual({ id: u(31), name: 'Checkout reliability' });
+    expect(applyLinearChange(issue, { field: 'labels', add: [u(23)], remove: [u(22)] }, options).labels.map(({ name }) => name)).toEqual(['Backend', 'Feature']);
+  });
+
+  it('keeps one label per group, as Linear does, and unchecks a label that’s on', () => {
+    expect(linearLabelChange(issue, options, u(23))).toEqual({ field: 'labels', add: [u(23)], remove: [u(22)] });
+    expect(linearLabelChange(issue, options, u(22))).toEqual({ field: 'labels', add: [], remove: [u(22)] });
+    expect(linearLabelChange({ ...issue, labels: [] }, options, u(21))).toEqual({ field: 'labels', add: [u(21)], remove: [] });
+  });
+
+  it('reads the issue only for an issue the agent created or updated that went through', () => {
+    const item = { app: 'linear', type: 'issue_create', result: 'ok', refs: { issue: 'eng-15' } } as const;
+    expect(linearIssueKey(item)).toBe('ENG-15');
+    expect(linearIssueKey({ ...item, result: 'error' })).toBeUndefined();
+    expect(linearIssueKey({ ...item, type: 'comment' })).toBeUndefined();
+    expect(linearIssueKey({ ...item, refs: { issue: 'not a key' } })).toBeUndefined();
   });
 });
