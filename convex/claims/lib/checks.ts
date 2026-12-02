@@ -277,6 +277,9 @@ export async function ci(token: string, repo: string, sha: string, statementAt: 
   if (runs.status !== 200 && status.status !== 200) {
     return unavailable('no_access', 'The GitHub token can’t read CI results. Give it read access to Checks and Commit statuses.');
   }
+  // A fine-grained token often reads commit statuses but not check runs (GitHub Actions), or the other way round.
+  // Half of CI can still show a failure; it can never show that all of CI passed.
+  const unread = runs.status !== 200 ? 'check runs (GitHub Actions and other checks)' : status.status !== 200 ? 'commit statuses' : undefined;
   const short = sha.slice(0, 7);
   const failed: string[] = [];
   const pending: string[] = [];
@@ -308,6 +311,9 @@ export async function ci(token: string, repo: string, sha: string, statementAt: 
   if (failed.length) {
     return { state: 'fails', note: `CI failed on ${short}: ${failed.slice(0, 5).join(', ')}.`, evidence: [evidence('CI', `Failed: ${failed.slice(0, 5).join(', ')}`, url)],
       changedAt: latest(failedAt), changed: 'a failing check started' };
+  }
+  if (unread) {
+    return unavailable('no_access', `Reno’s GitHub connection can’t read the ${unread} on ${short}, so it can’t tell whether all of CI passed. Give it read access to ${unread.startsWith('check') ? 'Checks' : 'Commit statuses'}.`);
   }
   if (pending.length) return { state: 'pending', note: `CI is still running on ${short}.`, evidence: [evidence('CI', `Running: ${pending.slice(0, 5).join(', ')}`, url)] };
   if (passed) return { state: 'holds', evidence: [evidence('CI', `${passed} check${passed === 1 ? '' : 's'} passed on ${short}`, url)], since: latest(passedAt) };
