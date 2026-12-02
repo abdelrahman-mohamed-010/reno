@@ -71,13 +71,17 @@ export function NumberField({ label, description, value, min, max, onChange, err
 
 const providesOf = (context: FormContext) => context.triggerType ? nodeSpecs[context.triggerType].provides ?? [] : [];
 
-/** Your headline above Reno's message, with fields from the event. Clicking a field adds it at the end. */
+/** Your headline or custom format above Reno's message, with fields from the event. Clicking a field adds it at the end. */
 export function HeadlineField({ value, onChange, context }: { value: string; onChange: (value: string, coalesce: string) => void; context: FormContext }) {
-  const fields = fieldsFor(providesOf(context));
-  return <Field label="Headline" optional error={context.issues.note}
-    description="Shown first, in your words, such as who should look. Add a field and Reno fills it in when it sends.">
+  const provides = providesOf(context);
+  const fields = fieldsFor(provides);
+  const placeholder = provides.includes('session') && !provides.includes('item')
+    ? '{agent} finished on {repository} ({branch}) — {action_count} actions ({duration})'
+    : '{repository}: {title}';
+  return <Field label="Headline / custom intro" optional error={context.issues.note}
+    description="Shown first, in your words or format (multiple lines allowed). Add fields below and Reno fills them in when it sends.">
     <div className="grid gap-(--space-2)">
-      <Textarea rows={2} maxLength={280} value={value} placeholder="{repository}: {title}" onChange={(event) => onChange(event.currentTarget.value, 'note')}/>
+      <Textarea rows={3} maxLength={1000} value={value} placeholder={placeholder} onChange={(event) => onChange(event.currentTarget.value, 'note')}/>
       <div className="wfFieldChips" role="group" aria-label="Add a field">
         {fields.map((field) => <Hint key={field} label={messageFields[field].label}>
           <Button size="sm" variant="ghost" aria-label={`Add {${field}}: ${messageFields[field].label}`}
@@ -90,7 +94,7 @@ export function HeadlineField({ value, onChange, context }: { value: string; onC
 
 export function FormatField({ value, onChange }: { value: 'detailed' | 'short'; onChange: (value: 'detailed' | 'short') => void }) {
   return <ChoiceField label="Message" value={value} onChange={onChange}
-    description={value === 'short' ? 'One line and the link to it in Reno.' : 'Everything Reno knows: the evidence, the suggested correction, the summary.'}
+    description={value === 'short' ? 'One line and the link to it in Reno.' : 'Everything Reno knows: the evidence, the suggested correction, the session timeline, or the digest.'}
     options={[{ value: 'detailed', label: 'Detailed' }, { value: 'short', label: 'Short' }]}/>;
 }
 
@@ -105,8 +109,14 @@ const sampleBody: Record<'claim' | 'item' | 'session' | 'schedule', { detailed: 
     short: ['Acme · Force-pushed a branch · acme/web'],
   },
   session: {
-    detailed: ['Acme · Session summary', '3 actions reached shared tools (github: 2, slack: 1).'],
-    short: ['Acme · Session summary: 3 actions reached shared tools (github: 2, slack: 1).'],
+    detailed: [
+      'Acme · Session summary · Claude Code · acme/web (fix/checkout) · 18m',
+      '3 actions reached shared tools (GitHub: 1, Slack: 1, Linear: 1) · 1 needs attention.',
+      '• 09:39 · Opened pull request #318 · acme/web#318 · Reviewed',
+      '• 09:42 · Sent a message in #customers · Needs attention (Sensitive channels)',
+      '• 09:43 · Updated ENG-214 · Reviewed',
+    ],
+    short: ['Acme · Session summary (acme/web (fix/checkout)): 3 actions reached shared tools (GitHub: 1, Slack: 1, Linear: 1) · 1 needs attention.'],
   },
   schedule: {
     detailed: ['Acme · Digest for the last 24 hours', 'Agents took 12 actions in shared tools (github: 8, slack: 4).', '2 need attention:', '• Force-pushed a branch · acme/web', '1 message had a claim that didn’t match.'],

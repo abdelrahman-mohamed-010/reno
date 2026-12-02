@@ -1386,6 +1386,48 @@ describe('your own message text', () => {
     const broken = await workflow(line([node('t', 'trigger.schedule'), node('s', 'act.slack', { to: channel, note: 'About {claim}' })]), { enabled: false });
     await expect(account.mutation(api.workflows.manage.setEnabled, { workspaceId, id: broken, enabled: true })).rejects.toThrow('{claim} needs a claim');
   });
+
+  it('sends a chronological session timeline to Slack with custom multi-line session fields', async () => {
+    const { connect, workflow, dispatch, runAll, fake, t, user, workspaceId } = await setup();
+    await connect('slack');
+    const startedAt = Date.parse('2026-12-01T09:00:00Z');
+    const endedAt = Date.parse('2026-12-01T10:30:00Z');
+    await workflow(line([
+      node('t', 'trigger.session_ended'),
+      node('w', 'logic.wait', { amount: 30, unit: 'minutes' }),
+      node('s', 'act.slack', {
+        to: channel,
+        quietHours: 'send',
+        note: 'Session report · {agent}\nRepo: {repository} ({branch}) · {duration} · {action_count} actions ({attention_count} flagged)',
+        format: 'detailed',
+      }),
+    ]));
+    await t.run(async (ctx) => {
+      await ctx.db.insert('sessions', { userId: user, workspaceId, id: 'session-report', repo, branch: 'fix/checkout', startedAt, endedAt });
+      await ctx.db.insert('actions', {
+        userId: user, workspaceId, id: 'pr-318', sessionId: 'session-report', at: Date.parse('2026-12-01T09:39:00Z'),
+        app: 'github', type: 'pr_open', title: 'Opened pull request #318', destination: 'acme/web#318', result: 'ok',
+        tool: 'gh pr create', reviewed: true, refs: { repo, pr: 318, url: 'https://github.com/acme/web/pull/318' },
+      });
+      await ctx.db.insert('actions', {
+        userId: user, workspaceId, id: 'slack-cust', sessionId: 'session-report', at: Date.parse('2026-12-01T09:42:00Z'),
+        app: 'slack', type: 'message', title: 'Sent a message in #customers', destination: '#customers', result: 'ok',
+        tool: 'mcp__slack__send_message', refs: { repo },
+        workflowFlag: { workflowId: 'wf-1', name: 'Sensitive channels', at: Date.parse('2026-12-01T09:42:01Z') },
+      });
+    });
+    await dispatch({ type: 'session', sessionId: 'session-report' });
+    await runAll();
+    const sent = fake.slack.find(({ channel: where }) => where === channel.id);
+    expect(sent).toBeDefined();
+    const text = String(sent!.text);
+    expect(text).toContain('Session report · Claude Code\nRepo: acme/web (fix/checkout) · 1h 30m · 2 actions (1 flagged)');
+    expect(text).toContain('Acme · Session summary · Claude Code · acme/web (fix/checkout) · 1h 30m');
+    expect(text).toContain('2 actions reached shared tools (GitHub: 1, Slack: 1) · 1 needs attention.');
+    expect(text).toContain('Opened pull request #318 · acme/web#318 · Reviewed');
+    expect(text).toContain('Sent a message in #customers · Needs attention (Sensitive channels)');
+    expect(JSON.stringify(sent!.blocks)).toContain('https://github.com/acme/web/pull/318');
+  });
 });
 
 describe('only once per…', () => {

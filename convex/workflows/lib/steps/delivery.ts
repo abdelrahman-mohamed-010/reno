@@ -5,8 +5,9 @@ import type { ActionCtx } from '../../../_generated/server';
 import { internal } from '../../../_generated/api';
 import type { Doc } from '../../../_generated/dataModel';
 import {
-  agentName, claimStateLabels, databaseLabel, operationLabel, displayTitle, eventActionId, eventTopic, fillMessage, providerNames, quietHours,
-  type Action, type MessageValues, type Provider, type ReaderTime, type Settings,
+  agentName, attentionReason, claimStateLabels, databaseLabel, displayTitle, eventActionId, eventTopic, fillMessage, formatSessionDuration,
+  operationLabel, providerNames, quietHours,
+  type Action, type MessageValues, type Provider, type ReaderTime, type Session, type Settings,
 } from '../../../../packages/core/index';
 import { correctionFor } from '../../../claims/lib/correction';
 import type { EmailSender } from '../../../integrations/providers/resend';
@@ -26,6 +27,8 @@ export type DeliveryData = {
   slack: Pick<Doc<'integrations'>, '_id' | 'encryptedToken' | 'team' | 'error'> | null;
   /** The session's actions, or the digest period's. */
   actions: Action[]; partial: boolean;
+  /** The session associated with this event, when there is one. */
+  session?: Pick<Session, 'repo' | 'branch' | 'folder' | 'startedAt' | 'endedAt'>;
   /** What checks earlier in the run found, in the order they ran. */
   findings: string[];
   /** How the person reads times: a correction names when the message was posted only when the workspace has a time zone. */
@@ -51,7 +54,8 @@ function compose(context: RunContext, data: DeliveryData): Message | string {
       if (!item?.sentryOutcome?.events || item.reviewed) return 'The Sentry issue was reviewed or is quiet again, so there was nothing to send.';
       return itemMessage(data.name, item);
     case 'session':
-      return sessionMessage(data.name, run.event.sessionId, data.actions) ?? 'Nothing reached shared tools in this session, so there was nothing to send.';
+      return sessionMessage(data.name, run.event.sessionId, data.actions, { session: subject?.session ?? data.session, time: data.time })
+        ?? 'Nothing reached shared tools in this session, so there was nothing to send.';
     case 'schedule':
       return digestMessage(data.name, data.actions, period(run.event.since, run.event.at), data.partial);
   }
@@ -61,11 +65,18 @@ function compose(context: RunContext, data: DeliveryData): Message | string {
 function messageValues({ run, subject }: RunContext, data: DeliveryData): MessageValues {
   const item = subject?.item;
   const claim = subject?.claim;
+  const session = subject?.session ?? data.session;
+  const isSession = run.event.type === 'session';
+  const sessionAgents = isSession ? [...new Set(data.actions.map((action) => agentName(action)))].join(', ') || undefined : undefined;
   return {
     workflow: run.workflowName, workspace: data.name,
     app: item && (item.app === 'database' ? databaseLabel(item.refs) : item.app === 'operations' ? operationLabel(item.refs) : providerNames[item.app as Provider] ?? 'another app'), title: item && displayTitle(item), where: item?.destination || undefined,
-    repository: item?.refs.repo ?? claim?.checks.find((check) => check.args.repo)?.args.repo,
-    agent: item && agentName(item),
+    repository: item?.refs.repo ?? claim?.checks.find((check) => check.args.repo)?.args.repo ?? session?.repo ?? session?.folder,
+    agent: item ? agentName(item) : sessionAgents,
+    branch: item?.refs.branch ?? session?.branch,
+    action_count: isSession ? String(data.actions.length) : undefined,
+    attention_count: isSession ? String(data.actions.filter((action) => Boolean(attentionReason(action))).length) : undefined,
+    duration: isSession ? formatSessionDuration(session?.startedAt, session?.endedAt) : undefined,
     claim: claim?.quote, result: claim && claimStateLabels[claim.state], correction: claim && correctionFor(claim, data.time),
   };
 }
