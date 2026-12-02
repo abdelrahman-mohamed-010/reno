@@ -30,6 +30,22 @@ export function slackPermalinkTarget(value?: string): SlackMessageTarget | undef
   } catch { /* Not a Slack permalink. */ }
 }
 
+/** Slack's names for the emoji people react with most, as the emoji. Any other name is shown as Slack writes it. */
+const emojiNames: Record<string, string> = {
+  white_check_mark: '✅', heavy_check_mark: '✔️', ballot_box_with_check: '☑️', x: '❌', heavy_multiplication_x: '✖️', warning: '⚠️',
+  '+1': '👍', thumbsup: '👍', '-1': '👎', thumbsdown: '👎', eyes: '👀', tada: '🎉', rocket: '🚀', heart: '❤️', fire: '🔥',
+  raised_hands: '🙌', pray: '🙏', clap: '👏', ok_hand: '👌', muscle: '💪', wave: '👋', '100': '💯', star: '⭐', sparkles: '✨',
+  thinking_face: '🤔', joy: '😂', smile: '😄', slightly_smiling_face: '🙂', hourglass: '⌛', hourglass_flowing_sand: '⏳',
+  memo: '📝', bug: '🐛', ship: '🚢', rotating_light: '🚨', no_entry: '⛔', question: '❓', exclamation: '❗', bulb: '💡', pushpin: '📌',
+};
+
+/** A reaction's emoji from its Slack name ("white_check_mark" → ✅); a custom one stays `:shipit:`. */
+export function emojiText(name?: string) {
+  if (!name || !/^[\w+'-]{1,80}(?:::skin-tone-\d)?$/.test(name)) return undefined;
+  const base = name.replace(/::skin-tone-\d$/, '');
+  return emojiNames[base] ?? `:${base}:`;
+}
+
 /** The one user scope Reno needs. It can't be narrowed: it also lets a token post as the person. */
 export const slackWriteScope = 'chat:write';
 /** Optional user scopes, only for editing: reading a message first so an edit never overwrites newer text. */

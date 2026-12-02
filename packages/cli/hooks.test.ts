@@ -908,3 +908,25 @@ describe('collector: a push whose output was hidden', () => {
   });
 });
 
+describe('collector: what a pull request edit changed, and a Slack reaction’s emoji', () => {
+  const shell = (command: string) => normalizeAll({ hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Bash', tool_use_id: command, tool_input: { command } })[0].record;
+  const mcp = (tool_name: string, tool_input: object) => normalize({ hook_event_name: 'PostToolUse', session_id: 's', tool_name, tool_use_id: 'm', tool_input })!.record;
+
+  it('says when only the description or only the title changed', () => {
+    expect(classify(shell('gh pr edit 24 --body-file body.md'))).toMatchObject({ type: 'pr_edit', title: 'Updated the description of #24' });
+    const renamed = shell('gh pr edit 24 --title "Retry once"');
+    expect(classify(renamed)).toMatchObject({ type: 'pr_edit', title: 'Renamed #24', destination: 'PR #24' });
+    expect(renamed.content).toBe('Retry once');
+    expect(classify(shell('gh pr edit 24 --title "Retry once" --add-label bug'))?.title).toBe('Edited pull request #24');
+    const update = (input: object) => classify(mcp('mcp__github__update_pull_request', { owner: 'acme', repo: 'web', pullNumber: 24, ...input }))?.title;
+    expect(update({ body: 'Retries once.' })).toBe('Updated the description of #24');
+    expect(update({ title: 'Retry once' })).toBe('Renamed #24');
+    expect(update({ title: 'Retry once', body: 'Retries once.' })).toBe('Edited pull request #24');
+  });
+
+  it('names a Slack reaction by its emoji', () => {
+    const reacted = mcp('mcp__claude_ai_Slack__slack_add_reaction', { channel_id: 'C0ACMEWEB01', message_ts: '1795000000.000100', emoji: 'white_check_mark' });
+    expect(reacted.command).toBe('emoji=white_check_mark');
+    expect(classify(reacted)).toMatchObject({ app: 'slack', type: 'add_reaction', title: 'Reacted ✅ on a Slack message', destination: 'C0ACMEWEB01' });
+  });
+});
