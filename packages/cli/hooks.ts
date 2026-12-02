@@ -64,6 +64,8 @@ function pullRequestText(input: Record<string, unknown>, source: string | undefi
 }
 
 const string = (value: unknown) => typeof value === 'string' ? value : undefined;
+/** `changes=title,body`: names passed on in a capture's `command`. Empty when there are none. */
+const listed = (key: string, names: string[]) => names.length ? `${key}=${names.join(',')}` : '';
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const numericId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : string(value);
@@ -380,6 +382,9 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     typeof input.event === 'string' && /^[A-Z_]{1,40}$/i.test(input.event) ? `event=${input.event}` : '',
     typeof input.state === 'string' && /^(?:open|closed)$/.test(input.state) ? `state=${input.state}` : '',
     input.reaction !== undefined && input.body === undefined ? 'reaction' : '',
+    // What an edit to a pull request changed, so "Renamed #24" or "Updated the description of #24" can say so.
+    /update_pull_request$/i.test(tool ?? '') ? listed('changes', ['title', 'body', 'base', 'draft', 'state', 'maintainer_can_modify', 'reviewers']
+      .filter((key) => input[key] !== undefined)) : '',
   ].filter(Boolean).join(' ') || undefined : undefined;
   // An issue named by number (#12), as GitHub's tools take it, or the number GitHub gave a new issue.
   const githubIssue = githubTool && Number.isSafeInteger(input.issue_number) ? `#${input.issue_number}`

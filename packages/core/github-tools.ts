@@ -49,6 +49,11 @@ export function githubToolAction(name: string, event: Pick<Capture, 'refs' | 'co
     case 'update_pull_request':
       if (operation.state === 'closed') return named('pr_close', pr ? `Closed pull request ${pr}` : 'Closed a pull request', 'Tried to close a pull request');
       if (operation.state === 'open') return named('pr_reopen', pr ? `Reopened pull request ${pr}` : 'Reopened a pull request', 'Tried to reopen a pull request');
+      // Only the description, or only the title (the collector lists what the call changed: `changes=body`).
+      if (operation.changes === 'body') {
+        return named('update_pull_request', pr ? `Updated the description of ${pr}` : 'Updated a pull request’s description', 'Tried to update a pull request’s description');
+      }
+      if (operation.changes === 'title') return named('update_pull_request', pr ? `Renamed ${pr}` : 'Renamed a pull request', 'Tried to rename a pull request');
       return named('update_pull_request', pr ? `Edited pull request ${pr}` : 'Edited a pull request', 'Tried to edit a pull request');
     case 'merge_pull_request': return named('pr_merge', pr ? `Merged pull request ${pr}` : 'Merged a pull request', 'Tried to merge a pull request');
     case 'update_pull_request_branch': return named('pr_update_branch', `Updated the branch of${on(pr) || ' a pull request'}`, 'Tried to update a pull request’s branch');
