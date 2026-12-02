@@ -386,6 +386,10 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
     /update_pull_request$/i.test(tool ?? '') ? listed('changes', ['title', 'body', 'base', 'draft', 'state', 'maintainer_can_modify', 'reviewers']
       .filter((key) => input[key] !== undefined)) : '',
   ].filter(Boolean).join(' ') || undefined : undefined;
+  // A Slack reaction's emoji ("white_check_mark"), for its title: "Reacted ✅ in #general".
+  const emoji = tool?.startsWith('mcp__') && /slack/i.test(tool) && /reaction/i.test(tool)
+    ? string(input.emoji ?? input.emoji_name ?? input.reaction ?? input.name)?.replace(/^:|:$/g, '') : undefined;
+  const slackOperation = emoji && /^[\w+'-]{1,80}(?:::skin-tone-\d)?$/.test(emoji) ? `emoji=${emoji}` : undefined;
   // An issue named by number (#12), as GitHub's tools take it, or the number GitHub gave a new issue.
   const githubIssue = githubTool && Number.isSafeInteger(input.issue_number) ? `#${input.issue_number}`
     : githubTool && /issue/i.test(tool ?? '') && Number.isSafeInteger(response.number) ? `#${response.number}` : undefined;
@@ -426,7 +430,7 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const failed = pushed?.rejected ? true : pushed?.updated ? false : callFailed;
   const resultUnsure = failed && !ownResult && remote !== undefined && shell?.write.last === false ? true : undefined;
   const sentryRefs = tool && sentryToolOperation(tool) ? sentryResolutionRefs(tool, input, response, failed) : undefined;
-  const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command ?? githubOperation,
+  const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command ?? githubOperation ?? slackOperation,
     destination: sentryRefs ? sentryRefs.issue : destination,
     result: kind === 'tool' ? failed ? 'error' : 'ok' : undefined,
     ...kind === 'tool' && resultUnsure && { resultUnsure },

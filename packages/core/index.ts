@@ -9,7 +9,7 @@ import type { ClaimState, ResolvedReason } from './claims';
 import { commentOperation, linearReviewComment, linearReviewSubmission, linearReviewTitle } from './comments';
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
-import type { SlackAccount } from './slack';
+import { emojiText, type SlackAccount } from './slack';
 import { reviewRequestTitle } from './write-checks';
 import { secretFormats, type SecretType } from './secrets';
 export type { Capture, Refs } from './capture-schema';
@@ -340,6 +340,14 @@ export function classify(event: Capture, overrides: Settings['overrides'] = []):
       // A bare channel ID isn't a readable place. Names are filled in when Slack is connected.
       const place = destination && !slackId.test(destination) ? destination : undefined;
       const failed = event.result === 'error';
+      // A reaction is an emoji on a message, not a message: "Reacted ✅ in #general". The collector passes its name.
+      if (app !== 'github' && /(?:^|_)reactions?(?:_|$)/.test(normalized)) {
+        const removed = /(?:^|_)(?:remove|delete)(?:_|$)/.test(normalized);
+        const emoji = emojiText(/(?:^|\s)emoji=(\S+)/.exec(event.command ?? '')?.[1]);
+        const where = place ? ` in ${place}` : app === 'slack' ? ' on a Slack message' : '';
+        if (failed) return make(app, normalized, removed ? 'Tried to remove a reaction' : 'Tried to react');
+        return make(app, normalized, removed ? `Removed the ${emoji ? `${emoji} ` : ''}reaction${where}` : `Reacted${emoji ? ` ${emoji}` : ''}${where}`);
+      }
       // A draft stays with the person until they send it, so nobody else has seen it.
       if (app === 'slack' && /^(?:send_message_draft|message_draft|draft_message|(?:create|save)_draft)$/.test(normalized)) {
         return make(app, 'message_draft', failed ? 'Tried to draft a Slack message' : place ? `Drafted a message for ${place}` : 'Drafted a Slack message');

@@ -42,7 +42,9 @@ export const saveNames = internalMutation({
       'Shared a file in Slack': `Shared a file ${person ? `with ${person}` : `in ${name}`}`,
       'Scheduled a Slack message': `Scheduled a message ${person ? `to ${person}` : `in ${name}`}`,
     };
-    const title = name ? renamed[item.title] ?? item.title : item.title;
+    // A reaction: "Reacted ✅ on a Slack message" → "Reacted ✅ in #general".
+    const reaction = /^(Reacted(?: \S+)?|Removed the (?:\S+ )?reaction) on a Slack message$/.exec(item.title);
+    const title = !name ? item.title : renamed[item.title] ?? (reaction ? `${reaction[1]} in ${person ? `a DM with ${person}` : name}` : item.title);
     const knownZones = new Map([...(item.slackNames?.zones ?? []), ...zones].map((zone) => [zone.id, zone]));
     await ctx.db.patch('actions', item._id, {
       slackNames: { channel: name, people: [...knownPeople.values()], ...knownZones.size ? { zones: [...knownZones.values()].slice(0, 20) } : {} },
