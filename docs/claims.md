@@ -426,7 +426,7 @@ claims.run (action: provider APIs, or AI for evidence review) ─▶ claims.reco
 - Mutations stay small and transactional. Network calls only happen in actions.
 - `claims.record` ignores results whose run number is behind the check's current run, so retried or late jobs can't overwrite newer state.
 - While a report waits for extraction, its text lives only in the job arguments. When no statement is found, nothing is stored.
-- Retention: statements follow the 7-day activity window, and conditions expire after 7 days. Retention cancels their jobs first.
+- Retention: statements follow the 14-day activity window, and conditions expire after 7 days. Retention cancels their jobs first.
 
 ## 13. Frontend
 

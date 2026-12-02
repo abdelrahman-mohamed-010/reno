@@ -150,9 +150,9 @@ describe('readiness', () => {
     expect(checkWorkflow(stop, everything)).toEqual([{ nodeId: 'm', message: 'Connect this step to the workflow, or delete it.' }]);
   });
 
-  it('limits waits to the seven days Reno keeps activity', () => {
+  it('limits waits to seven days', () => {
     const long = graph([node('t', 'trigger.action'), node('w', 'logic.wait', { amount: 8, unit: 'days' })], [edge('t', 'w')]);
-    expect(checkWorkflow(long, everything)).toEqual([{ nodeId: 'w', field: 'amount', message: 'Wait at most 7 days. Reno keeps activity for 7 days.' }]);
+    expect(checkWorkflow(long, everything)).toEqual([{ nodeId: 'w', field: 'amount', message: 'Wait at most 7 days.' }]);
   });
 
   /** What a person picks or types for each kind of rule. */

@@ -79,7 +79,7 @@ export default defineSchema({
     .index('by_user_action_archive', ['userId', 'actionId', 'archivedAt'])
     .index('by_user_id', ['userId', 'id']).index('by_user_share', ['userId', 'shareKey']).index('by_at', ['at']),
   // "Was Reno right?" on claims that didn't match: how Reno measures its own accuracy. No message text, quote or names.
-  // Retention doesn't remove these (no `by_at` index): the answers outlive the 7-day activity window on purpose.
+  // Retention doesn't remove these (no `by_at` index): the answers outlive the 14-day activity window on purpose.
   claimFeedback: defineTable({
     userId: v.string(), workspaceId, actionId: v.string(), statementId: v.string(), shareKey: v.string(),
     // The check that didn't match ('pr.merged'), the verdict rated, and how long after the message Reno first looked.

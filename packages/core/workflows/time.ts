@@ -86,5 +86,5 @@ export function previousScheduledRun(schedule: Schedule, at: number) {
 
 export const waitDuration = ({ amount, unit }: { amount: number; unit: 'minutes' | 'hours' | 'days' }) =>
   amount * (unit === 'minutes' ? minute : unit === 'hours' ? 60 * minute : day);
-/** Reno keeps activity for seven days, so a longer wait would find nothing to act on. */
+/** The longest a step waits: well within the time Reno keeps activity, so what it waited for is still there. */
 export const maxWait = 7 * day;

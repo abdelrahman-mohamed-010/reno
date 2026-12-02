@@ -152,8 +152,9 @@ export function viewQuery(search: URLSearchParams | string) {
   return new URLSearchParams(entries).toString();
 }
 
-/** How long Reno keeps captured activity, then deletes it. */
-export const activityRetention = 7 * 24 * 60 * 60 * 1000;
+/** How many days Reno keeps captured activity (actions, claims, sessions), then deletes it. Run history stays a day longer. */
+export const retentionDays = 14;
+export const activityRetention = retentionDays * 24 * 60 * 60 * 1000;
 /** The last time a snoozed item can come back: retention runs in a sweep every half hour, so an hour early. */
 export const snoozeLimit = (at: number) => at + activityRetention - 60 * 60 * 1000;
 
