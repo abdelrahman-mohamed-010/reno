@@ -39,7 +39,7 @@ export const refs = v.object({ repo: text, pr: v.optional(v.number()), commit: t
 export const capture = v.object({
   id: v.string(), sessionId: v.string(), kind: v.union(v.literal('start'), v.literal('tool'), v.literal('stop'), v.literal('report'), v.literal('end')),
   at: v.number(), tool: text, command: text, repo: text, branch: text, folder: text, content: text, destination: text,
-  error: text, result: v.optional(result), refs, agent: v.optional(markedAgent),
+  error: text, result: v.optional(result), resultUnsure: v.optional(v.boolean()), refs, agent: v.optional(markedAgent),
 });
 // Retired claims feature. Its rows stay valid until the 14-day retention removes them; nothing writes them now.
 const legacyVerdict = v.union(v.literal('verified'), v.literal('pending'), v.literal('missing'), v.literal('failed'), v.literal('contradicted'), v.literal('unknown'));
@@ -83,6 +83,9 @@ export const action = v.object({
   title: v.string(), type: v.string(), destination: v.string(), tool: v.string(), result,
   content: text, error: text, refs, reviewed: v.optional(v.boolean()), sentryOutcome: v.optional(sentryOutcome), reviewRequested: v.optional(v.boolean()),
   claimState: v.optional(claimState), claimAttention: v.optional(v.boolean()), claimCount: v.optional(v.number()), claimNote: text,
+  // When the call failed: Reno can't tell it was this write, the agent redid it, or GitHub showed it done (core write-checks.ts).
+  resultUnsure: v.optional(v.boolean()), redoneBy: v.optional(v.object({ actionId: v.string(), at: v.number() })),
+  githubConfirmed: v.optional(v.object({ at: v.number(), note: v.string() })),
   // Every claim alarm on the item resolved (true now, holding again, …): `claimState` keeps the "as said" verdict as history.
   claimResolved: v.optional(v.object({ at: v.number(), reason: resolvedReason })),
   // The AI was busy or unreachable: when the read is tried again, and why ("Google Gemini is busy right now").

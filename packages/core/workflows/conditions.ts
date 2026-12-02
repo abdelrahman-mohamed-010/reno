@@ -3,6 +3,7 @@ import { actionCaptureRule, type CaptureRule } from '../capture-rules';
 import type { ClaimCheck, ClaimState } from '../claims';
 import { attentionReason, slackMentions } from '../notifications';
 import { slackConversation } from '../slack';
+import { failureStands } from '../write-checks';
 import type { Action } from '../index';
 import type { Condition, ConditionField, ConditionRule, EventSubject, WorkflowAgent, WorkflowApp } from './nodes';
 import type { WorkflowEvent, WorkflowNode } from './schema';
@@ -10,6 +11,8 @@ import type { WorkflowEvent, WorkflowNode } from './schema';
 /** What Reno knows about the event when a step runs. Missing facts never match a rule. */
 export type WorkflowFacts = {
   app?: WorkflowApp; category?: CaptureRule; result?: 'ok' | 'error'; agent?: WorkflowAgent;
+  /** A failed write that still stands: Reno is sure it failed, and the agent didn't do it again (write-checks.ts). */
+  writeFailed?: boolean;
   /** The item's repository, and the ones its claim is about: a Slack message saying "acme/web#42 is merged" is about acme/web. */
   repositories?: string[];
   /** The branch a push went to. */
@@ -24,7 +27,7 @@ export type WorkflowFacts = {
   claimState?: ClaimState; failedChecks?: string[]; needsAttention?: boolean; reviewed?: boolean; quietHours: boolean;
 };
 
-type FactItem = Pick<Action, 'app' | 'type' | 'title' | 'destination' | 'result' | 'agent' | 'refs' | 'content' | 'slackNames' | 'reviewed' |
+type FactItem = Pick<Action, 'app' | 'type' | 'title' | 'destination' | 'result' | 'resultUnsure' | 'redoneBy' | 'agent' | 'refs' | 'content' | 'slackNames' | 'reviewed' |
   'sentryOutcome' | 'reviewRequested' | 'claimState' | 'claimAttention' | 'workflowFlag'>;
 
 export function workflowFacts({ item, claim, quiet }: {
@@ -39,7 +42,7 @@ export function workflowFacts({ item, claim, quiet }: {
     quietHours: quiet,
     ...repositories.length ? { repositories } : {},
     ...item && {
-      app: item.app, category: actionCaptureRule(item), result: item.result, agent: item.agent ?? 'claude',
+      app: item.app, category: actionCaptureRule(item), result: item.result, writeFailed: failureStands(item), agent: item.agent ?? 'claude',
       needsAttention: Boolean(attentionReason(item as Action)), reviewed: Boolean(item.reviewed),
       ...item.refs.branch && { branch: item.refs.branch.toLowerCase() },
       ...item.content !== undefined && { text: item.content },
@@ -156,7 +159,7 @@ export function triggerMatches(trigger: WorkflowNode, event: WorkflowEvent, fact
       return event.type === 'action' && inList(trigger.settings.apps, facts.app) &&
         inList(trigger.settings.categories, facts.category) && inList(trigger.settings.agents, facts.agent);
     case 'trigger.write_failed':
-      return event.type === 'action' && facts.result === 'error' && inList(trigger.settings.apps, facts.app);
+      return event.type === 'action' && facts.result === 'error' && facts.writeFailed !== false && inList(trigger.settings.apps, facts.app);
     case 'trigger.claim_false':
       return event.type === 'claim' && (event.state === 'false' || (trigger.settings.alsoWhenItBreaks && event.state === 'broke_later'));
     case 'trigger.claim_broke':

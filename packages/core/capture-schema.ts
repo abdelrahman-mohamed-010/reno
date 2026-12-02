@@ -35,6 +35,8 @@ export const captureSchema = z.object({
   tool: z.string().max(180).optional(), command: z.string().max(250).optional(),
   repo: z.string().max(160).optional(), branch: z.string().max(160).optional(), folder: z.string().max(120).optional(),
   result: z.enum(['ok', 'error']).optional(), content: z.string().max(contentLimit).optional(),
+  // The call failed, but a command after this write may be what failed: Reno can't tell (write-checks.ts).
+  resultUnsure: z.boolean().optional(),
   destination: z.string().max(180).optional(), error: z.string().max(500).optional(),
   refs: refsSchema.default({}),
   // Which agent acted. Absent means Claude Code.

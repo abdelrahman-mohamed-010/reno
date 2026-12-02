@@ -10,7 +10,9 @@ import { commentOperation, linearReviewComment, linearReviewSubmission, linearRe
 import { attentionReason, type ActivityNotifications, type SlackChannel } from './notifications';
 import { sentryToolOperation, type SentryConnection, type SentryOutcome } from './sentry';
 import type { SlackAccount } from './slack';
+import { reviewRequestTitle } from './write-checks';
 export type { Capture, Refs } from './capture-schema';
+export * from './write-checks';
 export { shellWrite, shellWrites, type ShellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
@@ -59,6 +61,12 @@ export type Action = ActionData & {
   live?: LiveState;
   /** On the agent's own delete of a captured comment: the item whose comment it deleted. */
   deletes?: { actionId: string };
+  /** The call failed, but not necessarily this write: a later command in the same call may have (write-checks.ts). */
+  resultUnsure?: boolean;
+  /** The agent did this failed write again, and it worked: that item, and when. */
+  redoneBy?: { actionId: string; at: number };
+  /** For a write Reno couldn't tell about: what GitHub showed when Reno looked (`at`), so it counts as done. */
+  githubConfirmed?: { at: number; note: string };
   commentEdit?: { at: number; body: string };
   agentEdit?: { revision?: string; at: number; tool: string; sessionId: string; original?: string };
   agent?: MarkedAgent;
@@ -226,10 +234,7 @@ function shellTitle(type: string, title: string, event: Capture) {
     case 'pr_merge': return pr ? `Merged pull request ${pr}` : title;
     case 'pr_close': return pr ? `Closed pull request ${pr}` : title;
     case 'pr_ready': return pr ? `Marked ${pr} ready for review` : title;
-    case 'review_request': {
-      const who = event.refs.reviewers?.length ? ` from ${event.refs.reviewers.join(', ')}` : '';
-      return `Requested a review${who}${pr ? ` on ${pr}` : ''}`;
-    }
+    case 'review_request': return reviewRequestTitle(event.refs);
     case 'pr_review': return pr ? `${title.replace(/ a pull request$/, '')} ${pr}` : title;
     default: return title;
   }

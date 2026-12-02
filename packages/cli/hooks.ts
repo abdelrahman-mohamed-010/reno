@@ -387,13 +387,16 @@ function normalizeOne(data: z.infer<typeof hook>, at: number, shell?: { write: S
   const callFailed = event === 'PostToolUseFailure' || response.isError === true || response.ok === false || response.success === false ||
     Array.isArray(response.errors) && response.errors.length > 0 ||
     mutation.success === false || (typeof response.exitCode === 'number' && response.exitCode !== 0);
-  // A push says itself whether it worked, whatever the rest of the command did. Other writes keep the call's result:
-  // Reno can't tell which command in it failed.
+  // A push says itself whether it worked, whatever the rest of the command did. Other writes keep the call's result,
+  // which is surely theirs only when nothing ran after them: otherwise a later command may be what failed.
+  const ownResult = Boolean(pushed?.rejected || pushed?.updated);
   const failed = pushed?.rejected ? true : pushed?.updated ? false : callFailed;
+  const resultUnsure = failed && !ownResult && remote !== undefined && shell?.write.last === false ? true : undefined;
   const sentryRefs = tool && sentryToolOperation(tool) ? sentryResolutionRefs(tool, input, response, failed) : undefined;
   const base = { id, sessionId: session_id, at, kind, tool, refs: sentryRefs ?? refs, command: remote?.command ?? githubOperation,
     destination: sentryRefs ? sentryRefs.issue : destination,
     result: kind === 'tool' ? failed ? 'error' : 'ok' : undefined,
+    ...kind === 'tool' && resultUnsure && { resultUnsure },
   } satisfies Capture;
   const real = classify(base);
   const comment = real && (real.app === 'github' || real.app === 'linear') && commentOperation(real)

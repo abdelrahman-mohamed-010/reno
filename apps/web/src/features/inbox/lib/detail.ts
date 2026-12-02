@@ -6,7 +6,7 @@ import { agoOf, timeOf } from '@/lib/format';
 import { resolvedLabel, type ActionClaims, type EarlierClaims } from './claims';
 
 type Clock = (at: number) => string;
-type Item = Pick<Action, 'app' | 'type' | 'title' | 'destination' | 'result' | 'refs' | 'slackNames' | 'undone' | 'live' | 'reviewed' | 'snoozed'>;
+type Item = Pick<Action, 'app' | 'type' | 'title' | 'destination' | 'result' | 'resultUnsure' | 'redoneBy' | 'refs' | 'slackNames' | 'undone' | 'live' | 'reviewed' | 'snoozed'>;
 
 const slackMessage = (item: Pick<Action, 'app' | 'type'>) => item.app === 'slack' && item.type === 'message';
 /** A Slack conversation ID's kind: D is a direct message, C a channel, G a private channel or a group DM. */
@@ -69,6 +69,14 @@ export type StatusLine = { tone: 'ok' | 'bad' | 'warn' | 'mute'; icon: IconName;
  */
 export function statusLine(item: Item, { now = Date.now(), clock = timeOf, looking = false }: { now?: number; clock?: Clock; looking?: boolean } = {}): StatusLine {
   const { done, tried } = verbs(item);
+  // The agent did it again and it worked: this attempt is history (core write-checks.ts).
+  if (item.result !== 'ok' && item.redoneBy) {
+    return { tone: 'mute', icon: 'redo', text: `Failed, then done again at ${clock(item.redoneBy.at)}`, link: { label: 'See the retry', actionId: item.redoneBy.actionId } };
+  }
+  // The call failed after this command ran: the failure may belong to a later command in it.
+  if (item.result !== 'ok' && item.resultUnsure) {
+    return { tone: 'mute', icon: 'help', text: 'Reno can’t tell whether it went through: a later command in the same call failed' };
+  }
   if (item.result !== 'ok') {
     // The title already says it was an attempt ("Tried to push to GitHub"): say only how it ended.
     const text = !tried || /^(?:Tried|Attempted)\b/.test(item.title) ? 'Failed' : `${tried} · failed`;
@@ -189,8 +197,13 @@ export type HistoryEntry = { key: string; icon: IconName; text: string; link?: {
  * What happened to the record after it was captured, besides how it is now (the status line says that): the agent's
  * own edits, and what an earlier version said; your edits in Reno; and, on the agent's delete, what it deleted.
  */
-export function historyOf(item: Pick<Action, 'agentEdit' | 'commentEdit' | 'deletes'>, earlier: EarlierClaims = [], clock: Clock = timeOf): HistoryEntry[] {
+export function historyOf(item: Pick<Action, 'agentEdit' | 'commentEdit' | 'deletes' | 'githubConfirmed'>, earlier: EarlierClaims = [], clock: Clock = timeOf): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
+  // Its call failed after it ran, and GitHub showed it done: why it reads as done.
+  if (item.githubConfirmed) {
+    entries.push({ key: 'confirmed', icon: 'good',
+      text: `A later command in the same call failed, so Reno checked GitHub at ${clock(item.githubConfirmed.at)}: ${item.githubConfirmed.note}.` });
+  }
   if (item.deletes) entries.push({ key: 'deletes', icon: 'trash', text: 'This deleted a comment the agent posted earlier.', link: { label: 'Open it', actionId: item.deletes.actionId } });
   for (const claim of earlier) {
     entries.push({ key: `earlier:${claim.id}`, icon: 'history',

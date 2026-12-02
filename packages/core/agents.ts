@@ -15,7 +15,7 @@ export const agentNames: Record<Agent, string> = { claude: 'Claude Code', cursor
  * The collector this version of Reno ships (packages/cli). Its package.json must say the same; a test checks. Linked
  * devices report theirs, so Reno can say when one needs updating.
  */
-export const collectorVersion = '0.9.7';
+export const collectorVersion = '0.9.8';
 
 /** True when a device's collector is older than the one Reno ships. Unknown versions (older collectors) count as older. */
 export function collectorOutdated(version?: string) {
