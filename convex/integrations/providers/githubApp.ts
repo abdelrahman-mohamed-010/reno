@@ -117,3 +117,16 @@ export async function githubAccess(connection: { encryptedToken: string; githubA
   if (!connection.githubApp?.installations.length) throw new ConvexError('Install the Reno GitHub App on GitHub to connect it.');
   return installationToken(connection.githubApp.installations, repo, level);
 }
+
+/** A short-lived read-only token for one installation, used to search GitHub reviewers and teams in workflow pickers. */
+export async function installationDirectoryToken(id: number): Promise<string | undefined> {
+  try {
+    const jwt = await appJwt();
+    const response = await appApi(`app/installations/${id}/access_tokens`, jwt, {
+      method: 'POST', json: { permissions: { metadata: 'read', pull_requests: 'read' } },
+    });
+    if (!response.ok) return undefined;
+    return z.object({ token: z.string() }).parse(await response.json()).token;
+  } catch { return undefined; }
+}
+

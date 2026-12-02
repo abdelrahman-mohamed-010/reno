@@ -9,11 +9,14 @@ import { runHistory } from './lib/history';
 import { done, failed, skipped, type StepOutcome, type StepReply } from './lib/runner';
 import { isNodeOf, runContext, type RunContext } from './lib/steps/context';
 import { runDatabaseStep } from './lib/steps/database';
-import { loadDeliveryData, loadEvidenceData } from './lib/steps/data';
+import { loadDeliveryData, loadEvidenceData, loadOutwardData } from './lib/steps/data';
 import { askApproval, once, stop } from './lib/steps/flow';
 import { removeWaiting, waitingFor } from './lib/runs';
 import { runDeliveryStep, type DeliveryData } from './lib/steps/delivery';
 import { runEvidenceStep, type EvidenceData } from './lib/steps/evidence';
+import {
+  runCommentStep, runGithubDraftPrStep, runGithubRequestReviewStep, runWebhookStep, type OutwardData,
+} from './lib/steps/outward';
 import { beginChange as begin, changeLook as look, finishChange as finish, prepareChange as prepare, runChangeStep, type ChangeResult } from './lib/steps/changes';
 import { recheckResult as readRecheck, runRecheckStep, startRecheck as start } from './lib/steps/recheck';
 
@@ -63,7 +66,7 @@ export const expireApproval = internalMutation({
   },
 });
 
-/** Slack, email, evidence, Undo, corrections and checking again. */
+/** Slack, email, webhooks, GitHub/Linear governance, evidence, Undo, corrections and checking again. */
 export const act = internalAction({
   args: { ...step, attempt: v.number() },
   handler: async (ctx, { runId, nodeId, attempt }): Promise<StepReply> => {
@@ -72,6 +75,10 @@ export const act = internalAction({
     if (found.run.status === 'canceled') return canceled;
     try {
       if (isNodeOf(found, 'act.slack', 'act.email')) return await runDeliveryStep(ctx, found);
+      if (isNodeOf(found, 'act.webhook')) return await runWebhookStep(ctx, found);
+      if (isNodeOf(found, 'act.comment')) return await runCommentStep(ctx, found);
+      if (isNodeOf(found, 'act.github_request_review')) return await runGithubRequestReviewStep(ctx, found);
+      if (isNodeOf(found, 'act.github_draft_pr')) return await runGithubDraftPrStep(ctx, found);
       if (isNodeOf(found, 'ev.ci', 'ev.pull_request', 'ev.branch', 'ev.sentry')) return await runEvidenceStep(ctx, found, attempt);
       if (isNodeOf(found, 'act.undo', 'act.correction')) return await runChangeStep(ctx, found, attempt);
       if (isNodeOf(found, 'act.recheck')) return await runRecheckStep(ctx, found, attempt);
@@ -86,20 +93,31 @@ export const act = internalAction({
 // ---------------------------------------------------------------------------------------------
 // Reads and writes the provider steps use
 
+async function runFindings(ctx: Parameters<typeof engineSteps>[0], run: { definition: unknown; engineId?: string }) {
+  const parsed = parseDefinition(run.definition);
+  return run.engineId && parsed.ok
+    ? runHistory(parsed.definition, await engineSteps(ctx, run.engineId)).filter(({ nodeId, status }) => {
+      const node = parsed.definition.nodes.find((candidate) => candidate.id === nodeId);
+      return status === 'done' && node && (nodeSpecs[node.type].category === 'evidence' || node.type === 'act.recheck');
+    }).map(({ summary }) => summary)
+    : [];
+}
+
 export const deliveryData = internalQuery({
   args: { runId: v.id('workflowRuns') },
   handler: async (ctx, { runId }): Promise<DeliveryData> => {
     const run = await ctx.db.get('workflowRuns', runId);
     if (!run) throw new Error('Run not found');
-    // What the checks earlier in this run found ("CI failed on #42"), so the message says why it was sent.
-    const parsed = parseDefinition(run.definition);
-    const findings = run.engineId && parsed.ok
-      ? runHistory(parsed.definition, await engineSteps(ctx, run.engineId)).filter(({ nodeId, status }) => {
-        const node = parsed.definition.nodes.find((candidate) => candidate.id === nodeId);
-        return status === 'done' && node && (nodeSpecs[node.type].category === 'evidence' || node.type === 'act.recheck');
-      }).map(({ summary }) => summary)
-      : [];
-    return { ...await loadDeliveryData(ctx, run), findings };
+    return { ...await loadDeliveryData(ctx, run), findings: await runFindings(ctx, run) };
+  },
+});
+
+export const outwardData = internalQuery({
+  args: { runId: v.id('workflowRuns') },
+  handler: async (ctx, { runId }): Promise<OutwardData> => {
+    const run = await ctx.db.get('workflowRuns', runId);
+    if (!run) throw new Error('Run not found');
+    return { ...await loadOutwardData(ctx, run), findings: await runFindings(ctx, run) };
   },
 });
 

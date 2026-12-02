@@ -43,7 +43,7 @@ Rules:
 - Call describe_workflow first. Change only what the person asked for; keep the rest.
 - Use the fewest steps that do what was asked. Give steps short names only when the type isn't clear on its own.
 - Settings are a JSON object string, for example {"amount":2,"unit":"hours"}. Only include the settings you change.
-- Never set optIn and never set "to": the person switches "on its own" on and chooses Slack destinations themselves.
+- Never set optIn, never set "to", and never set webhook "url" or "signingSecret": the person switches "on its own" on, chooses Slack destinations, and enters webhook endpoints themselves.
 - Steps that delete or post (act.undo, act.correction) only work after trigger.claim_false. Put logic.approval (Ask me first) before them, connected from "approved", unless the person asked for it to happen on its own.
 - Reno writes message bodies itself, from what it checked. For a Slack message or email you may set a short "note" headline in the person's words, with fields like {repository}, {title}, {claim}, {result} or {link}.
 - If a tool refuses, read why, fix it and try again. Don't repeat a refused call unchanged.

@@ -10,6 +10,7 @@ import { readerTime } from '../../../model/preferences';
 import { workspaceRow } from '../../../model/settings';
 import type { DeliveryData } from './delivery';
 import type { EvidenceData } from './evidence';
+import type { OutwardData } from './outward';
 
 type RunScope = Pick<Doc<'workflowRuns'>, 'userId' | 'workspaceId' | 'event'>;
 
@@ -67,5 +68,39 @@ export async function loadEvidenceData(ctx: QueryCtx, { userId, workspaceId, eve
     github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp },
     sentry: sentry?.sentry ? { connection: sentry.sentry, encryptedToken: sentry.encryptedToken } : null,
     session: session && session.workspaceId === workspaceId ? { repo: session.repo, branch: session.branch } : null,
+  };
+}
+
+/** Connections, session metadata, and session actions for GitHub & Linear outbound actions. */
+export async function loadOutwardData(ctx: QueryCtx, { userId, workspaceId, event }: RunScope): Promise<Omit<OutwardData, 'findings'>> {
+  const connection = (provider: 'github' | 'linear') => ctx.db.query('integrations')
+    .withIndex('by_user_workspace_provider', (q) => q.eq('userId', userId).eq('workspaceId', workspaceId).eq('provider', provider)).unique();
+  const actionId = 'actionId' in event ? event.actionId : undefined;
+  const [row, workspace, github, linear, time, item] = await Promise.all([
+    workspaceRow(ctx, { userId, workspaceId }),
+    workspaceId ? ctx.db.get('workspaces', workspaceId) : null,
+    connection('github'),
+    connection('linear'),
+    readerTime(ctx, { userId, workspaceId }),
+    actionId ? ctx.db.query('actions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', actionId)).unique() : null,
+  ]);
+  const sessionId = event.type === 'session' ? event.sessionId : item && item.workspaceId === workspaceId ? item.sessionId : undefined;
+  const [sessionRow, actionRows] = await Promise.all([
+    sessionId ? ctx.db.query('sessions').withIndex('by_user_id', (q) => q.eq('userId', userId).eq('id', sessionId)).unique() : null,
+    sessionId
+      ? ctx.db.query('actions').withIndex('by_user_workspace_session_at', (q) =>
+        q.eq('userId', userId).eq('workspaceId', workspaceId).eq('sessionId', sessionId)).take(150)
+      : Promise.resolve([]),
+  ]);
+  const session = sessionRow && sessionRow.workspaceId === workspaceId
+    ? { repo: sessionRow.repo, branch: sessionRow.branch, folder: sessionRow.folder, startedAt: sessionRow.startedAt, endedAt: sessionRow.endedAt }
+    : undefined;
+  return {
+    name: workspace?.name ?? row?.personalName ?? 'Personal',
+    github: github && { encryptedToken: github.encryptedToken, githubApp: github.githubApp },
+    linear: linear && { encryptedToken: linear.encryptedToken },
+    actions: actionRows.map(toAction),
+    session,
+    time,
   };
 }

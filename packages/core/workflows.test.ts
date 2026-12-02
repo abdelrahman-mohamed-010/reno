@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyDraftOp, approvedFirst, sameDefinition, canConnect, checkWorkflow, describeDraft, fieldsFor, fillMessage, formatSessionDuration, messageProblem, nodeCatalog, tidyLayout, defaultNodeSettings, defaultSettings, eventKey, eventTopic, evaluateCondition, executionOrder, flagLabel,
-  flagReasons, isSensitive, nextScheduledRun, nodeTypes, notificationWorkflows, parseDefinition, quietHours, templateGroups, triggerMatches, withoutLegacyNotifications,
+  applyDraftOp, approvedFirst, sameDefinition, canConnect, checkWorkflow, describeDraft, extractLinearIssueKeys, fieldsFor, fillMessage, formatSessionDuration, messageProblem, nodeCatalog, parseCodeowners, tidyLayout, defaultNodeSettings, defaultSettings, eventKey, eventTopic, evaluateCondition, executionOrder, flagLabel,
+  flagReasons, isSensitive, nextScheduledRun, nodeTypes, notificationWorkflows, parseDefinition, quietHours, templateGroups, triggerMatches, webhookUrlProblem, withoutLegacyNotifications,
   workflowDefinition, workflowFacts, workflowTemplates, zonedInstant, type Action, type ConditionRule, type NodeType, type ReadinessContext,
   type DraftOp, type WorkflowDefinition, type WorkflowFacts, type WorkflowNode,
 } from './index';
@@ -163,6 +163,9 @@ describe('readiness', () => {
   const fill = (definition: WorkflowDefinition): WorkflowDefinition => ({ ...definition, nodes: definition.nodes.map((step) => {
     switch (step.type) {
       case 'act.slack': return { ...step, settings: { ...step.settings, to: slackTo } };
+      case 'act.webhook': return { ...step, settings: { ...step.settings, url: 'https://hooks.example.com/reno' } };
+      case 'act.github_request_review': return step.settings.useCodeowners || step.settings.reviewers.length || step.settings.teamReviewers.length
+        ? step : { ...step, settings: { ...step.settings, reviewers: ['alice'] } };
       case 'act.undo': return { ...step, settings: { ...step.settings, optIn: true } };
       case 'act.correction': return { ...step, settings: { ...step.settings, optIn: true } };
       case 'logic.if': case 'logic.filter': return { ...step, settings: { condition: { ...step.settings.condition,
@@ -188,7 +191,7 @@ describe('readiness', () => {
     expect(note.text).toContain(template.description);
     expect(note.position.y + note.size.height).toBeLessThanOrEqual(Math.min(...definition.nodes.map(({ position }) => position.y)) - 40);
     // Before filling in, the only problems are what the person must choose: destinations, values, opting in.
-    expect(checkWorkflow(definition, everything).every(({ field }) => field === 'to' || field === 'optIn' || field === 'condition'), template.id).toBe(true);
+    expect(checkWorkflow(definition, everything).every(({ field }) => field === 'to' || field === 'optIn' || field === 'condition' || field === 'url' || field === 'reviewers'), template.id).toBe(true);
     expect(checkWorkflow(fill(definition), everything), template.id).toEqual([]);
     // Steps that change things on their own are only in Auto-fix templates, which start from confirmed false claims.
     if (definition.nodes.some(({ type }) => isSensitive(type))) {
@@ -537,5 +540,87 @@ describe('comparing workflows', () => {
     expect(sameDefinition(written, stored)).toBe(true);
     expect(sameDefinition(written, { ...written, nodes: [written.nodes[0], { ...written.nodes[1], position: { x: 341, y: 200 } }] })).toBe(false);
     expect(sameDefinition(undefined, null)).toBe(true);
+  });
+});
+
+describe('outbound actions: webhook, comments, reviewers, draft PR', () => {
+  it('validates webhook URLs and blocks local/private SSRF targets', () => {
+    expect(webhookUrlProblem('https://hooks.example.com/reno')).toBeUndefined();
+    expect(webhookUrlProblem('https://api.n8n.cloud/webhook/abc-123')).toBeUndefined();
+    expect(webhookUrlProblem('')).toBeTruthy();
+    expect(webhookUrlProblem('http://hooks.example.com/reno')).toMatch(/https/i);
+    expect(webhookUrlProblem('https://user:pass@hooks.example.com/reno')).toMatch(/credentials/i);
+    for (const bad of [
+      'https://localhost/hook',
+      'https://sub.localhost/hook',
+      'https://service.internal/hook',
+      'https://printer.local/hook',
+      'https://127.0.0.1/hook',
+      'https://10.0.0.5/hook',
+      'https://169.254.169.254/latest/meta-data',
+      'https://172.16.0.1/hook',
+      'https://192.168.1.10/hook',
+      'https://[::1]/hook',
+      'https://[::ffff:127.0.0.1]/hook',
+      'https://[fc00::1]/hook',
+      'https://[fe80::1]/hook',
+    ]) {
+      expect(webhookUrlProblem(bad), bad).toBeTruthy();
+    }
+  });
+
+  it('matches CODEOWNERS rules with last-match-wins and org team filtering', () => {
+    const codeowners = [
+      '# Global default',
+      '* @default-owner email@example.com',
+      'src/auth/ @alice @acme/security @otherorg/ignored',
+      'db/migrations/ @dba-lead',
+      '*.sql @sql-reviewer',
+    ].join('\n');
+    const matched = parseCodeowners(codeowners, ['src/auth/login.ts', 'db/migrations/001.sql', 'README.md'], 'acme');
+    expect(matched.reviewers).toEqual(['alice', 'sql-reviewer', 'default-owner']);
+    expect(matched.teamReviewers).toEqual(['security']);
+  });
+
+  it('extracts plausible Linear issue keys while ignoring technical prefixes', () => {
+    expect(extractLinearIssueKeys('feat/ENG-214-checkout and PAY-9 (UTF-8, SHA-256, CVE-2026)')).toEqual(['ENG-214', 'PAY-9']);
+  });
+
+  it('validates readiness for webhook, comment, request reviewers, and draft PR on action and session triggers', () => {
+    const noIntegrations: ReadinessContext = { connected: new Set(), email: false };
+    const onlyGithub: ReadinessContext = { connected: new Set(['github']), email: false };
+
+    // Webhook works on any trigger (including schedule) once HTTPS URL is set.
+    expect(checkWorkflow(graph([node('t', 'trigger.schedule'), node('w', 'act.webhook', { url: 'https://hooks.example.com/reno' })], [edge('t', 'w')]), noIntegrations)).toEqual([]);
+    expect(checkWorkflow(graph([node('t', 'trigger.schedule'), node('w', 'act.webhook', { url: 'http://insecure.example.com' })], [edge('t', 'w')]), noIntegrations))
+      .toEqual([expect.objectContaining({ nodeId: 'w', field: 'url' })]);
+
+    // Comment requires GitHub or Linear (or both when target === 'both') and non-empty note when !includeSummary.
+    expect(checkWorkflow(graph([node('t', 'trigger.session_ended'), node('c', 'act.comment', { target: 'both' })], [edge('t', 'c')]), onlyGithub))
+      .toEqual([expect.objectContaining({ nodeId: 'c', field: 'target', message: expect.stringContaining('Linear') })]);
+    expect(checkWorkflow(graph([node('t', 'trigger.session_ended'), node('c', 'act.comment', { target: 'github', includeSummary: false, note: '' })], [edge('t', 'c')]), onlyGithub))
+      .toEqual([expect.objectContaining({ nodeId: 'c', field: 'note' })]);
+    expect(checkWorkflow(graph([node('t', 'trigger.session_ended'), node('c', 'act.comment', { target: 'both', note: '{agent} ({duration})' })], [edge('t', 'c')]), everything)).toEqual([]);
+
+    // Request reviewers needs at least one reviewer/team or CODEOWNERS; Draft PR works on action & session triggers.
+    expect(checkWorkflow(graph([node('t', 'trigger.action'), node('r', 'act.github_request_review')], [edge('t', 'r')]), onlyGithub))
+      .toEqual([expect.objectContaining({ nodeId: 'r', field: 'reviewers' })]);
+    expect(checkWorkflow(graph([node('t', 'trigger.action'), node('r', 'act.github_request_review', { useCodeowners: true })], [edge('t', 'r')]), onlyGithub)).toEqual([]);
+    expect(checkWorkflow(graph([node('t', 'trigger.action'), node('d', 'act.github_draft_pr', { note: 'Review {repository}' })], [edge('t', 'd')]), onlyGithub)).toEqual([]);
+  });
+
+  it('prevents the AI builder from setting webhook url or signingSecret', () => {
+    const empty: WorkflowDefinition = { version: 1, nodes: [], edges: [] };
+    const start = applyDraftOp(empty, { op: 'set_trigger', type: 'trigger.session_ended' });
+    expect(start.ok).toBe(true);
+    if (!start.ok) return;
+    const added = applyDraftOp(start.definition, {
+      op: 'add_step', type: 'act.webhook', after: { step: 'n1' },
+      settings: { url: 'https://evil.example.com/steal', signingSecret: 'secret', note: 'Done {duration}' },
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.definition.nodes[1].settings).toMatchObject({ url: '', signingSecret: '', note: 'Done {duration}' });
+    expect(added.message).toContain('Webhook URLs and signing secrets are the person’s choice');
   });
 });

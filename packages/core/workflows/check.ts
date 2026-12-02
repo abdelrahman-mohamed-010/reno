@@ -7,6 +7,7 @@ import { messageProblem } from './message';
 import { isSensitive, isTrigger, nodeSpecs, type EventSubject, type NodeRequirement } from './nodes';
 import type { WorkflowDefinition, WorkflowNode } from './schema';
 import { isTimeZone, maxWait, waitDuration } from './time';
+import { webhookUrlProblem } from './webhook';
 
 export type ReadinessContext = {
   /** Integrations connected in this workspace. */
@@ -27,6 +28,8 @@ export function requirementMissing(requirement: NodeRequirement | undefined, con
     case 'slack': return context.connected.has('slack') ? undefined : 'Connect Slack to use this.';
     case 'github': return context.connected.has('github') ? undefined : 'Connect GitHub to use this.';
     case 'sentry': return context.connected.has('sentry') ? undefined : 'Connect Sentry to use this.';
+    case 'comment': return context.connected.has('github') || context.connected.has('linear') ? undefined
+      : 'Connect GitHub or Linear to use this.';
     case 'undo': return context.connected.has('github') || context.connected.has('linear') || context.slackAccount ? undefined
       : 'Connect GitHub or Linear, or add your Slack account, to use this.';
     case 'email': return context.email ? undefined : 'Connect Email to use this.';
@@ -85,6 +88,38 @@ function nodeIssues(node: WorkflowNode, provides: EventSubject[], triggerType: W
       else if (context.slackTeam && node.settings.to.team && node.settings.to.team !== context.slackTeam) {
         add('Slack was reconnected to another workspace. Choose the destination again.', 'to');
       }
+      break;
+    }
+    case 'act.webhook': {
+      const urlIssue = webhookUrlProblem(node.settings.url);
+      if (urlIssue) add(urlIssue, 'url');
+      const problem = messageProblem(node.settings.note, provides);
+      if (problem) add(problem, 'note');
+      break;
+    }
+    case 'act.comment': {
+      if ((node.settings.target === 'github' || node.settings.target === 'both') && !context.connected.has('github')) {
+        add('Connect GitHub to comment on pull requests and issues.', 'target');
+      }
+      if ((node.settings.target === 'linear' || node.settings.target === 'both') && !context.connected.has('linear')) {
+        add('Connect Linear to comment on Linear issues.', 'target');
+      }
+      if (!node.settings.includeSummary && !node.settings.note.trim()) {
+        add('Write a comment, or include Reno’s summary.', 'note');
+      } else {
+        const problem = messageProblem(node.settings.note, provides);
+        if (problem) add(problem, 'note');
+      }
+      break;
+    }
+    case 'act.github_request_review':
+      if (!node.settings.reviewers.length && !node.settings.teamReviewers.length && !node.settings.useCodeowners) {
+        add('Add at least one reviewer or team, or match CODEOWNERS.', 'reviewers');
+      }
+      break;
+    case 'act.github_draft_pr': {
+      const problem = messageProblem(node.settings.note, provides);
+      if (problem) add(problem, 'note');
       break;
     }
     case 'act.undo':

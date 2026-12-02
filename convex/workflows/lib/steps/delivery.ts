@@ -41,7 +41,7 @@ function period(from: number, to: number) {
 }
 
 /** What to send for this event, or why there is nothing to send. */
-function compose(context: RunContext, data: DeliveryData): Message | string {
+export function composeMessage(context: RunContext, data: Pick<DeliveryData, 'name' | 'actions' | 'partial' | 'session' | 'time'>): Message | string {
   const { run, subject } = context;
   const item = subject?.item;
   switch (run.event.type) {
@@ -62,7 +62,7 @@ function compose(context: RunContext, data: DeliveryData): Message | string {
 }
 
 /** The values for the fields in your headline, from the event. Fields the event doesn't have stay empty. */
-function messageValues({ run, subject }: RunContext, data: DeliveryData): MessageValues {
+export function messageValues({ run, subject }: RunContext, data: Pick<DeliveryData, 'name' | 'actions' | 'session' | 'time'>): MessageValues {
   const item = subject?.item;
   const claim = subject?.claim;
   const session = subject?.session ?? data.session;
@@ -82,10 +82,12 @@ function messageValues({ run, subject }: RunContext, data: DeliveryData): Messag
 }
 
 /** What earlier steps in this run found and changed, so the message says why it was sent. */
-const runLines = (run: RunContext['run'], data: DeliveryData) => [
+export const runLines = (run: RunContext['run'], data: Pick<DeliveryData, 'findings'>) => [
   ...data.findings.map((finding) => `Reno checked: ${finding}`),
   ...(run.changes ?? []).map((change) => `What Reno did: ${change.label}`),
 ];
+
+const compose = composeMessage;
 
 /**
  * The message a step would send, as text, without sending it: for a test run (workflows/test.ts). The same composing,

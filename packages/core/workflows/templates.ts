@@ -98,6 +98,14 @@ const templates: WorkflowTemplate[] = [
         settings: { inThread: false, quietHours: 'send', note: 'A Sentry error an agent resolved is back, and it’s busy.' } },
     ]),
   },
+  {
+    id: 'webhook-false-claim', group: 'Alerts', name: 'Send false claims to a webhook',
+    description: 'When Reno confirms an agent claim didn’t match, POST a signed HMAC-SHA256 JSON payload with the evidence and suggested correction to n8n, Zapier, Make, CI, or your own API.',
+    build: () => flow([
+      { type: 'trigger.claim_false' },
+      { type: 'act.webhook', settings: { url: '', signingSecret: '', format: 'detailed', note: '' } },
+    ]),
+  },
 
   // Checks: your own reasons to put something in Needs attention
   {
@@ -133,6 +141,39 @@ const templates: WorkflowTemplate[] = [
       { key: 'ci', type: 'ev.ci', at: [1, 0], after: ['trigger'], settings: { waitForResult: true } },
       { key: 'flag', type: 'act.mark', at: [2, 0], after: [['ci', 'failed']], settings: { as: 'attention' } },
       { key: 'slack', type: 'act.slack', at: [3, 0], after: ['flag'], settings: { inThread: false } },
+    ]),
+  },
+  {
+    id: 'draft-agent-prs-for-review', group: 'Checks', name: 'Draft agent pull requests and request review',
+    description: 'When an agent opens a pull request, move it to Draft right away, leave a note on the PR, and request review from CODEOWNERS (or teammates you add).',
+    build: () => flow([
+      { type: 'trigger.action', settings: { categories: ['github_pr_open'] } },
+      { type: 'logic.filter', settings: { condition: { match: 'all', rules: [{ field: 'result', op: 'is', values: ['ok'] }] } } },
+      { type: 'act.github_draft_pr', settings: { note: 'Moved to draft by Reno: {agent} opened this pull request on {repository}. Please review before marking ready.' } },
+      { type: 'act.github_request_review', settings: { reviewers: [], teamReviewers: [], useCodeowners: true } },
+    ]),
+  },
+  {
+    id: 'draft-pr-on-failing-ci', group: 'Checks', name: 'Move agent pull request to draft when CI fails',
+    description: 'When an agent opens a pull request, wait for CI (up to an hour). If checks fail, demote the PR to Draft with a note and alert you in Slack.',
+    build: () => branches([
+      { key: 'trigger', type: 'trigger.action', at: [0, 0], settings: { categories: ['github_pr_open'] } },
+      { key: 'opened', type: 'logic.filter', at: [1, 0], after: ['trigger'], settings: { condition: { match: 'all', rules: [{ field: 'result', op: 'is', values: ['ok'] }] } } },
+      { key: 'ci', type: 'ev.ci', at: [2, 0], after: ['opened'], settings: { waitForResult: true } },
+      { key: 'draft', type: 'act.github_draft_pr', at: [3, 0], after: [['ci', 'failed']],
+        settings: { note: 'Moved to draft by Reno because CI failed on {repository} ({branch}).' } },
+      { key: 'slack', type: 'act.slack', at: [4, 0], after: ['draft'], settings: { inThread: false } },
+    ]),
+  },
+  {
+    id: 'request-security-reviewers', group: 'Checks', name: 'Request specific reviewers on sensitive repos',
+    description: 'When an agent opens a pull request in a repository you choose, automatically request review from the teammates or GitHub teams you pick.',
+    build: () => flow([
+      { type: 'trigger.action', settings: { categories: ['github_pr_open'] } },
+      { type: 'logic.filter', settings: { condition: { match: 'all', rules: [
+        { field: 'result', op: 'is', values: ['ok'] }, { field: 'repository', op: 'is', values: [] },
+      ] } } },
+      { type: 'act.github_request_review', settings: { reviewers: [], teamReviewers: [], useCodeowners: false } },
     ]),
   },
 
@@ -177,6 +218,22 @@ const templates: WorkflowTemplate[] = [
       { key: 'trigger', type: 'trigger.session_ended', at: [0, 0] },
       { key: 'branch', type: 'ev.branch', at: [1, 0], after: ['trigger'] },
       { key: 'slack', type: 'act.slack', at: [2, 0], after: [['branch', 'merged'], ['branch', 'unmerged'], ['branch', 'unknown']], settings: { inThread: false } },
+    ]),
+  },
+  {
+    id: 'comment-session-timeline', group: 'Follow-ups', name: 'Post session timeline on linked GitHub PR and Linear issue',
+    description: 'When an agent session ends, post a chronological summary of everything it did in shared tools onto the linked GitHub pull request and Linear issue.',
+    build: () => flow([
+      { type: 'trigger.session_ended' },
+      { type: 'act.comment', settings: { target: 'both', includeSummary: true, note: 'Reno session summary ({agent} · {duration}):' } },
+    ]),
+  },
+  {
+    id: 'webhook-session-report', group: 'Follow-ups', name: 'Send signed session report to a webhook',
+    description: 'When an agent session ends, POST a signed HMAC-SHA256 JSON payload with the full session timeline to n8n, Zapier, Make, CI, or your own API.',
+    build: () => flow([
+      { type: 'trigger.session_ended' },
+      { type: 'act.webhook', settings: { url: '', signingSecret: '', format: 'detailed', note: '{agent} finished on {repository} ({branch}) — {action_count} actions ({duration})' } },
     ]),
   },
 

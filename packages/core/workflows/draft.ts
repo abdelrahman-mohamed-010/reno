@@ -41,6 +41,13 @@ function settingsFor(type: NodeType, requested: Settings = {}, current: Settings
     }
     if (!current && !next.to && defaults.slack) next.to = defaults.slack;
   }
+  if (type === 'act.webhook') {
+    if (('url' in requested && requested.url !== (current?.url ?? '')) || ('signingSecret' in requested && requested.signingSecret !== (current?.signingSecret ?? ''))) {
+      next.url = current?.url ?? '';
+      next.signingSecret = current?.signingSecret ?? '';
+      notes.push('Webhook URLs and signing secrets are the person’s choice; leave them for the person to fill in.');
+    }
+  }
   const parsed = nodeSettings[type].safeParse(next);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
