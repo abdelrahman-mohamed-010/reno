@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import {
-  Button, Callout, CellText, Checkbox, DataTable, Empty, Field, Form, FormActions, Hint, Icon, IconButton, Input, Menu, MenuContent, MenuItem, MenuPortal,
-  MenuSeparator, MenuTrigger, Modal, PageHeader, RunBadge, SelectionBar, StepChain, Switch, TableCell, TableHead, TableRow, TemplateCard, type Column,
+  Button, Callout, Checkbox, Empty, Field, Form, FormActions, Hint, Icon, IconButton, Input, Menu, MenuContent, MenuItem, MenuPortal,
+  MenuSeparator, MenuTrigger, Modal, PageHeader, RunBadge, SelectionBar, StepChain, Switch, TemplateCard,
 } from '@reno/ui';
 import { fullWhenOf, untilOf, whenOf } from '@/lib/format';
 import { chainOf } from '../nodes/registry';
@@ -50,44 +50,38 @@ function LastRun({ workflow }: { workflow: Workflow }) {
 }
 
 /**
- * Your workflows, as a table like Runs: each row opens its workflow; its switch turns it on or off, and its menu
- * renames or deletes it, or starts picking several to turn on, off or delete at once.
+ * Your workflows as cards, like Templates: the whole card opens its workflow; its switch turns it on or off, and its
+ * menu renames or deletes it, or starts picking several to turn on, off or delete at once.
  */
 function WorkflowList({ page, workflows }: { page: Page; workflows: Workflow[] }) {
   const { list } = page;
-  const columns: Column[] = [
-    ...list.picking ? [{ label: 'Select', width: 'fit' as const }] : [],
-    { label: 'Workflow', width: 'fill' }, { label: 'Steps', width: 'fit', hideOnMobile: true },
-    { label: 'Last run', width: 'fit', hideOnMobile: true }, { label: 'On', width: 'fit', align: 'end' },
-  ];
   return <>
-    <DataTable label="Workflows">
-      <TableHead columns={columns}/>
-      <tbody>
-        {workflows.map((workflow) => {
-          const problems = workflow.problems > 0 ? <span className="text-warn">{workflow.problems === 1 ? '1 thing to fix' : `${workflow.problems} things to fix`}</span> : undefined;
-          return <TableRow key={workflow.id} selected={list.picking && list.isPicked(workflow.id)}>
-            {list.picking && <TableCell><span data-raise className="flex">
-              <Checkbox checked={list.isPicked(workflow.id)} onChange={(on) => list.pick(workflow.id, on)} label={`Select ${workflow.name}`}/>
-            </span></TableCell>}
-            <TableCell className="max-w-0">
-              <Link className="uiRowLink" to={page.href(workflow.id)}><CellText main={workflow.name} sub={problems}/></Link>
-            </TableCell>
-            <TableCell hideOnMobile><span data-raise className="inline-flex"><StepChain steps={chainOf(workflow.steps)} label={`${workflow.steps.length} steps`}/></span></TableCell>
-            <TableCell hideOnMobile><LastRun workflow={workflow}/></TableCell>
-            <TableCell align="end">
-              <span className="inline-flex items-center gap-(--space-3)">
-                <span data-raise className="inline-flex">
-                  <Switch label={`Turn ${workflow.name} ${workflow.enabled ? 'off' : 'on'}`} checked={workflow.enabled}
-                    disabled={list.picking || page.busy === workflow.id} onChange={(enabled) => void page.toggle(workflow.id, enabled)}/>
-                </span>
-                {!list.picking && <RowMenu page={page} workflow={workflow}/>}
-              </span>
-            </TableCell>
-          </TableRow>;
-        })}
-      </tbody>
-    </DataTable>
+    <ul className="wfTemplates" aria-label="Workflows">
+      {workflows.map((workflow) => {
+        const picked = list.picking && list.isPicked(workflow.id);
+        return <li key={workflow.id} className="wfCard" data-off={workflow.enabled ? undefined : ''} data-picked={picked ? '' : undefined}>
+          <div className="wfCardTop">
+            {list.picking
+              ? <span data-raise className="flex"><Checkbox checked={picked} onChange={(on) => list.pick(workflow.id, on)} label={`Select ${workflow.name}`}/></span>
+              : <StepChain steps={chainOf(workflow.steps)} label={`${workflow.steps.length} steps`}/>}
+            <span data-raise className="wfCardTools">
+              <Switch label={`Turn ${workflow.name} ${workflow.enabled ? 'off' : 'on'}`} checked={workflow.enabled}
+                disabled={list.picking || page.busy === workflow.id} onChange={(enabled) => void page.toggle(workflow.id, enabled)}/>
+              {/* Hidden while picking, but keeping its place, so the switch doesn't move. */}
+              <span className={list.picking ? 'invisible' : 'contents'} aria-hidden={list.picking || undefined}><RowMenu page={page} workflow={workflow}/></span>
+            </span>
+          </div>
+          {/* While picking several, the card picks; otherwise it opens the workflow. */}
+          <Link className="wfCardTitle" to={page.href(workflow.id)}
+            onClick={(event) => { if (!list.picking) return; event.preventDefault(); list.pick(workflow.id, !picked); }}>{workflow.name}</Link>
+          <div className="wfCardFoot">
+            {workflow.problems > 0
+              ? <span className="text-warn">{workflow.problems === 1 ? '1 thing to fix' : `${workflow.problems} things to fix`}</span>
+              : <LastRun workflow={workflow}/>}
+          </div>
+        </li>;
+      })}
+    </ul>
     {list.picking && <SelectionBar count={list.picked} total={workflows.length} onAll={list.pickAll} onClose={list.stopPicking}>
       <Button variant="ghost" size="sm" disabled={!list.canTurnOn || page.busy === 'picked'} onClick={() => void list.turnPicked(true)}>Turn on</Button>
       <Button variant="ghost" size="sm" disabled={!list.canTurnOff || page.busy === 'picked'} onClick={() => void list.turnPicked(false)}>Turn off</Button>

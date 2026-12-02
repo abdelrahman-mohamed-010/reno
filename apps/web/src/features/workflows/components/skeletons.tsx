@@ -4,24 +4,14 @@ import { DataTable, LoadingRegion, Skeleton, TableCell, TableHead, TableRow, typ
 
 const pulse = 'motion-safe:animate-pulse';
 
-/** The workflows table, with its real header: a name, its steps, its last run and its switch on each row. */
+/** The workflow cards: steps and a switch on top, a name, and its last run. */
 export function WorkflowListSkeleton() {
-  const columns: Column[] = [
-    { label: 'Workflow', width: 'fill' }, { label: 'Steps', width: 'fit', hideOnMobile: true },
-    { label: 'Last run', width: 'fit', hideOnMobile: true }, { label: 'On', width: 'fit', align: 'end' },
-  ];
-  return <LoadingRegion label="Loading workflows" className={pulse}>
-    <DataTable label="Loading workflows">
-      <TableHead columns={columns}/>
-      <tbody>
-        {['w-48', 'w-64', 'w-40'].map((width) => <TableRow key={width}>
-          <TableCell><span className="flex"><Skeleton className={`h-3 ${width}`}/></span></TableCell>
-          <TableCell hideOnMobile><span className="flex"><Skeleton className="h-6 w-24"/></span></TableCell>
-          <TableCell hideOnMobile><span className="flex"><Skeleton className="h-3 w-28"/></span></TableCell>
-          <TableCell align="end"><span className="flex justify-end"><Skeleton className="h-5 w-16"/></span></TableCell>
-        </TableRow>)}
-      </tbody>
-    </DataTable>
+  return <LoadingRegion label="Loading workflows" className={`wfTemplates ${pulse}`}>
+    {['w-4/5', 'w-3/5', 'w-2/3'].map((width) => <div key={width} className="wfCard">
+      <div className="wfCardTop"><Skeleton className="h-6 w-24"/><Skeleton className="h-5 w-9 rounded-full"/></div>
+      <div className="grid flex-1 content-start gap-2"><Skeleton className={`h-4 ${width}`}/><Skeleton className="h-4 w-2/5"/></div>
+      <Skeleton className="h-3 w-32"/>
+    </div>)}
   </LoadingRegion>;
 }
 
