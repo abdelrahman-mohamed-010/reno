@@ -12,9 +12,11 @@ import { sentryToolOperation, type SentryConnection, type SentryOutcome } from '
 import { emojiText, type SlackAccount } from './slack';
 import { reviewRequestTitle } from './write-checks';
 import { secretFormats, type SecretType } from './secrets';
+import { applyRedactionRules, type RedactionRule } from './redaction';
 export type { Capture, Refs } from './capture-schema';
 export * from './write-checks';
 export * from './secrets';
+export * from './redaction';
 export * from './repeats';
 export { shellWrite, shellWrites, type ShellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
@@ -134,6 +136,8 @@ export type Settings = {
   quietStart: string; quietEnd: string; quietHoursEnabled?: boolean; timeZone?: string; captureRules?: CaptureRules;
   claimChecks?: boolean; claimRule?: CaptureMode; claimRules?: ClaimRules;
   overrides: { pattern: string; mode: 'show' | 'hide' }[];
+  /** The workspace's own secret formats (a prefix or exact text), hidden on the server like the built-in ones. */
+  redactions?: RedactionRule[];
   /** True once the notification settings below became workflows (see workflows/migration.ts). */
   workflowsMigrated?: boolean;
   /** Automation settings: no workflow starts while paused. */
@@ -216,8 +220,9 @@ const redactions = [
   /\b[sr]k_test_[A-Za-z0-9]{24,}\b/g,
 ];
 
-export function redact(value: string): string {
+export function redact(value: string, customRules?: RedactionRule[]): string {
   for (const pattern of redactions) value = value.replace(pattern, '[redacted]');
+  value = applyRedactionRules(value, customRules);
   return value.replace(/\b[A-Za-z0-9_-]{28,}\b/g, (candidate) => {
     if (/^[a-f0-9]{40}$/i.test(candidate) || /^[a-f0-9-]{36}$/i.test(candidate)) return candidate;
     const frequency = new Map<string, number>();
@@ -231,11 +236,11 @@ export function redact(value: string): string {
   });
 }
 
-export function clean<T>(input: T): T {
-  if (typeof input === 'string') return redact(input) as T;
-  if (Array.isArray(input)) return input.map(clean) as T;
+export function clean<T>(input: T, customRules?: RedactionRule[]): T {
+  if (typeof input === 'string') return redact(input, customRules) as T;
+  if (Array.isArray(input)) return input.map((item) => clean(item, customRules)) as T;
   if (input && typeof input === 'object') {
-    return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, clean(value)])) as T;
+    return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, clean(value, customRules)])) as T;
   }
   return input;
 }

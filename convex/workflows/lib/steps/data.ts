@@ -102,5 +102,6 @@ export async function loadOutwardData(ctx: QueryCtx, { userId, workspaceId, even
     actions: actionRows.map(toAction),
     session,
     time,
+    redactions: row?.settings.redactions,
   };
 }

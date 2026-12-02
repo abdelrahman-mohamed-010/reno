@@ -189,6 +189,11 @@ export const settings = v.object({
   // Retained for settings documents written before capture rules replaced Slack rules.
   alerts: v.optional(v.boolean()), notificationRules: v.optional(v.record(v.string(), v.boolean())),
   overrides: v.array(v.object({ pattern: v.string(), mode: v.union(v.literal('show'), v.literal('hide')) })),
+  redactions: v.optional(v.array(v.object({
+    pattern: v.string(),
+    mode: v.union(v.literal('prefix'), v.literal('exact')),
+    label: v.optional(v.string()),
+  }))),
 });
 
 // ---------------------------------------------------------------------------------------------

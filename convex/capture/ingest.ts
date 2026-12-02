@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { action, internalMutation, internalQuery } from '../_generated/server';
 import { internal } from '../_generated/api';
-import { actionCaptureRule, captureMode, classify, defaultSettings, failureGrace, slackId, slackMentions, type Action } from '../../packages/core/index';
+import { actionCaptureRule, applyRedactionRules, captureMode, classify, defaultSettings, failureGrace, slackId, slackMentions, type Action } from '../../packages/core/index';
 import { recordRedone } from './lib/redone';
 import { recordRepeat } from './lib/repeats';
 import { queueWorkflowEvent } from '../workflows/lib/events';
@@ -133,9 +133,14 @@ export const ingest = internalMutation({
     }
     // At most once a minute: every query that reads devices re-runs when this changes, and Devices shows it to the minute.
     if (Date.now() - (machine.lastSeenAt ?? 0) >= lastSeenEvery) await ctx.db.patch('machines', machine._id, { lastSeenAt: Date.now() });
+    const scrub = (value: string | undefined) => value === undefined ? undefined : applyRedactionRules(value, settings.redactions);
     const action: Action | undefined = summary && record.tool ? {
-      ...summary, id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
-      result: record.result ?? 'ok', ...record.result === 'error' && record.resultUnsure && { resultUnsure: true }, content: record.content, error: record.error, refs: record.refs,
+      ...summary,
+      title: applyRedactionRules(summary.title, settings.redactions),
+      destination: applyRedactionRules(summary.destination, settings.redactions),
+      id: record.id, sessionId: record.sessionId, at: record.at, tool: record.tool,
+      result: record.result ?? 'ok', ...record.result === 'error' && record.resultUnsure && { resultUnsure: true },
+      content: scrub(record.content), error: scrub(record.error), refs: record.refs,
       reviewRequested: mode === 'attention' ? true : undefined, agent: record.agent,
       ...record.secretTypes?.length ? { secretTypes: record.secretTypes } : {},
     } : undefined;

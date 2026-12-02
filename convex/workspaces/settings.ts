@@ -1,13 +1,13 @@
 // Workspace settings: quiet hours (for workflow messages), workflow settings, capture rules and claim checks.
 import { ConvexError, v } from 'convex/values';
 import { mutation } from '../_generated/server';
-import { isCaptureRule, slackTarget } from '../../packages/core/index';
+import { isCaptureRule, maxRedactionRules, slackTarget, validateRedactionRule } from '../../packages/core/index';
 import { assertWorkspace, requireUser } from '../model/auth';
 import { saveSettings } from '../model/settings';
 import { captureMode, settings, slackDestination, workspaceId } from '../validators';
 
 export const update = mutation({
-  args: { value: settings.pick('quietStart', 'quietEnd', 'quietHoursEnabled', 'timeZone', 'overrides', 'claimChecks').partial(), workspaceId },
+  args: { value: settings.pick('quietStart', 'quietEnd', 'quietHoursEnabled', 'timeZone', 'overrides', 'claimChecks', 'redactions').partial(), workspaceId },
   handler: async (ctx, { value, workspaceId }) => {
     const userId = await requireUser(ctx);
     await assertWorkspace(ctx, userId, workspaceId);
@@ -20,7 +20,23 @@ export const update = mutation({
     if (value.overrides && (value.overrides.length > 40 || value.overrides.some(({ pattern }) => !pattern.trim() || pattern.length > 100))) {
       throw new ConvexError('Enter a tool name of up to 100 characters.');
     }
-    await saveSettings(ctx, { userId, workspaceId }, (current) => ({ ...current, ...value }));
+    let cleanedRedactions = value.redactions;
+    if (value.redactions) {
+      if (value.redactions.length > maxRedactionRules) {
+        throw new ConvexError(`Add up to ${maxRedactionRules} redaction patterns per workspace.`);
+      }
+      cleanedRedactions = value.redactions.map((rule) => {
+        const problem = validateRedactionRule(rule);
+        if (problem) throw new ConvexError(problem);
+        const label = rule.label?.trim();
+        return { pattern: rule.pattern.trim(), mode: rule.mode, ...(label ? { label } : {}) };
+      });
+    }
+    await saveSettings(ctx, { userId, workspaceId }, (current) => ({
+      ...current,
+      ...value,
+      ...(cleanedRedactions !== undefined ? { redactions: cleanedRedactions } : {}),
+    }));
   },
 });
 

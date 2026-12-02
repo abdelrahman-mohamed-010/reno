@@ -3,7 +3,7 @@ import { internal } from '../../../_generated/api';
 import {
   agentName, attentionReason, claimStateLabels, displayTitle, eventTopic, extractLinearIssueKeys, fillMessage, formatSessionDuration,
   normalizeGithubReviewer, normalizeGithubTeam, parseCodeowners, redact, webhookUrlProblem,
-  type Action, type MessageSegment, type ReaderTime, type Session,
+  type Action, type MessageSegment, type ReaderTime, type RedactionRule, type Session,
 } from '../../../../packages/core/index';
 import { githubCommentLocation } from '../../../../packages/core/comments';
 import { correctionFor } from '../../../claims/lib/correction';
@@ -25,6 +25,7 @@ export type OutwardData = {
   session?: Pick<Session, 'repo' | 'branch' | 'folder' | 'startedAt' | 'endedAt'>;
   findings: string[];
   time: ReaderTime;
+  redactions?: RedactionRule[];
 };
 
 type GithubTarget = { repo: string; number: number; kind: 'pull' | 'issue' };
@@ -45,8 +46,8 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function segmentsToMarkdown(segments: MessageSegment[], url?: string): string {
-  return segments.map((segment) => segment.link ? (url ? `[${segment.text}](${url})` : segment.text) : redact(segment.text)).join('');
+function segmentsToMarkdown(segments: MessageSegment[], url?: string, rules?: RedactionRule[]): string {
+  return segments.map((segment) => segment.link ? (url ? `[${segment.text}](${url})` : segment.text) : redact(segment.text, rules)).join('');
 }
 
 function renderedToMarkdown(rendered: RenderedMessage): string {
@@ -150,18 +151,20 @@ async function signWebhook(secret: string, timestamp: number, rawBody: string): 
 
 async function buildWebhookPayload(ctx: ActionCtx, context: ContextOf<'act.webhook'>, data: DeliveryData, now: number) {
   const { run, node, scope, subject } = context;
+  const rules = data.settings.redactions;
+  const scrub = (value: string) => redact(value, rules);
   const composed = composeMessage(context, data);
   let summary = '';
   let url = fallbackRenoUrl(context);
   if (typeof composed !== 'string') {
     const picked = node.settings.format === 'short' ? { ...composed, parts: composed.short } : composed;
-    const rendered = withLines(await renderMessage(ctx, scope, picked), runLines(run, data));
+    const rendered = withLines(await renderMessage(ctx, scope, picked, undefined, rules), runLines(run, data), rules);
     summary = renderedToPlainText(rendered);
     url = rendered.url ?? url;
   }
   const values = messageValues(context, data);
   const customNote = node.settings.note.trim()
-    ? fillMessage(node.settings.note.trim(), values).map((segment) => segment.link ? (url ?? segment.text) : redact(segment.text)).join('')
+    ? fillMessage(node.settings.note.trim(), values).map((segment) => segment.link ? (url ?? segment.text) : scrub(segment.text)).join('')
     : undefined;
   const session = subject?.session ?? data.session;
   const sessionId = run.event.type === 'session' ? run.event.sessionId : subject?.item?.sessionId;
@@ -182,7 +185,7 @@ async function buildWebhookPayload(ctx: ActionCtx, context: ContextOf<'act.webho
     ...(customNote ? { message: customNote } : {}),
     ...(summary ? { summary } : {}),
     ...(url ? { url } : {}),
-    findings: data.findings.map(redact),
+    findings: data.findings.map(scrub),
     ...(session || sessionId ? {
       session: {
         ...(sessionId ? { id: sessionId } : {}),
@@ -203,8 +206,8 @@ async function buildWebhookPayload(ctx: ActionCtx, context: ContextOf<'act.webho
         id: item.id,
         app: item.app,
         type: item.type,
-        title: redact(displayTitle(item)),
-        ...(item.destination ? { destination: redact(item.destination) } : {}),
+        title: scrub(displayTitle(item)),
+        ...(item.destination ? { destination: scrub(item.destination) } : {}),
         result: item.result,
         agent: agentName(item),
         at: item.at,
@@ -212,8 +215,8 @@ async function buildWebhookPayload(ctx: ActionCtx, context: ContextOf<'act.webho
         ...(item.refs.branch ? { branch: item.refs.branch } : {}),
         ...(item.refs.pr ? { pr: item.refs.pr } : {}),
         ...(item.refs.issue ? { issue: item.refs.issue } : {}),
-        ...(item.refs.url && redact(item.refs.url) === item.refs.url ? { url: item.refs.url } : {}),
-        ...(attentionReason(item) ? { attentionReason: redact(attentionReason(item)!) } : {}),
+        ...(item.refs.url && scrub(item.refs.url) === item.refs.url ? { url: item.refs.url } : {}),
+        ...(attentionReason(item) ? { attentionReason: scrub(attentionReason(item)!) } : {}),
         reviewed: Boolean(item.reviewed),
         undone: Boolean(item.undone),
       },
@@ -221,10 +224,10 @@ async function buildWebhookPayload(ctx: ActionCtx, context: ContextOf<'act.webho
     ...(claim ? {
       claim: {
         id: claim.id,
-        quote: redact(claim.quote),
+        quote: scrub(claim.quote),
         state: claim.state,
         stateLabel: claimStateLabels[claim.state],
-        ...(correctionFor(claim, data.time) ? { correction: redact(correctionFor(claim, data.time)!) } : {}),
+        ...(correctionFor(claim, data.time) ? { correction: scrub(correctionFor(claim, data.time)!) } : {}),
       },
     } : {}),
     ...(detailed && sortedActions.length > 0 ? {
@@ -232,13 +235,13 @@ async function buildWebhookPayload(ctx: ActionCtx, context: ContextOf<'act.webho
         id: action.id,
         app: action.app,
         type: action.type,
-        title: redact(displayTitle(action)),
-        ...(action.destination ? { destination: redact(action.destination) } : {}),
+        title: scrub(displayTitle(action)),
+        ...(action.destination ? { destination: scrub(action.destination) } : {}),
         result: action.result,
         agent: agentName(action),
         at: action.at,
-        ...(action.refs.url && redact(action.refs.url) === action.refs.url ? { url: action.refs.url } : {}),
-        ...(attentionReason(action) ? { attentionReason: redact(attentionReason(action)!) } : {}),
+        ...(action.refs.url && scrub(action.refs.url) === action.refs.url ? { url: action.refs.url } : {}),
+        ...(attentionReason(action) ? { attentionReason: scrub(attentionReason(action)!) } : {}),
         reviewed: Boolean(action.reviewed),
         undone: Boolean(action.undone),
       })),
@@ -355,13 +358,13 @@ async function planComment(ctx: ActionCtx, context: ContextOf<'act.comment'>, da
   if (includeSummary) {
     const composed = composeMessage(context, { name: data.name, actions: data.actions, partial: false, session: data.session, time: data.time });
     if (typeof composed !== 'string') {
-      const rendered = withLines(await renderMessage(ctx, scope, composed), runLines(run, data));
+      const rendered = withLines(await renderMessage(ctx, scope, composed, undefined, data.redactions), runLines(run, data), data.redactions);
       summaryMarkdown = renderedToMarkdown(rendered);
       linkUrl = rendered.url ?? linkUrl;
     }
   }
   const values = messageValues(context, { name: data.name, actions: data.actions, session: data.session, time: data.time });
-  const customMarkdown = note.trim() ? segmentsToMarkdown(fillMessage(note.trim(), values), linkUrl) : '';
+  const customMarkdown = note.trim() ? segmentsToMarkdown(fillMessage(note.trim(), values), linkUrl, data.redactions) : '';
   const body = [customMarkdown, summaryMarkdown].filter(Boolean).join('\n\n').slice(0, 60_000);
   if (!body) return { ok: false, status: 'skipped', message: 'There was nothing to comment for this event.' };
   return { ok: true, plan: { github: pickGithub, linear: pickLinear, body } };
@@ -619,7 +622,7 @@ export function previewGithubDraftPr(context: ContextOf<'act.github_draft_pr'>, 
   const note = context.node.settings.note.trim();
   if (!note) return { summary: `Would convert ${target.repo}#${target.number} to draft.` };
   const values = messageValues(context, { name: data.name, actions: data.actions, session: data.session, time: data.time });
-  const comment = segmentsToMarkdown(fillMessage(note, values), fallbackRenoUrl(context));
+  const comment = segmentsToMarkdown(fillMessage(note, values), fallbackRenoUrl(context), data.redactions);
   return {
     summary: `Would convert ${target.repo}#${target.number} to draft and post comment:`,
     preview: comment.slice(0, 4000),
@@ -672,7 +675,7 @@ export async function runGithubDraftPrStep(ctx: ActionCtx, context: ContextOf<'a
   const note = node.settings.note.trim();
   if (note) {
     const values = messageValues(context, { name: data.name, actions: data.actions, session: data.session, time: data.time });
-    const commentBody = segmentsToMarkdown(fillMessage(note, values), fallbackRenoUrl(context));
+    const commentBody = segmentsToMarkdown(fillMessage(note, values), fallbackRenoUrl(context), data.redactions);
     if (commentBody) {
       try {
         const commentReply = await github(`repos/${repoPath(repo)}/issues/${pr}/comments`, { token: access.token, json: { body: commentBody } });
