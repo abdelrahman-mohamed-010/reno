@@ -338,6 +338,7 @@ textarea.uiInput {
   @apply rounded-(--radius-input);
   @apply cursor-pointer;
 }
+.uiCheckbox.sm { @apply size-3.5; }
 .uiCheckbox:hover:not(:disabled) { @apply [border-color:var(--ink-3)]; }
 .uiCheckbox[data-state="checked"], .uiCheckbox[data-state="indeterminate"] {
   @apply bg-brand;

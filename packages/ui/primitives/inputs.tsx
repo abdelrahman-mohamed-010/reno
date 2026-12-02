@@ -26,13 +26,16 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   return <SwitchPrimitive.Root className="uiSwitch" checked={checked} onCheckedChange={onChange} aria-label={label} disabled={disabled}><SwitchPrimitive.Thumb /></SwitchPrimitive.Root>;
 }
 
-/** A checkbox on its own, named by `label`. `indeterminate` shows a dash, for “some of these”. */
-export function Checkbox({ checked, onChange, label, id, disabled }: {
-  checked: boolean | 'indeterminate'; onChange: (checked: boolean) => void; label: string; id?: string; disabled?: boolean;
+/**
+ * A checkbox on its own, named by `label`. `indeterminate` shows a dash, for “some of these”. `sm`: for dense lists,
+ * such as a picker in a popover.
+ */
+export function Checkbox({ checked, onChange, label, id, disabled, size = 'md' }: {
+  checked: boolean | 'indeterminate'; onChange: (checked: boolean) => void; label: string; id?: string; disabled?: boolean; size?: 'sm' | 'md';
 }) {
-  return <CheckboxPrimitive.Root id={id} className="uiCheckbox" checked={checked} disabled={disabled} aria-label={label}
+  return <CheckboxPrimitive.Root id={id} className={`uiCheckbox ${size}`} checked={checked} disabled={disabled} aria-label={label}
     onCheckedChange={(value) => onChange(value === true)}>
-    <CheckboxPrimitive.Indicator><Icon name={checked === 'indeterminate' ? 'minus' : 'check'} size={12}/></CheckboxPrimitive.Indicator>
+    <CheckboxPrimitive.Indicator><Icon name={checked === 'indeterminate' ? 'minus' : 'check'} size={size === 'sm' ? 10 : 12}/></CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>;
 }
 

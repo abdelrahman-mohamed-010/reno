@@ -891,4 +891,72 @@ button.timelineRow:focus-visible { outline: 2px solid var(--brand); outline-offs
 .inbox[data-density="compact"] .rowPreview { display: none; }
 .inbox[data-density="compact"] .rowStatus { grid-row: 1; grid-column: 3; }
 .inbox[data-density="compact"] .feedRow time { grid-row: 1; grid-column: 4; align-self: center; }
+
+/* The pull request tools in the item's toolbar: its state (an open one's button moves it back to draft), and Reviewers,
+   a small popover that reads GitHub. The state shows in GitHub's colors. */
+.prStateMark { display: inline-grid; flex: none; place-items: center; width: 30px; min-height: 30px; color: var(--ink-3); }
+.prStateMark[data-state="merged"] { color: var(--merge); }
+.prConfirmPopover {
+  z-index: 50; display: grid; gap: var(--space-3); width: min(280px, calc(100vw - 24px)); padding: var(--space-6);
+  border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink);
+  box-shadow: var(--shadow); font-size: var(--text-sm);
+}
+.prConfirmTitle { font-weight: 600; }
+.prConfirmText { color: var(--ink-2); }
+.prConfirmProblem { color: var(--warn); }
+.prConfirmButtons { display: flex; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-2); }
+.prPopover {
+  z-index: 50; display: grid; width: min(320px, calc(100vw - 24px)); max-height: min(520px, var(--radix-popover-content-available-height));
+  overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink);
+  box-shadow: var(--shadow); font-size: var(--text-sm);
+}
+.prHead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-5) var(--space-5) var(--space-4); }
+.prState { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 500; color: var(--ink-3); }
+.prState[data-state="open"] { color: var(--ok); }
+.prState[data-state="merged"] { color: var(--merge); }
+.prWhere { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.prTitle { grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
+.prTitle:hover { text-decoration: underline; text-underline-offset: 2px; }
+.prSection { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3); border-top: 1px solid var(--line-2); }
+.prSection h3 { padding: 0 var(--space-3); color: var(--ink-3); font-size: var(--text-xs); font-weight: 500; }
+/* GitHub's picker: a tick column, the picture, the name, and how they reviewed. Ask again sits in its own column, so the
+   marks line up on every row. */
+.prList { display: grid; gap: 1px; }
+/* The whole row lights up on hover, Ask again included; the mark and Ask again sit in two equal cells at the end. */
+.prRow { display: grid; grid-template-columns: minmax(0, 1fr) 26px; align-items: center; padding-right: var(--space-2); border-radius: var(--radius-input); }
+.prRow:has(.uiButton.prToggle):hover { background: var(--hover); }
+.prToggle, .uiButton.prToggle {
+  display: grid; grid-template-columns: 14px 22px minmax(0, 1fr) 26px; align-items: center; gap: var(--space-4);
+  width: 100%; min-height: 32px; padding: 0 0 0 var(--space-3); border: 0; border-radius: var(--radius-input); text-align: left;
+}
+.uiButton.prToggle { justify-content: stretch; color: var(--ink); font-weight: 400; }
+.prRow > .uiButton.prToggle.ghost:hover:not(:disabled, [aria-disabled="true"]) { background: transparent; }
+.prRow:hover .uiCheckbox.prCheck[data-state="unchecked"] { border-color: var(--ink-3); }
+.prRow[data-pending] .prCheck { opacity: 0.55; }
+/* Merged or closed: who was asked, read-only. */
+.prRow:not(:has(.uiButton.prToggle)) .uiCheckbox.prCheck { cursor: default; opacity: 0.6; }
+.prName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prReview { display: grid; place-items: center; width: 26px; color: var(--ink-3); }
+.prReview[data-review="approved"] { color: var(--ok); }
+.prReview[data-review="changes"] { color: var(--warn); }
+.prAgain { display: flex; justify-content: center; }
+.prAgain .uiIconButton { width: 26px; min-height: 26px; color: var(--ink-3); }
+.prAgain .uiIconButton svg { width: 14px; height: 14px; }
+.prRow .prAgain .uiButton.ghost:hover:not(:disabled, [aria-disabled="true"]) { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.prWhoTeam { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: var(--panel-2); color: var(--ink-3); box-shadow: 0 0 0 1px var(--line); }
+.prSearch { display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-1) var(--space-1); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-input); color: var(--ink-3); background: var(--panel); }
+.prSearch:focus-within { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.uiInput.prSearchInput { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: var(--text-sm); }
+.uiInput.prSearchInput:focus { border-color: transparent; box-shadow: none; }
+.prNone { padding: var(--space-2) var(--space-3); color: var(--ink-3); }
+.prNote { padding: var(--space-4) var(--space-5); border-top: 1px solid var(--line-2); color: var(--ink-3); }
+.prProblem { padding: var(--space-4) var(--space-5); border-top: 1px solid var(--line-2); color: var(--warn); }
+.prPopover > .prProblem:first-child { border-top: 0; }
+.prRowsLoading { display: grid; gap: var(--space-2); padding: var(--space-2) 0; }
+.prSkelRow { display: flex; align-items: center; gap: var(--space-4); min-height: 32px; padding: 0 var(--space-3) 0 calc(var(--space-3) + 14px + var(--space-4)); }
+.prPopover > .prRowsLoading { padding: var(--space-5) var(--space-3); }
+.prSkelDot { flex: none; width: 22px; height: 22px; border-radius: 999px; background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
+.prSkel { display: block; height: 10px; border-radius: 999px; background: var(--panel-2); animation: pr-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes pr-pulse { to { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .prSkel, .prSkelDot { animation: none; } }
 }

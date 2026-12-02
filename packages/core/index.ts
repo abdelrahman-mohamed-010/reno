@@ -21,7 +21,7 @@ export * from './repeats';
 export { shellWrite, shellWrites, type ShellWrite } from './shell';
 export { actionCaptureRule, isCaptureRule, captureEnabled, captureGroups, captureMode, type CaptureMode } from './capture-rules';
 export * from './notifications';
-export { commentOperation, commentLocation, editableComment, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
+export { commentOperation, commentLocation, editableComment, githubCommentLocation, linearReviewComment, linearReviewLocation, type CommentSource } from './comments';
 export * from './undo';
 export { sentryIssueId, sentryIssueLocation, type SentryConnection, type SentryOutcome } from './sentry';
 export * from './claims';
